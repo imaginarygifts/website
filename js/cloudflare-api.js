@@ -96,6 +96,7 @@ export function ref(_storage, path) { return { path: String(path).replace(/^\/+/
 export async function uploadBytes(reference, file) {
   const form = new FormData();
   form.append("key", reference.path);
+  if (reference.path.startsWith("reviews/")) form.append("public", "true");
   form.append("file", file);
   const row = await request("/uploads", { method: "POST", body: form });
   return { ref: reference, metadata: { fullPath: row.key } };
