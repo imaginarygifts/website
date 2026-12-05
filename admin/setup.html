@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create first admin</title>
+  <style>body{font-family:system-ui,sans-serif;max-width:480px;margin:40px auto;padding:0 20px}label,input,button{display:block;width:100%;box-sizing:border-box;margin:10px 0}input,button{padding:10px}#message{white-space:pre-wrap}</style>
+</head>
+<body>
+  <h1>Create first administrator</h1>
+  <p>Use once after binding D1 and setting the <code>SETUP_KEY</code> secret.</p>
+  <form id="setup">
+    <label>Setup key<input name="setupKey" type="password" required></label>
+    <label>Email<input name="email" type="email" required></label>
+    <label>Username<input name="username" required></label>
+    <label>Password<input name="password" type="password" minlength="12" required></label>
+    <button>Create administrator</button>
+  </form>
+  <p id="message"></p>
+  <script type="module">
+    document.querySelector("#setup").addEventListener("submit", async event => {
+      event.preventDefault();
+      const form = new FormData(event.currentTarget);
+      const message = document.querySelector("#message");
+      message.textContent = "Creating account…";
+      const response = await fetch("/api/setup", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-setup-key": form.get("setupKey") },
+        body: JSON.stringify({ email: form.get("email"), username: form.get("username"), password: form.get("password") })
+      });
+      const result = await response.json().catch(() => ({}));
+      message.textContent = response.ok ? "Administrator created. You can now sign in at /admin/login.html." : (result.error || "Unable to create administrator.");
+      if (response.ok) event.currentTarget.reset();
+    });
+  </script>
+</body>
+</html>
