@@ -30,4 +30,4 @@
 /admin/settings      /admin/settings.html      200
 /admin/tags          /admin/tags.html          200
 
-/homepage-builder/homepage-builder /homepage-builder/homepage-builder.html 200
+/homepage-builder    /homepage-builder/homepage-builder.html 200
