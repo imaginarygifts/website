@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    
+<meta charset="UTF-8">
+
+<meta
+    name="viewport"
+    content="width=device-width, initial-scale=1">
+
+<title>Homepage Builder</title>
+
+<link
+    rel="stylesheet"
+    href="../css/homepage-builder.css">
+
+<link
+    rel="stylesheet"
+    href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+
+</head>
+
+<body>
+
+<div class="builder">
+
+    <!--==================================================
+        HEADER
+    ==================================================-->
+
+    <header class="builder-header">
+
+        <div class="header-left">
+
+            <h2>
+
+                <i class="fa-solid fa-layer-group"></i>
+
+                Homepage Builder
+
+            </h2>
+
+            <p>
+                Build your homepage visually
+            </p>
+
+        </div>
+
+        <div class="header-actions">
+
+            <button
+                type="button"
+                id="undoBtn"
+                class="header-btn">
+
+                <i class="fa-solid fa-arrow-rotate-left"></i>
+
+                <span>Undo</span>
+
+            </button>
+
+            <button
+                type="button"
+                id="redoBtn"
+                class="header-btn">
+
+                <i class="fa-solid fa-arrow-rotate-right"></i>
+
+                <span>Redo</span>
+
+            </button>
+
+            <button
+                type="button"
+                id="fullPreviewBtn"
+                class="header-btn">
+
+                <i class="fa-solid fa-eye"></i>
+
+                <span>Preview</span>
+
+            </button>
+
+            <button
+                type="button"
+                id="publishBtn"
+                class="header-btn publish">
+
+                <i class="fa-solid fa-cloud-arrow-up"></i>
+
+                <span>Publish</span>
+
+            </button>
+
+        </div>
+
+    </header>
+
+
+    <!--==================================================
+        MAIN BUILDER
+    ==================================================-->
+
+    <main class="builder-main">
+
+
+        <!--==================================================
+            CREATE SECTION
+        ==================================================-->
+
+        <section class="create-section-column">
+
+            <div class="column-header">
+
+                <div>
+
+                    <span class="column-label">
+                        CREATE
+                    </span>
+
+                    <h2>
+                        Add New Section
+                    </h2>
+
+                    <p>
+                        Choose a section type and add it to your homepage.
+                    </p>
+
+                </div>
+
+            </div>
+
+
+            <div class="create-section-form">
+
+
+                <!-- SECTION NAME -->
+
+                <div class="form-field">
+
+                    <label for="sectionName">
+
+                        Section Name
+
+                    </label>
+
+                    <input
+                        type="text"
+                        id="sectionName"
+                        placeholder="Example: Featured Products"
+                        autocomplete="off">
+
+                </div>
+
+
+                <!-- SECTION TYPE -->
+
+                <div class="form-field">
+
+                    <label for="sectionType">
+
+                        Section Type
+
+                    </label>
+
+                    <select id="sectionType">
+
+                        <option value="">
+                            Select Section
+                        </option>
+
+                        <option value="heading">
+                            Heading
+                        </option>
+
+                        <option value="spacer">
+                            Spacer
+                        </option>
+
+                        <option value="banner">
+                            Banner
+                        </option>
+
+                        <option value="imageCarousel">
+                            Image Carousel
+                        </option>
+
+                        <option value="productCarousel">
+                            Product Carousel
+                        </option>
+
+                        <option value="youtubeCarousel">
+                            YouTube Carousel
+                        </option>
+
+                        <option value="reviewCarousel">
+                            Reviews Carousel
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <!-- ADD BUTTON -->
+
+                <button
+                    type="button"
+                    id="addSectionBtn"
+                    class="add-section-btn">
+
+                    <i class="fa-solid fa-plus"></i>
+
+                    Add Section
+
+                </button>
+
+            </div>
+
+        </section>
+
+
+
+        <!--==================================================
+            EDIT SECTIONS
+        ==================================================-->
+
+        <section class="edit-sections-column">
+
+
+            <div class="column-header edit-header">
+
+                <div>
+
+                    <span class="column-label">
+                        EDIT
+                    </span>
+
+                    <h2>
+                        Homepage Sections
+                    </h2>
+
+                    <p>
+                        Edit, reorder or preview your homepage sections.
+                    </p>
+
+                </div>
+
+                <div
+                    id="sectionCount"
+                    class="section-count">
+
+                    0 Sections
+
+                </div>
+
+            </div>
+
+
+            <!-- SECTION LIST -->
+
+            <div
+                id="sectionList"
+                class="section-list">
+
+                <div
+                    id="sectionsEmpty"
+                    class="sections-empty">
+
+                    <div class="empty-icon">
+
+                        <i class="fa-solid fa-layer-group"></i>
+
+                    </div>
+
+                    <h3>
+                        No Sections Added
+                    </h3>
+
+                    <p>
+                        Create your first homepage section above.
+                    </p>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+    </main>
+
+</div>
+
+
+
+<!--==================================================
+    SECTION PREVIEW MODAL
+==================================================-->
+
+<div
+    id="sectionPreviewModal"
+    class="preview-modal hidden">
+
+
+    <div class="preview-modal-header">
+
+        <div class="preview-modal-title">
+
+            <i class="fa-solid fa-eye"></i>
+
+            <span id="previewModalTitle">
+                Section Preview
+            </span>
+
+        </div>
+
+
+        <button
+            type="button"
+            id="closePreviewBtn"
+            class="preview-close-btn"
+            aria-label="Close Preview">
+
+            <i class="fa-solid fa-xmark"></i>
+
+        </button>
+
+    </div>
+
+
+    <div class="preview-modal-body">
+
+        <div
+            id="sectionPreviewContent"
+            class="section-preview-content">
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!--==================================================
+    FULL HOMEPAGE PREVIEW MODAL
+==================================================-->
+
+<div
+    id="homepagePreviewModal"
+    class="preview-modal hidden">
+
+
+    <div class="preview-modal-header">
+
+        <div class="preview-modal-title">
+
+            <i class="fa-solid fa-eye"></i>
+
+            <span>
+                Homepage Preview
+            </span>
+
+        </div>
+
+
+        <button
+            type="button"
+            id="closeHomepagePreviewBtn"
+            class="preview-close-btn"
+            aria-label="Close Preview">
+
+            <i class="fa-solid fa-xmark"></i>
+
+        </button>
+
+    </div>
+
+
+    <div class="preview-modal-body">
+
+        <div
+            id="homepagePreviewContent"
+            class="homepage-preview-content">
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!--==================================================
+    TOAST
+==================================================-->
+
+<div
+    id="toast"
+    class="toast hidden">
+
+    <i class="fa-solid fa-circle-check"></i>
+
+    <span id="toastMessage"></span>
+
+</div>
+
+
+
+<!--==================================================
+    LOADER
+==================================================-->
+
+<div
+    id="loader"
+    class="loader hidden">
+
+    <div class="loader-box">
+
+        <div class="spinner"></div>
+
+        <p>
+            Loading...
+        </p>
+
+    </div>
+
+</div>
+
+
+
+<!--==================================================
+    JAVASCRIPT
+==================================================-->
+
+<!-- 🔐 Admin Security -->
+<script
+    type="module"
+    src="../js/guard.js">
+</script>
+
+<!-- Homepage Builder -->
+<script
+    type="module"
+    src="homepage-builder.js">
+</script>
+
+
+</body>
+
+</html>

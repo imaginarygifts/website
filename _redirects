@@ -1,0 +1,33 @@
+# Cloudflare Pages extensionless routes
+# Keep every public URL stable while serving the existing HTML files.
+
+/aboutus             /aboutus.html             200
+/catalogue           /catalogue.html           200
+/contact-us          /contact-us.html          200
+/order               /order.html               200
+/privacy-policy      /privacy-policy.html      200
+/product             /product.html             200
+/refund              /refund.html              200
+/shipping            /shipping.html            200
+/shop                /shop.html                200
+/t&c                 /t&c.html                 200
+
+/admin               /admin/dashboard.html     302
+/admin/add-product   /admin/add-product.html   200
+/admin/catalogue-manager /admin/catalogue-manager.html 200
+/admin/categories    /admin/categories.html    200
+/admin/cleanup       /admin/cleanup.html       200
+/admin/coupons       /admin/coupons.html       200
+/admin/dashboard     /admin/dashboard.html     200
+/admin/edit-product  /admin/edit-product.html  200
+/admin/excel         /admin/excel.html         200
+/admin/gallery       /admin/gallery.html       200
+/admin/login         /admin/login.html         200
+/admin/order-view    /admin/order-view.html    200
+/admin/orders        /admin/orders.html        200
+/admin/products      /admin/products.html      200
+/admin/review        /admin/review.html        200
+/admin/settings      /admin/settings.html      200
+/admin/tags          /admin/tags.html          200
+
+/homepage-builder/homepage-builder /homepage-builder/homepage-builder.html 200

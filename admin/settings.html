@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>Settings</title>
+
+    <link
+        rel="stylesheet"
+        href="../css/settings.css"
+    >
+
+</head>
+
+
+<body>
+
+    <div class="settings-page">
+
+
+        <!-- =========================================
+             HEADER
+        ========================================== -->
+
+        <div class="settings-header">
+
+            <div>
+
+                <h1>
+                    Settings
+                </h1>
+
+                <p>
+                    Manage your store information
+                </p>
+
+            </div>
+
+        </div>
+
+
+
+        <!-- =========================================
+             SETTINGS FORM
+        ========================================== -->
+
+        <form id="settingsForm">
+
+
+            <!-- =========================================
+                 GENERAL SETTINGS
+            ========================================== -->
+
+            <div class="settings-card">
+
+                <div class="settings-card-header">
+
+                    <h2>
+                        General Information
+                    </h2>
+
+                    <p>
+                        This information will be used
+                        across your website.
+                    </p>
+
+                </div>
+
+
+
+                <!-- LOGO -->
+
+                <div class="form-group">
+
+                    <label>
+                        Company Logo
+                    </label>
+
+
+                    <div class="logo-upload-area">
+
+
+                        <div class="logo-preview">
+
+                            <img
+                                id="logoPreview"
+                                src=""
+                                alt="Company Logo"
+                                style="display:none;"
+                            >
+
+                            <span
+                                id="logoPlaceholder"
+                            >
+                                No Logo
+                            </span>
+
+                        </div>
+
+
+
+                        <div class="logo-upload-content">
+
+                            <input
+                                type="file"
+                                id="logo"
+                                accept="image/png,image/jpeg,image/webp"
+                            >
+
+
+                            <small>
+                                Recommended: PNG, JPG or WEBP
+                            </small>
+
+
+                            <small>
+                                Maximum size: 5 MB
+                            </small>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+
+                <!-- COMPANY NAME -->
+
+                <div class="form-group">
+
+                    <label for="companyName">
+                        Company Name
+                    </label>
+
+
+                    <input
+                        type="text"
+                        id="companyName"
+                        placeholder="Imaginary Gifts"
+                        autocomplete="organization"
+                    >
+
+                </div>
+
+
+
+                <!-- WHATSAPP -->
+
+                <div class="form-group">
+
+                    <label for="whatsapp">
+                        WhatsApp Number
+                    </label>
+
+
+                    <input
+                        type="tel"
+                        id="whatsapp"
+                        placeholder="919876543210"
+                        autocomplete="tel"
+                    >
+
+
+                    <small>
+                        Include country code,
+                        e.g. 919876543210
+                    </small>
+
+                </div>
+
+
+
+                <!-- EMAIL -->
+
+                <div class="form-group">
+
+                    <label for="email">
+                        Email
+                    </label>
+
+
+                    <input
+                        type="email"
+                        id="email"
+                        placeholder="hello@example.com"
+                        autocomplete="email"
+                    >
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =========================================
+                 ORDER SETTINGS
+            ========================================== -->
+
+            <div class="settings-card">
+
+                <div class="settings-card-header">
+
+                    <h2>
+                        Order Settings
+                    </h2>
+
+                    <p>
+                        Choose how customers will place
+                        orders from the product page.
+                    </p>
+
+                </div>
+
+
+
+                <!-- ORDER ID -->
+
+                <div class="settings-section">
+
+                    <h3>
+                        🧾 Order ID Settings
+                    </h3>
+
+                    <div class="form-group">
+
+                        <label for="orderPrefix">
+                            Order ID Prefix
+                        </label>
+
+                        <input
+                            type="text"
+                            id="orderPrefix"
+                            placeholder="IG"
+                            maxlength="10"
+                            autocomplete="off"
+                        >
+
+                        <small>
+                            Example: IG → IG-1001, IG-1002, IG-1003
+                        </small>
+
+                    </div>
+
+                </div>
+
+
+
+                <!-- ORDER BUTTON -->
+
+                <div class="form-group">
+
+                    <label for="orderButton">
+                        Product Order Button
+                    </label>
+
+
+                    <select
+                        id="orderButton"
+                    >
+
+                        <option value="whatsapp">
+                            Order on WhatsApp
+                        </option>
+
+
+                        <option value="buyNow">
+                            Buy Now
+                        </option>
+
+                    </select>
+
+
+                    <small>
+                        This controls the main sticky
+                        order button shown on product pages.
+                    </small>
+
+                </div>
+
+
+
+                <!-- RAZORPAY -->
+
+                <div class="form-group">
+
+                    <label for="razorpayKeyId">
+                        Razorpay Key ID
+                    </label>
+
+
+                    <input
+                        type="text"
+                        id="razorpayKeyId"
+                        placeholder="rzp_live_xxxxxxxxxxxxx"
+                        autocomplete="off"
+                    >
+
+
+                    <small>
+                        Enter your Razorpay Key ID.
+                        Do not enter your Razorpay Key Secret.
+                    </small>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =========================================
+                 ADMIN ACCOUNT
+            ========================================== -->
+
+            <div class="settings-card admin-account-card">
+
+                <h3>
+                    Admin Account
+                </h3>
+
+
+                <!-- CURRENT ADMIN -->
+
+                <div class="admin-current-user">
+
+                    <span>
+                        Logged in as
+                    </span>
+
+                    <strong id="currentAdminEmail">
+                        Loading...
+                    </strong>
+
+                </div>
+
+
+
+                <!-- CHANGE PASSWORD -->
+
+                <div class="admin-section">
+
+                    <h4>
+                        Change Password
+                    </h4>
+
+
+                    <input
+                        type="password"
+                        id="currentPassword"
+                        placeholder="Current password"
+                        autocomplete="current-password"
+                    >
+
+
+                    <input
+                        type="password"
+                        id="newPassword"
+                        placeholder="New password"
+                        autocomplete="new-password"
+                    >
+
+
+                    <input
+                        type="password"
+                        id="confirmPassword"
+                        placeholder="Confirm new password"
+                        autocomplete="new-password"
+                    >
+
+
+                    <button
+                        type="button"
+                        id="changePasswordButton"
+                    >
+                        Change Password
+                    </button>
+
+
+                    <div
+                        id="passwordMessage"
+                        class="admin-account-message"
+                    ></div>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =========================================
+                 WEBSITE CONTENT
+            ========================================== -->
+
+            <div class="settings-card">
+
+                <div class="settings-card-header">
+
+                    <h2>
+                        Website Content
+                    </h2>
+
+                    <p>
+                        Manage your website information
+                        pages.
+                    </p>
+
+                </div>
+
+
+
+                <!-- ABOUT US -->
+
+                <div class="form-group">
+
+                    <label for="aboutUs">
+                        About Us
+                    </label>
+
+
+                    <textarea
+                        id="aboutUs"
+                        rows="8"
+                        placeholder="Write your About Us content..."
+                    ></textarea>
+
+                </div>
+
+
+
+                <!-- CONTACT US -->
+
+                <div class="form-group">
+
+                    <label for="contactUs">
+                        Contact Us
+                    </label>
+
+
+                    <textarea
+                        id="contactUs"
+                        rows="8"
+                        placeholder="Write your Contact Us content..."
+                    ></textarea>
+
+                </div>
+
+
+
+                <!-- TERMS -->
+
+                <div class="form-group">
+
+                    <label for="terms">
+                        Terms &amp; Conditions
+                    </label>
+
+
+                    <textarea
+                        id="terms"
+                        rows="10"
+                        placeholder="Write your Terms & Conditions..."
+                    ></textarea>
+
+                </div>
+
+
+
+                <!-- PRIVACY -->
+
+                <div class="form-group">
+
+                    <label for="privacyPolicy">
+                        Privacy Policy
+                    </label>
+
+
+                    <textarea
+                        id="privacyPolicy"
+                        rows="10"
+                        placeholder="Write your Privacy Policy..."
+                    ></textarea>
+
+                </div>
+
+
+
+                <!-- REFUND -->
+
+                <div class="form-group">
+
+                    <label for="refundPolicy">
+                        Refund Policy
+                    </label>
+
+
+                    <textarea
+                        id="refundPolicy"
+                        rows="10"
+                        placeholder="Write your Refund Policy..."
+                    ></textarea>
+
+                </div>
+
+
+
+                <!-- SHIPPING -->
+
+                <div class="form-group">
+
+                    <label for="shippingPolicy">
+                        Shipping Policy
+                    </label>
+
+
+                    <textarea
+                        id="shippingPolicy"
+                        rows="10"
+                        placeholder="Write your Shipping Policy..."
+                    ></textarea>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =========================================
+                 WEBSITE NOTES
+            ========================================== -->
+
+            <div class="settings-card">
+
+                <div class="settings-card-header">
+
+                    <h2>
+                        📝 Website Notes
+                    </h2>
+
+                    <p>
+                        These notes can be displayed at
+                        different places on your website.
+                    </p>
+
+                </div>
+
+
+
+                <!-- =====================================
+                     CHECKOUT NOTE
+                ====================================== -->
+
+                <div class="form-group">
+
+                    <label for="checkoutNote">
+                        Checkout Note
+                    </label>
+
+
+                    <textarea
+                        id="checkoutNote"
+                        rows="5"
+                        placeholder="Example: Please make sure your name, phone number and address are correct before placing the order."
+                    ></textarea>
+
+
+                    <small>
+                        This note will be displayed below
+                        the order total on the checkout page.
+                    </small>
+
+                </div>
+
+
+
+                <!-- =====================================
+                     PRODUCT NOTE
+                ====================================== -->
+
+                <div class="form-group">
+
+                    <label for="productNote">
+                        Product Note
+                    </label>
+
+
+                    <textarea
+                        id="productNote"
+                        rows="5"
+                        placeholder="Write a note to display on product pages..."
+                    ></textarea>
+
+
+                    <small>
+                        This will be used on product pages.
+                    </small>
+
+                </div>
+
+
+
+                <!-- =====================================
+                     HOMEPAGE NOTE
+                ====================================== -->
+
+                <div class="form-group">
+
+                    <label for="homepageNote">
+                        Homepage Note
+                    </label>
+
+
+                    <textarea
+                        id="homepageNote"
+                        rows="5"
+                        placeholder="Write a note to display on the homepage..."
+                    ></textarea>
+
+
+                    <small>
+                        This will be used on the homepage.
+                    </small>
+
+                </div>
+
+            </div>
+
+
+
+            <!-- =========================================
+                 SAVE
+            ========================================== -->
+
+            <div class="settings-actions">
+
+                <button
+                    type="submit"
+                    id="saveSettings"
+                >
+                    Save Settings
+                </button>
+
+            </div>
+
+
+
+            <!-- MESSAGE -->
+
+            <div
+                id="settingsMessage"
+                class="settings-message"
+            ></div>
+
+
+        </form>
+
+    </div>
+
+
+
+    <!-- =========================================
+         ADMIN AUTH GUARD
+    ========================================== -->
+
+    <script
+        type="module"
+        src="../js/guard.js"
+    ></script>
+
+
+
+    <!-- =========================================
+         SETTINGS JS
+    ========================================== -->
+
+    <script
+        type="module"
+        src="../js/settings.js"
+    ></script>
+
+
+</body>
+
+</html>

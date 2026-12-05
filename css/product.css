@@ -1,0 +1,2434 @@
+/* ==================================================
+   PRODUCT PAGE
+   MOBILE FIRST
+================================================== */
+
+
+/* ==================================================
+   GLOBAL
+================================================== */
+
+* {
+    box-sizing: border-box;
+}
+
+
+html {
+    scroll-behavior: smooth;
+}
+
+
+body {
+    margin: 0;
+    padding: 0;
+
+    background: #0b0b0f;
+
+    color: #ffffff;
+
+    font-family:
+        Arial,
+        Helvetica,
+        sans-serif;
+
+    overflow-x: hidden;
+}
+
+
+button,
+input,
+textarea,
+select {
+    font: inherit;
+}
+
+
+button {
+    -webkit-tap-highlight-color: transparent;
+}
+
+
+img {
+    max-width: 100%;
+}
+
+
+
+/* ==================================================
+   PRODUCT BACK BAR
+================================================== */
+
+.product-back-bar {
+
+    width: 100%;
+
+    padding:
+        8px
+        0
+        16px;
+
+    background: #0b0b0f;
+
+}
+
+
+.product-back-button {
+
+    width: 40px;
+
+    height: 40px;
+
+    border: none;
+
+    border-radius: 16px;
+
+    background: #17171d;
+
+    color: #ffffff;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    font-size: 15px;
+
+    cursor: pointer;
+
+    transition:
+        transform 0.2s ease,
+        background 0.2s ease;
+
+}
+
+
+.product-back-button:active {
+
+    transform: scale(0.94);
+
+}
+
+
+.product-back-button:hover {
+
+    background: #222229;
+
+}
+
+
+/* =========================================
+   PRODUCT TOP ROW
+========================================= */
+
+.product-top-row {
+
+    display: flex;
+
+    align-items: center;
+
+    gap: 12px;
+
+    width: 100%;
+
+    padding: 12px 16px;
+
+}
+
+
+/* =========================================
+   BACK BUTTON
+========================================= */
+
+.product-top-row .back-btn {
+
+    flex: 0 0 auto;
+
+    width: 52px;
+
+    height: 52px;
+
+    border: none;
+
+    border-radius: 16px;
+
+    background: rgba(255,255,255,0.06);
+
+    color: #fff;
+
+    font-size: 30px;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    cursor: pointer;
+
+}
+
+
+/* =========================================
+   PRODUCT NOTE
+========================================= */
+
+.product-note {
+
+    flex: 1;
+
+    min-width: 0;
+
+    font-size: 13px;
+
+    line-height: 1.4;
+
+    color: #FFFF00;
+
+    text-align: left;
+
+    padding: 8px 12px;
+
+}
+
+
+/* Hide empty note */
+
+.product-note:empty {
+
+    display: none;
+
+}
+
+
+/* MOBILE */
+
+@media (max-width: 600px) {
+
+    .product-top-row {
+
+        padding: 10px 8px;
+
+        gap: 8px;
+
+    }
+
+
+    .product-top-row .back-btn {
+
+        width: 52px;
+
+        height: 52px;
+
+        flex-shrink: 0;
+
+    }
+
+
+    .product-note {
+
+        font-size: 12px;
+
+        padding: 6px 8px;
+
+    }
+
+}
+
+
+/* ==================================================
+   PRODUCT PAGE
+================================================== */
+
+.product-page {
+
+    width: 100%;
+
+    padding:
+        0
+        0
+        110px;
+
+}
+
+
+
+/* ==================================================
+   PRODUCT GALLERY
+================================================== */
+
+.product-gallery {
+
+    width: 100%;
+
+    overflow: hidden;
+
+}
+
+
+
+/* ==================================================
+   IMAGE SLIDER
+================================================== */
+
+.slider {
+
+    width: 100%;
+
+    display: flex;
+
+    overflow-x: auto;
+
+    overflow-y: hidden;
+
+    scroll-snap-type: x mandatory;
+
+    scrollbar-width: none;
+
+    -webkit-overflow-scrolling: touch;
+
+    background: #0b0b0f;
+
+}
+
+
+.slider::-webkit-scrollbar {
+
+    display: none;
+
+}
+
+
+.slider img {
+
+    flex:
+        0 0 100%;
+
+    width: 100%;
+
+    aspect-ratio: 1 / 1;
+
+    object-fit: cover;
+
+    display: block;
+
+    scroll-snap-align: start;
+
+    border-radius: 0 0 28px 28px;
+
+}
+
+
+
+/* ==================================================
+   SLIDER DOTS
+================================================== */
+
+.slider-dots {
+
+    min-height: 42px;
+
+    padding:
+        15px
+        10px
+        8px;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    gap: 9px;
+
+}
+
+
+.slider-dots span {
+
+    width: 15px;
+
+    height: 15px;
+
+    border-radius: 50%;
+
+    background: #2a2a31;
+
+    transition:
+        transform 0.2s ease,
+        background 0.2s ease;
+
+}
+
+
+.slider-dots span.active {
+
+    background: #ffffff;
+
+    transform: scale(1.05);
+
+}
+
+
+
+/* ==================================================
+   PRODUCT DETAILS
+================================================== */
+
+.product-details {
+
+    width: 100%;
+
+    padding:
+        8px
+        22px
+        30px;
+
+}
+
+
+
+/* ==================================================
+   PRODUCT HEADER
+================================================== */
+
+.product-header {
+
+    position: relative;
+
+    padding:
+        8px
+        0
+        16px;
+
+}
+
+
+.product-header h2 {
+
+    margin:
+        10px
+        0
+        10px;
+
+    color: #ffffff;
+
+    font-size: 27px;
+
+    line-height: 1.18;
+
+    font-weight: 800;
+
+}
+
+
+.product-header p {
+
+    margin:
+        0
+        0
+        18px;
+
+    color: #a8a8b0;
+
+    font-size: 15px;
+
+    line-height: 1.65;
+
+    white-space: pre-line;
+
+}
+
+
+/* ==================================================
+   PRICE
+================================================== */
+
+.price-wrap {
+
+    display: flex;
+
+    align-items: center;
+
+    gap: 12px;
+
+    margin-top: 8px;
+
+}
+
+
+.price-wrap .sale {
+
+    color: #ffffff;
+
+    font-size: 26px;
+
+    font-weight: 900;
+
+}
+
+
+.price-wrap .old {
+
+    color: #73737b;
+
+    font-size: 16px;
+
+    text-decoration: line-through;
+
+}
+
+
+
+/* ==================================================
+   BADGES
+================================================== */
+
+.badge {
+
+    display: inline-flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    width: fit-content;
+
+    min-height: 36px;
+
+    padding:
+        8px
+        13px;
+
+    border-radius: 999px;
+
+    font-size: 13px;
+
+    font-weight: 800;
+
+    line-height: 1;
+
+    white-space: nowrap;
+
+}
+
+
+
+/* ==================================================
+   OUT OF STOCK STICKY BUTTON
+================================================== */
+
+.out-of-stock-sticky {
+    background: #2b2b2f !important;
+    color: #ffffff !important;
+    border: 1px solid #555 !important;
+
+    cursor: not-allowed !important;
+
+    pointer-events: auto;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+
+    font-weight: 700;
+    font-size: 18px;
+
+    user-select: none;
+
+    opacity: 1;
+}
+
+
+/* Make sure it completely replaces
+   the order button visually */
+
+.sticky-order .out-of-stock-sticky {
+    position: relative;
+    z-index: 20;
+}
+
+
+/* ==================================================
+   SECTION HEADINGS
+================================================== */
+
+.product-details h4 {
+
+    margin:
+        20px
+        0
+        11px;
+
+    color: #ffffff;
+
+    font-size: 17px;
+
+    font-weight: 800;
+
+}
+
+
+
+/* ==================================================
+   VARIANT ROW
+================================================== */
+
+.variant-row {
+
+    width: 100%;
+
+    display: flex;
+
+    flex-wrap: wrap;
+
+    gap: 10px;
+
+    margin-bottom: 18px;
+
+}
+
+
+
+/* ==================================================
+   VARIANT BUTTON
+================================================== */
+
+.btn-outline {
+
+    min-height: 44px;
+
+    padding:
+        9px
+        18px;
+
+    border-radius: 999px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.16);
+
+    background: #19191f;
+
+    color: #e5e5e9;
+
+    font-size: 14px;
+
+    font-weight: 700;
+
+    cursor: pointer;
+
+    transition:
+        0.2s ease;
+
+}
+
+
+.btn-outline:hover {
+
+    background: #24242b;
+
+}
+
+
+.btn-outline.active {
+
+    background:
+        linear-gradient(
+            135deg,
+            #ffb52a 0%,
+            #ff3366 48%,
+            #b72cff 100%
+        );
+
+    border-color: transparent;
+
+    color: #ffffff;
+
+    box-shadow:
+        0 6px 18px
+        rgba(255, 51, 102, 0.2);
+
+}
+
+
+
+/* ==================================================
+   RELATED DESIGNS
+================================================== */
+
+.design-wrap {
+
+    margin-top: 30px;
+
+}
+
+
+.design-wrap h3 {
+
+    margin:
+        0
+        0
+        14px;
+
+    font-size: 20px;
+
+    color: #ffffff;
+
+}
+
+
+.design-row {
+
+    display: flex;
+
+    gap: 12px;
+
+    overflow-x: auto;
+
+    padding-bottom: 8px;
+
+    scrollbar-width: none;
+
+}
+
+
+.design-row::-webkit-scrollbar {
+
+    display: none;
+
+}
+
+
+.design-card {
+
+    flex:
+        0 0 145px;
+
+    overflow: hidden;
+
+    border-radius: 14px;
+
+    background: #19191e;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.07);
+
+    cursor: pointer;
+
+    transition:
+        transform 0.2s ease,
+        border 0.2s ease;
+
+}
+
+
+.design-card:active {
+
+    transform: scale(0.97);
+
+}
+
+
+.design-card.active {
+
+    border:
+        2px solid
+        #ff3c91;
+
+}
+
+
+.design-card img {
+
+    width: 100%;
+
+    aspect-ratio: 1 / 1;
+
+    object-fit: cover;
+
+    display: block;
+
+}
+
+
+.design-card small {
+
+    display: -webkit-box;
+
+    padding:
+        9px
+        9px
+        3px;
+
+    color: #ffffff;
+
+    font-size: 12px;
+
+    font-weight: 700;
+
+    line-height: 1.3;
+
+    -webkit-line-clamp: 2;
+
+    -webkit-box-orient: vertical;
+
+    overflow: hidden;
+
+}
+
+
+.design-card .price {
+
+    padding:
+        5px
+        9px
+        10px;
+
+    color: #ffffff;
+
+    font-size: 14px;
+
+    font-weight: 800;
+
+}
+
+
+
+/* ==================================================
+   STICKY ORDER BAR
+================================================== */
+
+.sticky-order {
+
+    position: fixed;
+
+    left: 0;
+    right: 0;
+    bottom: 0;
+
+    z-index: 900;
+
+    display: flex;
+
+    align-items: stretch;
+
+    gap: 10px;
+
+    padding:
+        12px
+        14px
+        calc(12px + env(safe-area-inset-bottom));
+
+    background:
+        rgba(11,11,15,0.96);
+
+    border-top:
+        1px solid
+        rgba(255,255,255,0.08);
+
+    backdrop-filter:
+        blur(14px);
+
+    -webkit-backdrop-filter:
+        blur(14px);
+
+}
+
+
+/* ==================================================
+   COMMON PRODUCT ORDER BUTTON
+================================================== */
+
+.order-btn,
+.buy-now-btn,
+.out-of-stock-sticky {
+
+    flex: 1;
+
+    min-width: 0;
+
+    min-height: 58px;
+
+    padding:
+        0
+        15px;
+
+    border: none;
+
+    border-radius: 18px;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    text-align: center;
+
+    white-space: nowrap;
+
+    font-size: 17px;
+
+    font-weight: 800;
+
+    line-height: 1.1;
+
+    cursor: pointer;
+
+    user-select: none;
+
+    -webkit-tap-highlight-color: transparent;
+
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease,
+        opacity 0.2s ease;
+
+}
+
+
+/* ==================================================
+   WHATSAPP ORDER BUTTON
+
+   product.js uses:
+   class="order-btn"
+================================================== */
+
+.order-btn {
+
+    background:
+        linear-gradient(
+            135deg,
+            #20d86f 0%,
+            #16c978 100%
+        );
+
+    color: #06150d;
+
+    box-shadow:
+        0 8px 24px
+        rgba(22,201,121,0.25);
+
+}
+
+
+/* Optional WhatsApp icon */
+
+.order-btn i {
+
+    margin-right: 7px;
+
+    font-size: 19px;
+
+}
+
+
+/* ==================================================
+   BUY NOW BUTTON
+
+   product.js changes class to:
+   buy-now-btn
+================================================== */
+
+.buy-now-btn {
+
+    background:
+        linear-gradient(
+            135deg,
+            #ff9f1c 0%,
+            #ff3d81 48%,
+            #c42cff 100%
+        );
+
+    color: #ffffff;
+
+    box-shadow:
+        0 8px 24px
+        rgba(255,48,130,0.28);
+
+}
+
+
+.buy-now-btn i {
+
+    margin-right: 7px;
+
+    font-size: 19px;
+
+}
+
+
+/* ==================================================
+   OUT OF STOCK
+
+   Same size as Order / Buy Now button
+   and completely non-clickable
+================================================== */
+
+.out-of-stock-sticky {
+
+    background:
+        #2b2b2f !important;
+
+    color:
+        #ffffff !important;
+
+    border:
+        1px solid
+        #55555c !important;
+
+    box-shadow:
+        none !important;
+
+    cursor:
+        not-allowed !important;
+
+    pointer-events:
+        none !important;
+
+    opacity:
+        1 !important;
+
+}
+
+
+/* ==================================================
+   SHARE BUTTON
+================================================== */
+
+.share-btn {
+
+    flex:
+        0 0 118px;
+
+    min-width:
+        118px;
+
+    min-height:
+        58px;
+
+    padding:
+        0
+        12px;
+
+    border:
+        none;
+
+    border-radius:
+        18px;
+
+    display:
+        flex;
+
+    align-items:
+        center;
+
+    justify-content:
+        center;
+
+    text-align:
+        center;
+
+    white-space:
+        nowrap;
+
+    background:
+        linear-gradient(
+            135deg,
+            #ff9d19 0%,
+            #ff8a00 35%,
+            #df267f 100%
+        );
+
+    color:
+        #ffffff;
+
+    font-size:
+        15px;
+
+    font-weight:
+        800;
+
+    cursor:
+        pointer;
+
+    box-shadow:
+        0 8px 24px
+        rgba(255,92,31,0.22);
+
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+
+}
+
+
+.share-btn i {
+
+    margin-left:
+        6px;
+
+}
+
+
+/* ==================================================
+   PRODUCT QUANTITY CONTROL
+================================================== */
+
+.share-btn .cart-minus,
+.share-btn .cart-quantity,
+.share-btn .cart-plus {
+
+    display: inline-flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+}
+.share-btn .cart-minus {
+    margin-right: 24px;
+}
+
+.share-btn .cart-quantity {
+    margin-right: 24px;
+}
+
+
+
+/* ==================================================
+   PRESS EFFECT
+================================================== */
+
+.order-btn:active,
+.buy-now-btn:active,
+.share-btn:active {
+
+    transform:
+        scale(0.97);
+
+}
+
+
+/* ==================================================
+   DISABLED / OUT OF STOCK
+================================================== */
+
+.out-of-stock-sticky:active {
+
+    transform:
+        none;
+
+}
+
+
+/* ==================================================
+   SMALL MOBILE
+================================================== */
+
+@media (
+    max-width: 380px
+) {
+
+    .sticky-order {
+
+        gap: 8px;
+
+        padding-left:
+            10px;
+
+        padding-right:
+            10px;
+
+    }
+
+
+    .order-btn,
+    .buy-now-btn,
+    .out-of-stock-sticky {
+
+        min-height:
+            54px;
+
+        border-radius:
+            16px;
+
+        font-size:
+            15px;
+
+        padding-left:
+            8px;
+
+        padding-right:
+            8px;
+
+    }
+
+
+    .share-btn {
+
+        flex:
+            0 0 105px;
+
+        min-width:
+            105px;
+
+        min-height:
+            54px;
+
+        border-radius:
+            16px;
+
+        font-size:
+            14px;
+
+    }
+
+}
+
+
+/* ==================================================
+   TABLET / LARGER
+================================================== */
+
+@media (
+    min-width: 600px
+) {
+
+    .sticky-order {
+
+        max-width:
+            650px;
+
+        left:
+            50%;
+
+        right:
+            auto;
+
+        width:
+            calc(100% - 30px);
+
+        transform:
+            translateX(-50%);
+
+        border:
+            1px solid
+            rgba(255,255,255,0.08);
+
+        border-bottom:
+            none;
+
+        border-radius:
+            20px
+            20px
+            0
+            0;
+
+    }
+
+}
+
+/* ==================================================
+   PRODUCT MODALS
+================================================== */
+
+.product-modal {
+
+    position: fixed;
+
+    inset: 0;
+
+    z-index: 2000;
+
+    display: flex;
+
+    align-items: flex-end;
+
+    justify-content: center;
+
+    padding:
+        15px;
+
+    background:
+        rgba(0,0,0,0.72);
+
+    backdrop-filter:
+        blur(7px);
+
+    -webkit-backdrop-filter:
+        blur(7px);
+
+}
+
+
+.product-modal.hidden {
+
+    display: none;
+
+}
+
+
+
+/* ==================================================
+   CUSTOMIZE FORM
+================================================== */
+
+.customize-form,
+.wa-form,
+.error-box {
+
+    position: relative;
+
+    width: 100%;
+
+    max-width: 520px;
+
+    max-height: 88vh;
+
+    overflow-y: auto;
+
+    padding: 24px 20px;
+
+    border-radius:
+        24px
+        24px
+        0
+        0;
+
+    background: #18181e;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.09);
+
+    box-shadow:
+        0 -10px 40px
+        rgba(0,0,0,0.4);
+
+}
+
+
+.customize-form h3,
+.wa-form h3,
+.error-box h3 {
+
+    margin:
+        0
+        0
+        20px;
+
+    color: #ffffff;
+
+    font-size: 22px;
+
+}
+
+
+
+/* ==================================================
+   MODAL CLOSE
+================================================== */
+
+.modal-close {
+
+    position: absolute;
+
+    top: 14px;
+
+    right: 14px;
+
+    width: 38px;
+
+    height: 38px;
+
+    border: none;
+
+    border-radius: 50%;
+
+    background: #292930;
+
+    color: #ffffff;
+
+    cursor: pointer;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+}
+
+
+
+/* ==================================================
+   CUSTOM OPTIONS
+================================================== */
+
+.custom-option {
+
+    margin-bottom: 17px;
+
+}
+
+
+.custom-option label {
+
+    display: block;
+
+    margin-bottom: 7px;
+
+    color: #ffffff;
+
+    font-size: 14px;
+
+    font-weight: 700;
+
+}
+
+
+.custom-input,
+.custom-select,
+.wa-form input,
+.wa-form textarea {
+
+    width: 100%;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.12);
+
+    border-radius: 12px;
+
+    outline: none;
+
+    background: #24242a;
+
+    color: #ffffff;
+
+    padding:
+        13px
+        14px;
+
+}
+
+
+.custom-input:focus,
+.custom-select:focus,
+.wa-form input:focus,
+.wa-form textarea:focus {
+
+    border-color: #ff3c91;
+
+}
+
+
+.wa-form textarea {
+
+    min-height: 110px;
+
+    resize: vertical;
+
+}
+
+
+.custom-input::placeholder,
+.wa-form input::placeholder,
+.wa-form textarea::placeholder {
+
+    color: #777780;
+
+}
+
+
+
+/* ==================================================
+   OPTION ROW
+================================================== */
+
+.option-row {
+
+    display: flex;
+
+    align-items: center;
+
+    gap: 10px;
+
+    padding:
+        12px;
+
+    border-radius: 12px;
+
+    background: #24242a;
+
+}
+
+
+.option-row input {
+
+    width: 20px;
+
+    height: 20px;
+
+    accent-color: #ff3c91;
+
+}
+
+
+.option-row span {
+
+    color: #eeeeee;
+
+    font-size: 14px;
+
+}
+
+
+
+/* ==================================================
+   IMAGE UPLOAD
+================================================== */
+
+.upload-box {
+
+    padding: 14px;
+
+    border:
+        1px dashed
+        rgba(255,255,255,0.2);
+
+    border-radius: 12px;
+
+    background: #222229;
+
+}
+
+
+.upload-box input {
+
+    width: 100%;
+
+    color: #ffffff;
+
+}
+
+
+.upload-box small {
+
+    display: block;
+
+    margin-top: 8px;
+
+    color: #a8a8b0;
+
+}
+
+
+.upload-success {
+
+    color: #20dc82;
+
+}
+
+
+.upload-error {
+
+    color: #ff5e6d;
+
+}
+
+
+.uploading {
+
+    color: #ffc12e;
+
+}
+
+
+
+/* ==================================================
+   POPUP PRICE
+================================================== */
+
+.popup-price {
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: space-between;
+
+    margin-top: 20px;
+
+    padding:
+        15px;
+
+    border-radius: 14px;
+
+    background: #222229;
+
+    color: #bcbcc5;
+
+}
+
+
+.popup-price strong {
+
+    color: #ffffff;
+
+    font-size: 20px;
+
+}
+
+
+
+/* ==================================================
+   MODAL ACTIONS
+================================================== */
+
+.modal-actions {
+
+    display: flex;
+
+    gap: 10px;
+
+    margin-top: 18px;
+
+}
+
+
+.modal-actions button {
+
+    min-height: 52px;
+
+    border: none;
+
+    border-radius: 14px;
+
+    cursor: pointer;
+
+    font-weight: 800;
+
+}
+
+
+.modal-cancel-btn {
+
+    flex:
+        0 0 105px;
+
+    background: #292930;
+
+    color: #ffffff;
+
+}
+
+
+.modal-next-btn {
+
+    flex: 1;
+
+    background:
+        linear-gradient(
+            135deg,
+            #ffb329,
+            #ff347d,
+            #c12cff
+        );
+
+    color: #ffffff;
+
+}
+
+
+.modal-whatsapp-btn {
+
+    flex: 1;
+
+    background:
+        linear-gradient(
+            135deg,
+            #24d36f,
+            #16c979
+        );
+
+    color: #06150d;
+
+}
+
+
+
+/* ==================================================
+   FORM SUBTITLE
+================================================== */
+
+.form-subtitle {
+
+    margin:
+        -10px
+        0
+        18px;
+
+    color: #85858d;
+
+    font-size: 13px;
+
+}
+
+
+
+/* ==================================================
+   WA FORM SPACING
+================================================== */
+
+.wa-form input,
+.wa-form textarea {
+
+    margin-bottom: 12px;
+
+}
+
+
+
+/* ==================================================
+   ERROR MODAL
+================================================== */
+
+.error-box {
+
+    text-align: center;
+
+    border-radius: 24px;
+
+    max-height: none;
+
+}
+
+
+.error-icon {
+
+    width: 55px;
+
+    height: 55px;
+
+    margin:
+        0
+        auto
+        12px;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    border-radius: 50%;
+
+    background:
+        rgba(255,70,85,0.13);
+
+    color: #ff5868;
+
+    font-size: 25px;
+
+}
+
+
+.error-box ul {
+
+    margin:
+        0
+        0
+        20px;
+
+    padding-left: 20px;
+
+    text-align: left;
+
+    color: #d6d6dc;
+
+}
+
+
+.error-box li {
+
+    margin-bottom: 7px;
+
+}
+
+
+.error-ok-btn {
+
+    width: 100%;
+
+    min-height: 50px;
+
+    border: none;
+
+    border-radius: 14px;
+
+    background:
+        linear-gradient(
+            135deg,
+            #ff4c69,
+            #d42cff
+        );
+
+    color: #ffffff;
+
+    font-weight: 800;
+
+    cursor: pointer;
+
+}
+
+
+
+/* ==================================================
+   PRODUCT ERROR
+================================================== */
+
+.product-error {
+
+    margin:
+        30px 0;
+
+    padding:
+        25px;
+
+    border-radius: 16px;
+
+    background: #19191e;
+
+    color: #ff6877;
+
+    text-align: center;
+
+}
+
+
+
+
+/* ==================================================
+   TABLET
+================================================== */
+
+@media (
+    min-width: 600px
+) {
+
+    .product-page {
+
+        max-width: 900px;
+
+        margin:
+            0
+            auto;
+
+    }
+
+
+    .slider img {
+
+        border-radius:
+            0
+            0
+            28px
+            28px;
+
+    }
+
+
+    .product-details {
+
+        padding:
+            20px
+            35px
+            40px;
+
+    }
+
+
+    .product-header h2 {
+
+        font-size: 32px;
+
+    }
+
+
+    .product-modal {
+
+        align-items: center;
+
+    }
+
+
+    .customize-form,
+    .wa-form,
+    .error-box {
+
+        border-radius: 24px;
+
+    }
+
+}
+
+
+
+/* ==================================================
+   DESKTOP
+================================================== */
+
+@media (
+    min-width: 900px
+) {
+
+    .product-page {
+
+        max-width: 1100px;
+
+        margin:
+            0
+            auto;
+
+        padding-bottom: 120px;
+
+    }
+
+
+    .product-gallery {
+
+        padding:
+            0
+            25px;
+
+    }
+
+
+    .slider {
+
+        border-radius: 28px;
+
+    }
+
+
+    .slider img {
+
+        max-height: 650px;
+
+        aspect-ratio: auto;
+
+        object-fit: contain;
+
+        background: #111116;
+
+        border-radius: 28px;
+
+    }
+
+
+    .product-details {
+
+        padding:
+            30px
+            45px
+            50px;
+
+    }
+
+
+    .product-header h2 {
+
+        font-size: 38px;
+
+    }
+
+
+    .product-header p {
+
+        max-width: 800px;
+
+        font-size: 16px;
+
+    }
+
+
+    .design-card:hover {
+
+        transform:
+            translateY(-3px);
+
+    }
+
+
+    .product-back-bar {
+
+        max-width: 1100px;
+
+        margin:
+            0
+            auto;
+
+    }
+
+}
+
+
+
+/* ==================================================
+   LARGE DESKTOP
+================================================== */
+
+@media (
+    min-width: 1200px
+) {
+
+    .product-page {
+
+        max-width: 1200px;
+
+    }
+
+
+    .product-gallery {
+
+        padding:
+            0
+            35px;
+
+    }
+
+}
+
+
+
+/*==================================================
+    PRODUCT ACTION AREA
+==================================================*/
+
+.product-action-area{
+
+    position:fixed;
+
+    left:0;
+
+    right:0;
+
+    bottom:0;
+
+    z-index:9999;
+
+    display:flex;
+
+    flex-direction:column;
+
+    align-items:stretch;
+
+    gap:8px;
+
+    padding:
+
+        8px
+
+        12px
+
+        calc(
+            8px +
+            env(
+                safe-area-inset-bottom
+            )
+        );
+
+    background:
+        rgba(
+            13,
+            13,
+            17,
+            .96
+        );
+
+    border-top:
+        1px solid #292930;
+
+    backdrop-filter:
+        blur(14px);
+
+    box-sizing:border-box;
+
+}
+
+
+/*==================================================
+    FLOATING SHARE BUTTON
+==================================================*/
+
+.product-floating-share{
+
+    align-self:flex-end;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:center;
+
+    gap:7px;
+
+    min-width:92px;
+
+    height:38px;
+
+    padding:
+        0 14px;
+
+    border:0;
+
+    border-radius:20px;
+
+    background:#fff;
+
+    color:#222;
+
+    font-size:13px;
+
+    font-weight:800;
+
+    box-shadow:
+        0 5px 18px
+        rgba(
+            0,
+            0,
+            0,
+            .25
+        );
+
+    cursor:pointer;
+
+}
+
+
+.product-floating-share i{
+
+    font-size:15px;
+
+}
+
+
+/*==================================================
+    ADD TO CART BUTTON
+==================================================*/
+
+.product-cart-action{
+
+    width:100%;
+
+    min-height:56px;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:center;
+
+    gap:10px;
+
+    border:0;
+
+    border-radius:18px;
+
+    background:
+        var(--ig-gradient);
+
+    color:#fff;
+
+    font-size:18px;
+
+    font-weight:900;
+
+    cursor:pointer;
+
+    user-select:none;
+
+    box-shadow:
+        0 6px 20px
+        rgba(
+            214,
+            41,
+            118,
+            .25
+        );
+
+    box-sizing:border-box;
+
+}
+
+
+.product-cart-action i{
+
+    font-size:19px;
+
+}
+
+
+.product-cart-action:active{
+
+    transform:scale(.985);
+
+}
+
+
+/*==================================================
+    QUANTITY MODE
+
+    Used after product is already
+    inside the cart.
+==================================================*/
+
+.product-cart-action.cart-quantity{
+
+    justify-content:
+        space-between;
+
+    padding:
+        0 8px;
+
+}
+
+
+/*==================================================
+    QUANTITY MINUS / PLUS
+==================================================*/
+
+.product-cart-action
+.cart-qty-button{
+
+    width:46px;
+
+    height:46px;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:center;
+
+    flex-shrink:0;
+
+    border:0;
+
+    border-radius:14px;
+
+    background:
+        rgba(
+            255,
+            255,
+            255,
+            .18
+        );
+
+    color:#fff;
+
+    font-size:24px;
+
+    font-weight:900;
+
+    cursor:pointer;
+
+}
+
+
+.product-cart-action
+.cart-qty-button:active{
+
+    transform:scale(.92);
+
+}
+
+
+/*==================================================
+    QUANTITY NUMBER
+==================================================*/
+
+.product-cart-action
+.cart-qty-number{
+
+    flex:1;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:center;
+
+    color:#fff;
+
+    font-size:20px;
+
+    font-weight:900;
+
+}
+
+
+/*==================================================
+    PRODUCT PAGE BOTTOM SPACE
+==================================================*/
+
+.product-page{
+
+    padding-bottom:130px;
+
+}
+
+
+
+/* Floating Share */
+.floating-share-btn{
+    position:fixed;
+    right:16px;
+    bottom:92px;
+    z-index:1001;
+
+    width:56px;
+    height:56px;
+
+    border:none;
+    border-radius:50%;
+
+    background:#fff;
+    color:#222;
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    font-size:22px;
+    box-shadow:0 6px 18px rgba(0,0,0,.28);
+}
+
+/* Sticky Bottom */
+.sticky-order{
+    position:fixed;
+    left:0;
+    right:0;
+    bottom:0;
+
+    z-index:1000;
+
+    display:flex;
+    gap:10px;
+
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));
+
+    background:#0d0d11;
+    border-top:1px solid #2a2a32;
+}
+
+/* Add to Cart */
+.cart-btn{
+    flex:1;
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    gap:8px;
+
+    border:none;
+    border-radius:18px;
+
+    background:#1b1b22;
+    color:#fff;
+
+    font-size:16px;
+    font-weight:800;
+}
+
+/* Buy Now */
+.buy-now-btn{
+    flex:1;
+
+    display:flex;
+    align-items:center;
+    justify-content:center;
+
+    border-radius:18px;
+}
+
+/* Space for sticky bar */
+.product-page{
+    padding-bottom:105px;
+}
+
+
+
+
+
+
+
+/* ==================================================
+   SHARE BUTTON
+================================================== */
+
+.share-button {
+
+    position: fixed;
+
+    right: 18px;
+
+    bottom: 80px;
+
+    z-index: 1000;
+
+    width: 52px;
+
+    height: 52px;
+
+    display: flex;
+
+    align-items: center;
+
+    justify-content: center;
+
+    border-radius: 50%;
+
+    background:
+        linear-gradient(
+            135deg,
+            #ff9f1c 0%,
+            #ff5b2e 28%,
+            #ed287c 60%,
+            #9c27d5 100%
+        );
+
+    color: #ffffff;
+
+    box-shadow:
+        0 7px 22px
+        rgba(0,0,0,0.40);
+
+    cursor: pointer;
+
+    font-size: 20px;
+
+    transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+
+.share-button:hover {
+
+    transform: scale(1.06);
+
+    box-shadow:
+        0 8px 25px
+        rgba(236,40,124,0.35);
+}
+
+
+.share-button:active {
+
+    transform: scale(0.92);
+}

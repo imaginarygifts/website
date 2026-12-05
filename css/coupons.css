@@ -1,0 +1,912 @@
+/* =========================================================
+   COUPON ADMIN
+   MOBILE FIRST
+========================================================= */
+
+
+/* =========================================================
+   RESET
+========================================================= */
+
+* {
+    box-sizing: border-box;
+}
+
+
+html {
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+}
+
+
+body {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+
+    margin: 0;
+    padding: 0;
+
+    overflow-x: hidden;
+
+    background:
+        radial-gradient(
+            circle at top,
+            #15171d 0%,
+            #08090b 40%,
+            #000000 100%
+        );
+
+    color: #ffffff;
+
+    font-family:
+        system-ui,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
+
+    font-size: 14px;
+}
+
+
+/* =========================================================
+   MAIN PAGE
+========================================================= */
+
+.coupon-page {
+
+    width: 100%;
+    max-width: none;
+
+    margin: 0;
+    padding: 0 30px 40px;
+
+    overflow-x: hidden;
+}
+
+
+/* =========================================================
+   PAGE TITLE
+========================================================= */
+
+.page-title {
+
+    margin: 16px 0 14px;
+
+    padding: 0;
+
+    font-size: 18px;
+    line-height: 1.3;
+
+    font-weight: 700;
+
+    color: #ffffff;
+}
+
+
+/* =========================================================
+   FORM CARD
+========================================================= */
+
+.coupon-form {
+
+    width: 100%;
+    max-width: none;
+
+    margin: 0;
+    padding: 12px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.09);
+
+    border-radius: 14px;
+
+    background:
+        linear-gradient(
+            180deg,
+            rgba(255,255,255,0.055),
+            rgba(255,255,255,0.025)
+        );
+
+    box-shadow:
+        0 10px 35px
+        rgba(0,0,0,0.35);
+}
+
+
+/* =========================================================
+   INPUTS
+========================================================= */
+
+.coupon-form input:not([type="checkbox"]),
+.coupon-form select {
+
+    display: block;
+
+    width: 100%;
+    height: 46px;
+
+    margin: 0 0 8px;
+    padding: 0 12px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.07);
+
+    border-radius: 9px;
+
+    outline: none;
+
+    background:
+        rgba(255,255,255,0.055);
+
+    color: #ffffff;
+
+    font-family: inherit;
+
+    font-size: 12px;
+
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+
+.coupon-form input::placeholder {
+
+    color:
+        rgba(255,255,255,0.38);
+}
+
+
+.coupon-form input:not([type="checkbox"]):focus,
+.coupon-form select:focus {
+
+    border-color:
+        rgba(0,220,255,0.45);
+
+    box-shadow:
+        0 0 0 2px
+        rgba(0,220,255,0.07);
+}
+
+
+.coupon-form select option {
+
+    background: #17181c;
+    color: #ffffff;
+}
+
+
+/* =========================================================
+   PAYMENT MODES
+========================================================= */
+
+.payment-modes {
+
+    display: flex;
+
+    flex-wrap: wrap;
+
+    align-items: center;
+
+    gap: 8px;
+
+    width: 100%;
+
+    margin: 0 0 7px;
+}
+
+
+.check-row {
+
+    display: inline-flex;
+
+    align-items: center;
+
+    gap: 4px;
+
+    width: auto;
+
+    min-height: 26px;
+
+    margin: 0;
+
+    padding: 0;
+
+    color:
+        rgba(255,255,255,0.78);
+
+    font-size: 10px;
+
+    white-space: nowrap;
+}
+
+
+.check-row input[type="checkbox"] {
+
+    width: 15px !important;
+    min-width: 15px !important;
+
+    height: 15px !important;
+
+    margin: 0 !important;
+    padding: 0 !important;
+
+    accent-color: #00e6a0;
+}
+
+
+/* =========================================================
+   SAVE BUTTON
+========================================================= */
+
+#saveCoupon {
+
+    display: block;
+
+    width: 100%;
+    height: 46px;
+
+    margin: 8px 0 0;
+
+    padding: 0 12px;
+
+    border: none;
+
+    border-radius: 9px;
+
+    background:
+        linear-gradient(
+            135deg,
+            #00f5a0,
+            #00d9df,
+            #00aaff
+        );
+
+    color: #00130e;
+
+    font-family: inherit;
+
+    font-size: 11px;
+
+    font-weight: 800;
+
+    cursor: pointer;
+
+    box-shadow:
+        0 5px 18px
+        rgba(0,220,190,0.15);
+}
+
+
+#saveCoupon:active {
+
+    transform: scale(0.98);
+}
+
+
+/* =========================================================
+   ALL COUPONS TITLE
+========================================================= */
+
+.section-title {
+
+    margin: 18px 0 10px;
+
+    padding: 0;
+
+    font-size: 15px;
+
+    font-weight: 700;
+
+    color: #ffffff;
+}
+
+
+/* =========================================================
+   COUPON LIST
+========================================================= */
+
+.coupon-list {
+
+    display: flex;
+
+    flex-direction: column;
+
+    gap: 9px;
+
+    width: 100%;
+
+    margin: 0;
+    padding: 0;
+}
+
+
+/* =========================================================
+   COUPON CARD
+========================================================= */
+
+.coupon-list .coupon-card {
+
+    width: 100%;
+
+    margin: 0;
+    padding: 12px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.08);
+
+    border-radius: 12px;
+
+    background:
+        linear-gradient(
+            180deg,
+            rgba(255,255,255,0.045),
+            rgba(255,255,255,0.018)
+        );
+
+    overflow: hidden;
+}
+
+
+/* =========================================================
+   COUPON TEXT
+========================================================= */
+
+.coupon-list .coupon-card b {
+
+    display: block;
+
+    color: #ffffff;
+
+    font-size: 13px;
+
+    font-weight: 800;
+}
+
+
+.coupon-list .coupon-card div {
+
+    margin-top: 3px;
+
+    color:
+        rgba(255,255,255,0.62);
+
+    font-size: 10px;
+
+    line-height: 1.4;
+}
+
+
+/* =========================================================
+   DELETE BUTTON
+========================================================= */
+
+.coupon-list .coupon-card button {
+
+    display: block;
+
+    width: 100%;
+    height: 36px;
+
+    margin: 10px 0 0;
+
+    padding: 0 10px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.07);
+
+    border-radius: 8px;
+
+    background:
+        rgba(255,255,255,0.065);
+
+    color:
+        rgba(255,255,255,0.85);
+
+    font-family: inherit;
+
+    font-size: 10px;
+
+    font-weight: 600;
+}
+
+
+/* =========================================================
+   PRODUCT SPECIFIC AREA
+========================================================= */
+
+#productSelector,
+#couponProductSelector {
+
+    width: 100%;
+
+    margin-top: 8px;
+
+    padding: 10px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.07);
+
+    border-radius: 10px;
+
+    background:
+        rgba(255,255,255,0.03);
+}
+
+
+/* =========================================================
+   PRODUCT SEARCH
+========================================================= */
+
+#productSearch,
+#couponProductSearch {
+
+    width: 100% !important;
+
+    height: 42px !important;
+
+    margin: 0 0 7px !important;
+
+    padding: 0 11px !important;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.07) !important;
+
+    border-radius: 8px !important;
+
+    background:
+        rgba(255,255,255,0.055) !important;
+
+    color: #ffffff !important;
+
+    font-size: 11px !important;
+}
+
+
+/* =========================================================
+   PRODUCT LIST
+========================================================= */
+
+.coupon-product-list {
+
+    display: flex;
+
+    flex-direction: column;
+
+    gap: 5px;
+
+    width: 100%;
+
+    max-height: 280px;
+
+    overflow-y: auto;
+}
+
+
+.coupon-product-row {
+
+    display: flex;
+
+    align-items: center;
+
+    gap: 7px;
+
+    width: 100%;
+
+    min-height: 54px;
+
+    padding: 6px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.06);
+
+    border-radius: 8px;
+
+    background:
+        rgba(255,255,255,0.035);
+}
+
+
+/* =========================================================
+   PRODUCT IMAGE
+========================================================= */
+
+.coupon-product-image {
+
+    width: 40px;
+    min-width: 40px;
+
+    height: 40px;
+
+    object-fit: cover;
+
+    border-radius: 6px;
+}
+
+
+/* =========================================================
+   PRODUCT INFO
+========================================================= */
+
+.coupon-product-info {
+
+    min-width: 0;
+
+    flex: 1;
+}
+
+
+.coupon-product-name {
+
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    white-space: nowrap;
+
+    color: #ffffff;
+
+    font-size: 11px;
+
+    font-weight: 600;
+}
+
+
+.coupon-product-price {
+
+    margin-top: 2px;
+
+    color:
+        rgba(255,255,255,0.45);
+
+    font-size: 9px;
+}
+
+
+
+
+/* =========================================================
+   PRODUCT SELECTOR
+========================================================= */
+
+.product-selector {
+    width: 100%;
+    margin: 0 0 8px;
+    padding: 10px;
+
+    border: 1px solid rgba(255,255,255,0.07);
+    border-radius: 10px;
+
+    background: rgba(255,255,255,0.025);
+}
+
+
+/* TITLE */
+
+.product-selector-title {
+    margin-bottom: 8px;
+
+    color: #fff;
+
+    font-size: 11px;
+    font-weight: 700;
+}
+
+
+/* SEARCH */
+
+#productSearch {
+    width: 100% !important;
+    height: 42px !important;
+
+    margin: 0 0 7px !important;
+    padding: 0 11px !important;
+
+    border: 1px solid rgba(255,255,255,0.07) !important;
+    border-radius: 8px !important;
+
+    background: rgba(255,255,255,0.055) !important;
+
+    color: #fff !important;
+
+    font-size: 11px !important;
+
+    outline: none;
+}
+
+
+/* ACTION BUTTONS */
+
+.product-actions {
+    display: grid;
+
+    grid-template-columns: 1fr 1fr;
+
+    gap: 6px;
+
+    width: 100%;
+
+    margin-bottom: 7px;
+}
+
+
+.product-actions button {
+    width: 100% !important;
+    height: 34px !important;
+
+    margin: 0 !important;
+    padding: 0 6px !important;
+
+    border: 1px solid rgba(255,255,255,0.07) !important;
+    border-radius: 7px !important;
+
+    background: rgba(255,255,255,0.06) !important;
+
+    color: #fff !important;
+
+    font-size: 10px !important;
+
+    box-shadow: none !important;
+}
+
+
+/* SELECTED COUNT */
+
+.selected-product-count {
+    margin: 4px 0 7px;
+
+    color: rgba(255,255,255,0.42);
+
+    font-size: 9px;
+}
+
+
+/* PRODUCT LIST */
+
+.product-list {
+    display: flex;
+
+    flex-direction: column;
+
+    gap: 5px;
+
+    width: 100%;
+
+    max-height: 260px;
+
+    overflow-y: auto;
+
+    overflow-x: hidden;
+}
+
+
+/* PRODUCT ROW */
+
+.product-row {
+    display: flex;
+
+    align-items: center;
+
+    gap: 7px;
+
+    width: 100%;
+
+    min-height: 52px;
+
+    padding: 6px;
+
+    border: 1px solid rgba(255,255,255,0.06);
+
+    border-radius: 8px;
+
+    background: rgba(255,255,255,0.035);
+}
+
+
+/* CHECKBOX */
+
+.product-row input[type="checkbox"] {
+    width: 16px !important;
+    min-width: 16px !important;
+
+    height: 16px !important;
+
+    margin: 0 !important;
+
+    padding: 0 !important;
+
+    accent-color: #00e6a0;
+
+    flex-shrink: 0;
+}
+
+
+/* IMAGE */
+
+.product-row img {
+    width: 38px;
+    min-width: 38px;
+
+    height: 38px;
+
+    object-fit: cover;
+
+    border-radius: 6px;
+
+    background: #222;
+}
+
+
+/* PRODUCT INFO */
+
+.product-info {
+    min-width: 0;
+
+    flex: 1;
+}
+
+
+.product-name {
+    overflow: hidden;
+
+    text-overflow: ellipsis;
+
+    white-space: nowrap;
+
+    color: #fff;
+
+    font-size: 10px;
+
+    font-weight: 600;
+}
+
+
+.product-price {
+    margin-top: 2px;
+
+    color: rgba(255,255,255,0.45);
+
+    font-size: 9px;
+}
+
+
+/* SCROLLBAR */
+
+.product-list::-webkit-scrollbar {
+    width: 3px;
+}
+
+.product-list::-webkit-scrollbar-thumb {
+    background: rgba(255,255,255,0.15);
+
+    border-radius: 10px;
+}
+
+
+
+.free-shipping-option {
+    margin: 4px 0 12px;
+}
+
+.free-shipping-option .check-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.free-shipping-option input[type="checkbox"] {
+    width: 20px;
+    height: 20px;
+}
+
+
+/* =========================================================
+   MOBILE
+========================================================= */
+
+@media (max-width: 767px) {
+
+    .coupon-page {
+
+        width: 100% !important;
+
+        max-width: none !important;
+
+        margin: 0 !important;
+
+        padding:
+            0 30px 35px !important;
+    }
+
+
+    .coupon-form {
+
+        width: 100% !important;
+
+        max-width: none !important;
+
+        margin: 0 !important;
+    }
+
+
+    .coupon-list {
+
+        width: 100% !important;
+
+        max-width: none !important;
+    }
+
+}
+
+
+/* =========================================================
+   SMALL PHONES
+========================================================= */
+
+@media (max-width: 400px) {
+
+    .coupon-page {
+
+        padding-left: 20px !important;
+        padding-right: 20px !important;
+    }
+
+
+    .coupon-form {
+
+        padding: 11px;
+    }
+
+
+    .coupon-form input:not([type="checkbox"]),
+    .coupon-form select {
+
+        height: 45px;
+    }
+
+
+    .payment-modes {
+
+        gap: 6px;
+    }
+
+
+    .check-row {
+
+        font-size: 9px;
+    }
+
+}
+
+
+/* =========================================================
+   PREVENT DESKTOP TABLE-LIKE BEHAVIOR
+========================================================= */
+
+@media (max-width: 767px) {
+
+    body,
+    main,
+    section,
+    div,
+    form {
+
+        min-width: 0;
+    }
+
+
+    img {
+
+        max-width: 100%;
+    }
+}

@@ -1,0 +1,1050 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <!-- ==================================================
+         DEFAULT SEO
+    ================================================== -->
+
+    <title></title>
+
+    <meta
+        name="description"
+        content=""
+    >
+
+    <meta
+        name="keywords"
+        content=""
+    >
+
+
+    <!-- ==================================================
+         OPEN GRAPH
+    ================================================== -->
+
+    <meta
+        property="og:title"
+        content=""
+    >
+
+    <meta
+        property="og:description"
+        content=""
+    >
+
+    <meta
+        property="og:image"
+        content=""
+    >
+
+    <meta
+        property="og:url"
+        content=""
+    >
+
+    <meta
+        property="og:type"
+        content="product"
+    >
+
+
+    <!-- ==================================================
+         TWITTER
+    ================================================== -->
+
+    <meta
+        name="twitter:card"
+        content="summary_large_image"
+    >
+
+    <meta
+        name="twitter:title"
+        content=""
+    >
+
+    <meta
+        name="twitter:description"
+        content=""
+    >
+
+    <meta
+        name="twitter:image"
+        content=""
+    >
+
+
+    <!-- ==================================================
+         FONT AWESOME
+    ================================================== -->
+
+    <link
+        rel="stylesheet"
+        href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css"
+    >
+
+
+    <!-- ==================================================
+         PRODUCT CSS
+    ================================================== -->
+
+    <link
+        rel="stylesheet"
+        href="css/product.css"
+    >
+
+
+    <!-- ==================================================
+         COMMON TOPBAR CSS
+    ================================================== -->
+
+    <link
+        rel="stylesheet"
+        href="css/topbar.css"
+    >
+
+<link
+    rel="stylesheet"
+    href="css/cart-sidebar.css"
+>
+
+</head>
+
+
+<body>
+<!-- =========================================
+     HOMEPAGE RUNNING NOTE
+========================================= -->
+
+<div
+    id="homepageNoteBar"
+    class="homepage-note-bar"
+    style="display: none;"
+>
+
+    <div
+        id="productNote"
+        class="homepage-note-track"
+    ></div>
+
+</div>
+
+<!-- ==================================================
+     COMMON TOPBAR
+================================================== -->
+
+<header class="site-topbar">
+
+
+    <!-- ==============================================
+         MENU
+    =============================================== -->
+
+    <button
+        type="button"
+        class="topbar-button menu-button"
+        id="menuButton"
+        aria-label="Open menu"
+        aria-expanded="false"
+    >
+
+        <i class="fa-solid fa-bars"></i>
+
+    </button>
+
+
+
+    <!-- ==============================================
+         LOGO
+    =============================================== -->
+
+    <div class="topbar-logo">
+
+        <a
+            href=""
+            id="logoLink"
+            data-logo-link
+            aria-label="Home"
+        >
+
+            <img
+                id="siteLogo"
+                data-site-logo
+                src=""
+                alt="Company Logo"
+            >
+
+        </a>
+
+    </div>
+
+
+
+    <!-- ==============================================
+         SEARCH
+    =============================================== -->
+
+    <button
+        type="button"
+        class="topbar-button search-button"
+        id="searchButton"
+        aria-label="Search"
+    >
+
+        <i class="fa-solid fa-magnifying-glass"></i>
+
+    </button>
+
+
+
+    <!-- ==============================================
+         CART
+    =============================================== -->
+
+    <a
+        class="topbar-button cart-button"
+        id="cartButton"
+        aria-label="Shopping Cart"
+    >
+
+        <i class="fa-solid fa-cart-shopping"></i>
+
+
+        <span
+            id="cartCount"
+            class="cart-count"
+        >
+            0
+        </span>
+
+    </a>
+
+</header>
+
+
+
+<!-- ==================================================
+     SEARCH OVERLAY
+================================================== -->
+
+<div
+    id="searchOverlay"
+    class="search-overlay"
+    aria-hidden="true"
+>
+
+    <div class="search-panel">
+
+
+        <!-- SEARCH HEADER -->
+
+        <div class="search-header">
+
+            <div class="search-title">
+                Search Products
+            </div>
+
+
+            <button
+                type="button"
+                class="search-close-button"
+                id="closeSearchButton"
+                aria-label="Close search"
+            >
+
+                <i class="fa-solid fa-xmark"></i>
+
+            </button>
+
+        </div>
+
+
+
+        <!-- SEARCH INPUT -->
+
+        <div class="search-input-wrapper">
+
+            <i
+                class="fa-solid fa-magnifying-glass search-input-icon"
+            ></i>
+
+
+            <input
+                type="search"
+                id="searchInput"
+                class="search-input"
+                placeholder="Search for products..."
+                autocomplete="off"
+            >
+
+
+            <button
+                type="button"
+                id="clearSearchButton"
+                class="clear-search-button"
+                aria-label="Clear search"
+            >
+
+                <i class="fa-solid fa-xmark"></i>
+
+            </button>
+
+        </div>
+
+
+
+        <!-- SEARCH RESULTS -->
+
+        <div
+            id="searchResults"
+            class="search-results"
+        >
+
+            <div class="search-message">
+
+                Search for a product
+
+            </div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!-- ==================================================
+     SIDEBAR OVERLAY
+================================================== -->
+
+<div
+    id="sidebarOverlay"
+    class="sidebar-overlay"
+    aria-hidden="true"
+></div>
+
+
+
+<!-- ==================================================
+     SIDEBAR
+================================================== -->
+
+<aside
+    id="sidebar"
+    class="site-sidebar"
+    aria-hidden="true"
+>
+
+
+    <!-- SIDEBAR HEADER -->
+
+    <div class="sidebar-header">
+
+        <strong data-company-name>
+            Company Name
+        </strong>
+
+
+        <button
+            type="button"
+            class="sidebar-close-button"
+            id="closeSidebarButton"
+            aria-label="Close menu"
+        >
+
+            <i class="fa-solid fa-xmark"></i>
+
+        </button>
+
+    </div>
+
+
+
+    <!-- HOME -->
+
+    <a
+        href=""
+        class="sidebar-link"
+        data-home-link
+    >
+
+        <i class="fa-solid fa-house"></i>
+
+        <span>
+            Home
+        </span>
+
+    </a>
+
+
+
+    <!-- SHOP -->
+
+    <a
+        href="shop"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-shop"></i>
+
+        <span>
+            Shop
+        </span>
+
+    </a>
+
+
+
+    <!-- CART -->
+
+    <a
+        href="cart.html"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-cart-shopping"></i>
+
+        <span>
+            Cart
+        </span>
+
+    </a>
+
+
+
+    <!-- CATEGORIES -->
+
+    <div class="sidebar-expandable">
+
+        <button
+            type="button"
+            class="sidebar-expand-button"
+            id="categoriesToggle"
+            aria-expanded="false"
+        >
+
+            <span>
+
+                <i class="fa-solid fa-layer-group"></i>
+
+                Categories
+
+            </span>
+
+
+            <i
+                class="fa-solid fa-chevron-down sidebar-chevron"
+            ></i>
+
+        </button>
+
+
+        <div
+            id="sidebarCategories"
+            class="sidebar-submenu"
+        >
+
+            <div class="sidebar-loading">
+                Loading categories...
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <!-- TAGS -->
+
+    <div class="sidebar-expandable">
+
+        <button
+            type="button"
+            class="sidebar-expand-button"
+            id="tagsToggle"
+            aria-expanded="false"
+        >
+
+            <span>
+
+                <i class="fa-solid fa-tags"></i>
+
+                Tags
+
+            </span>
+
+
+            <i
+                class="fa-solid fa-chevron-down sidebar-chevron"
+            ></i>
+
+        </button>
+
+
+        <div
+            id="sidebarTags"
+            class="sidebar-submenu"
+        >
+
+            <div class="sidebar-loading">
+                Loading tags...
+            </div>
+
+        </div>
+
+    </div>
+
+
+
+    <!-- ABOUT -->
+
+    <a
+        href="aboutus"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-circle-info"></i>
+
+        <span>
+            About Us
+        </span>
+
+    </a>
+
+
+
+    <!-- CONTACT -->
+
+    <a
+        href="contact-us"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-phone"></i>
+
+        <span>
+            Contact Us
+        </span>
+
+    </a>
+
+
+
+    <!-- TERMS -->
+
+    <a
+        href="t&c"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-file-contract"></i>
+
+        <span>
+            Terms & Conditions
+        </span>
+
+    </a>
+
+
+
+    <!-- PRIVACY -->
+
+    <a
+        href="privacy-policy"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-lock"></i>
+
+        <span>
+            Privacy Policy
+        </span>
+
+    </a>
+
+
+
+    <!-- REFUND -->
+
+    <a
+        href="refund"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-money-bill-transfer"></i>
+
+        <span>
+            Refund Policy
+        </span>
+
+    </a>
+
+
+
+    <!-- SHIPPING -->
+
+    <a
+        href="shipping"
+        class="sidebar-link"
+    >
+
+        <i class="fa-solid fa-truck"></i>
+
+        <span>
+            Shipping Policy
+        </span>
+
+    </a>
+
+</aside>
+
+
+
+<!-- ==================================================
+     PRODUCT TOP ROW
+================================================== -->
+
+<div class="product-top-row">
+
+
+    <!-- BACK -->
+
+    <button
+        type="button"
+        class="product-back-button"
+        onclick="goBack()"
+        aria-label="Go back"
+    >
+
+        <i class="fa-solid fa-arrow-left"></i>
+
+    </button>
+
+
+
+    <!-- PRODUCT NOTE -->
+
+    <div
+        id="productNote"
+        class="product-note"
+    ></div>
+
+</div>
+
+
+
+<!-- ==================================================
+     PRODUCT PAGE
+================================================== -->
+
+<main class="product-page">
+
+
+    <!-- ==================================================
+         PRODUCT GALLERY
+    ================================================== -->
+
+    <section class="product-gallery">
+
+        <div
+            id="slider"
+            class="slider"
+        ></div>
+
+
+        <div
+            id="sliderDots"
+            class="slider-dots"
+        ></div>
+
+    </section>
+
+
+
+    <!-- ==================================================
+         PRODUCT DETAILS
+    ================================================== -->
+
+    <section
+        id="productDetails"
+        class="product-details"
+    ></section>
+
+</main>
+
+
+
+<!-- ==================================================
+     CUSTOMIZE POPUP
+================================================== -->
+
+<div
+    id="customizeOverlay"
+    class="product-modal hidden"
+>
+
+    <div class="customize-form">
+
+
+        <button
+            type="button"
+            class="modal-close"
+            onclick="closeCustomizePopup()"
+            aria-label="Close"
+        >
+
+            <i class="fa-solid fa-xmark"></i>
+
+        </button>
+
+
+        <h3>
+            Customize Your Product
+        </h3>
+
+
+        <div
+            id="customOptionsContainer"
+            class="custom-options-container"
+        ></div>
+
+
+        <!-- PRICE -->
+
+        <div class="popup-price">
+
+            <span>
+                Total
+            </span>
+
+
+            <strong id="popupPrice">
+                ₹0
+            </strong>
+
+        </div>
+
+
+        <!-- ACTIONS -->
+
+        <div class="modal-actions">
+
+
+            <button
+                type="button"
+                class="modal-cancel-btn"
+                onclick="closeCustomizePopup()"
+            >
+
+                Cancel
+
+            </button>
+
+
+            <button
+                type="button"
+                class="modal-next-btn"
+                onclick="nextToAddress()"
+            >
+
+                Next
+
+                <i class="fa-solid fa-arrow-right"></i>
+
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!-- ==================================================
+     WHATSAPP DELIVERY FORM
+================================================== -->
+
+<div
+    id="waFormOverlay"
+    class="product-modal hidden"
+>
+
+    <div class="wa-form">
+
+
+        <button
+            type="button"
+            class="modal-close"
+            onclick="closeWaForm()"
+            aria-label="Close"
+        >
+
+            <i class="fa-solid fa-xmark"></i>
+
+        </button>
+
+
+        <h3>
+            Enter delivery details
+        </h3>
+
+
+        <p class="form-subtitle">
+            Your details will be sent with your order.
+        </p>
+
+
+        <input
+            id="custName"
+            type="text"
+            placeholder="Full Name"
+            autocomplete="name"
+        >
+
+
+        <input
+            id="custPhone"
+            type="tel"
+            placeholder="Mobile Number"
+            inputmode="numeric"
+            maxlength="10"
+            autocomplete="tel"
+        >
+
+
+        <textarea
+            id="custAddress"
+            placeholder="Full Address"
+            autocomplete="street-address"
+        ></textarea>
+
+
+        <input
+            id="custPincode"
+            type="tel"
+            placeholder="Pincode"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="postal-code"
+        >
+
+
+        <div class="modal-actions">
+
+
+            <button
+                type="button"
+                class="modal-cancel-btn"
+                onclick="backToCustomize()"
+            >
+
+                <i class="fa-solid fa-arrow-left"></i>
+
+                Back
+
+            </button>
+
+
+            <button
+                type="button"
+                class="modal-whatsapp-btn"
+                onclick="submitWaOrder()"
+            >
+
+                <i class="fa-brands fa-whatsapp"></i>
+
+                Continue to WhatsApp
+
+            </button>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+
+<!-- ==================================================
+     ERROR MODAL
+================================================== -->
+
+<div
+    id="errorModal"
+    class="product-modal hidden"
+>
+
+    <div class="error-box">
+
+
+        <div class="error-icon">
+
+            <i class="fa-solid fa-circle-exclamation"></i>
+
+        </div>
+
+
+        <h3>
+            Please Fill These First
+        </h3>
+
+
+        <ul
+            id="errorList"
+        ></ul>
+
+
+        <button
+            type="button"
+            class="error-ok-btn"
+            onclick="closeErrorModal()"
+        >
+
+            OK
+
+        </button>
+
+    </div>
+
+</div>
+
+
+
+<!-- ==================================================
+     FLOATING SHARE BUTTON
+     
+     IMPORTANT:
+     This is OUTSIDE the sticky action bar.
+================================================== -->
+
+<button
+    type="button"
+    class="share-button"
+    onclick="sharePage()"
+    aria-label="Share Product"
+>
+
+    <i class="fa-solid fa-share-nodes"></i>
+
+    
+
+</button>
+
+
+
+<!-- ==================================================
+     PRODUCT STICKY ACTION BAR
+================================================== -->
+
+<div class="sticky-order">    <!-- PRODUCT ORDER BUTTON -->    <div  
+    id="productOrderButton"  
+    class="buy-now-btn"  
+  >  
+    Buy Now  
+  </div>    <!-- SHARE -->      <button
+        type="button"
+        id="productCartButton"
+        class="share-btn"
+        aria-label="Add to Cart"
+    >
+
+        <i class="fa-solid fa-cart-shopping"></i>
+
+        <span>
+            Add to Cart
+        </span>
+
+    </button>  </div> 
+
+
+
+<!-- ==================================================
+     SITE SETTINGS
+================================================== -->
+
+<script
+    type="module"
+    src="js/site-settings.js"
+></script>
+
+
+
+<!-- ==================================================
+     COMMON TOPBAR
+================================================== -->
+
+
+<script
+    type="module"
+    src="js/cart-sidebar.js"
+></script>
+
+
+<script
+    type="module"
+    src="js/topbar.js"
+></script>
+
+
+
+<!-- ==================================================
+     CART SYSTEM
+================================================== -->
+
+<script
+    type="module"
+    src="js/cart.js"
+></script>
+
+
+
+<!-- ==================================================
+     PRODUCT JS
+================================================== -->
+
+<script
+    type="module"
+    src="js/product.js"
+></script>
+
+
+
+<!-- ==================================================
+     SHARE
+================================================== -->
+
+<script
+    src="js/share.js"
+></script>
+
+
+
+<!-- ==================================================
+     BACK
+================================================== -->
+
+<script>
+
+function goBack(){
+
+    location.href =
+        "index";
+
+}
+
+</script>
+
+
+</body>
+
+</html>
