@@ -2,7 +2,7 @@
    COUPON ADMIN
    PRODUCT-SPECIFIC + FREE SHIPPING
    MOBILE FRIENDLY
-   FIREBASE FIRESTORE
+   Cloudflare D1
 ========================================================= */
 
 import { db } from "./cloudflare-api.js";

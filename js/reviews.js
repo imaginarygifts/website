@@ -2740,7 +2740,7 @@ $("reviewForm")
                 ){
 
                     message =
-                        "Image upload was denied by Firebase Storage Rules.";
+                        "Image upload was denied by Cloudflare R2 Rules.";
 
                 }
 

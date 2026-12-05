@@ -1106,7 +1106,7 @@ async function handleSave(
         ==============================================*/
 
         showMessage(
-            "Saving to Firebase...",
+            "Saving to Cloudflare...",
             "info"
         );
 
@@ -1228,7 +1228,7 @@ async function handleSave(
         ){
 
             showMessage(
-                "Logo upload permission denied. Check your Firebase Storage rules.",
+                "Logo upload permission denied. Check your Cloudflare R2 rules.",
                 "error"
             );
 
@@ -1247,7 +1247,7 @@ async function handleSave(
         ){
 
             showMessage(
-                "Firebase authentication is required for logo upload.",
+                "Cloudflare authentication is required for logo upload.",
                 "error"
             );
 
@@ -1266,7 +1266,7 @@ async function handleSave(
         ){
 
             showMessage(
-                "Firebase Storage quota exceeded.",
+                "Cloudflare R2 quota exceeded.",
                 "error"
             );
 
@@ -1855,7 +1855,7 @@ async function changeAdminPassword(){
 
 
         /*==========================================
-            GENERIC FIREBASE ERROR
+            GENERIC Cloudflare ERROR
         ==========================================*/
 
         else if(

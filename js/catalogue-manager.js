@@ -19,7 +19,7 @@
    - Link every image to an existing product
    - Assign optional colour to every image
    - Drag/drop image ordering
-   - Firebase Storage
+   - Cloudflare R2
    ============================================================ */
 
 import { db, storage } from "./cloudflare-api.js";

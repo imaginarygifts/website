@@ -330,7 +330,7 @@ async function loadSiteSettings(){
 
                 /*
                     Keep website functional even
-                    when Firebase settings fail.
+                    when Cloudflare settings fail.
                 */
 
                 siteSettings = {

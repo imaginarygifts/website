@@ -1076,7 +1076,7 @@ async function createNewSection(){
     );
 
     alert(
-        "Firebase Error:\n\n" +
+        "Cloudflare Error:\n\n" +
         "Code: " +
         (error.code || "unknown") +
         "\n\nMessage: " +

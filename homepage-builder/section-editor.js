@@ -1547,7 +1547,7 @@ function rerender(
 
 
 /*==================================================
-    FIREBASE IMAGE UPLOAD
+    Cloudflare IMAGE UPLOAD
 ==================================================*/
 
 async function uploadImage(

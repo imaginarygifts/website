@@ -1774,7 +1774,7 @@ error
 ){
 
     console.error(
-        "Firebase error:",
+        "Cloudflare error:",
         error
     );
 
@@ -1785,7 +1785,7 @@ error
     ){
 
         return (
-            "Image upload was denied by Firebase Storage Rules. " +
+            "Image upload was denied by Cloudflare R2 Rules. " +
             "Please update your Storage Rules."
         );
 
@@ -1811,7 +1811,7 @@ error
     ){
 
         return (
-            "Firebase permission denied. " +
+            "Cloudflare permission denied. " +
             "Please check your Firestore Rules."
         );
 
