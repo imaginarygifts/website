@@ -10,7 +10,7 @@
    - Uses a Firestore transaction for the order counter.
    ============================================================ */
 
-import { db } from "./firebase.js";
+import { db } from "./cloudflare-api.js";
 
 import {
     doc,
@@ -18,7 +18,7 @@ import {
     addDoc,
     collection,
     runTransaction
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 import {
     getCart,

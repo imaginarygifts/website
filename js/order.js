@@ -22,7 +22,7 @@
    ✓ Common checkout note
 ====================================================== */
 
-import { db } from "./firebase.js";
+import { db } from "./cloudflare-api.js";
 
 import {
     collection,
@@ -31,7 +31,7 @@ import {
     getDoc,
     getDocs,
     runTransaction
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 
 /* ======================================================

@@ -1,16 +1,16 @@
-import { db, storage } from "./firebase.js";
+import { db, storage } from "./cloudflare-api.js";
 import {
   collection,
   getDocs
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 import {
   ref,
   listAll,
   getMetadata,
   deleteObject,
   getDownloadURL
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
-import { getToken } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-messaging.js"; 
+} from "./cloudflare-api.js";
+import { getToken } from "./cloudflare-api.js"; 
  
 /* ================= DOM ================= */ 
 const statsBox = document.getElementById("stats"); 

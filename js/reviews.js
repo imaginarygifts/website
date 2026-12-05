@@ -1,7 +1,7 @@
 import {
     db,
     storage
-} from "../js/firebase.js";
+} from "./cloudflare-api.js";
 
 
 import {
@@ -13,13 +13,13 @@ import {
     updateDoc,
     deleteDoc,
     serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 
 import {
     getAuth,
     onAuthStateChanged
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+} from "./cloudflare-api.js";
 
 
 import {
@@ -27,7 +27,7 @@ import {
     uploadBytes,
     getDownloadURL,
     deleteObject
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "./cloudflare-api.js";
 
 
 /* ==================================================

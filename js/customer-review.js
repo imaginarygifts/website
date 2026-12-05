@@ -5,20 +5,20 @@
 import {
     db,
     storage
-} from "./firebase.js";
+} from "./cloudflare-api.js";
 
 import {
     collection,
     getDocs,
     addDoc,
     serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 import {
     ref,
     uploadBytes,
     getDownloadURL
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "./cloudflare-api.js";
 
 
 /*==================================================

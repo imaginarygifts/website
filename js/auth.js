@@ -1,6 +1,6 @@
-import { auth, db } from './firebase.js';
-import { signInWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
-import { collection, query, where, getDocs } from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+import { auth, db } from "./cloudflare-api.js";
+import { signInWithEmailAndPassword } from "./cloudflare-api.js";
+import { collection, query, where, getDocs } from "./cloudflare-api.js";
 
 window.login = async function () {
   const input = document.getElementById("username").value;

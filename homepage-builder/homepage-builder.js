@@ -3,7 +3,7 @@
     MOBILE FRIENDLY VERSION
 ==================================================*/
 
-import { db } from "../js/firebase.js";
+import { db } from "../js/cloudflare-api.js";
 
 import {
     collection,
@@ -14,7 +14,7 @@ import {
     doc,
     query,
     orderBy
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "../js/cloudflare-api.js";
 
 import {
     renderSectionEditor

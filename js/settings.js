@@ -6,7 +6,7 @@ import {
     auth,
     db,
     storage
-} from "./firebase.js";
+} from "./cloudflare-api.js";
 
 
 import {
@@ -14,21 +14,21 @@ import {
     EmailAuthProvider,
     reauthenticateWithCredential,
     updatePassword
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js";
+} from "./cloudflare-api.js";
 
 
 import {
     doc,
     getDoc,
     setDoc
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 
 import {
     ref,
     uploadBytes,
     getDownloadURL
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "./cloudflare-api.js";
 
 
 /*==================================================

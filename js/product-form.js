@@ -1,4 +1,4 @@
-import { db, storage } from "./firebase.js";
+import { db, storage } from "./cloudflare-api.js";
 import {
   collection,
   addDoc,
@@ -8,13 +8,13 @@ import {
   updateDoc,
   query,
   orderBy
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 import {
   ref,
   uploadBytes,
   getDownloadURL,
   listAll
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "./cloudflare-api.js";
 
 // Inputs
 const nameInput = document.getElementById("name");

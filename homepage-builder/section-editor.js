@@ -2,20 +2,20 @@
     SECTION EDITOR
 ==================================================*/
 
-import { db, storage } from "../js/firebase.js";
+import { db, storage } from "../js/cloudflare-api.js";
 
 import {
     collection,
     getDocs,
     query,
     orderBy
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "../js/cloudflare-api.js";
 
 import {
     ref,
     uploadBytes,
     getDownloadURL
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "../js/cloudflare-api.js";
 
 
 /*==================================================

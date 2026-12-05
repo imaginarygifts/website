@@ -1,4 +1,4 @@
-import { db } from './firebase.js';
+import { db } from "./cloudflare-api.js";
 import {
   collection,
   addDoc,
@@ -9,7 +9,7 @@ import {
   orderBy,
   updateDoc,
   where
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 const list = document.getElementById("catList");
 const input = document.getElementById("catName");

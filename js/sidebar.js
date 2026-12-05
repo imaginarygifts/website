@@ -3,14 +3,14 @@
     CATEGORIES + TAGS
 ==================================================*/
 
-import { db } from "./firebase.js";
+import { db } from "./cloudflare-api.js";
 
 import {
     collection,
     getDocs,
     query,
     orderBy
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js";
+} from "./cloudflare-api.js";
 
 
 /*==================================================

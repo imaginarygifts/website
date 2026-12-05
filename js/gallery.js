@@ -1,4 +1,4 @@
-import { storage } from "./firebase.js";
+import { storage } from "./cloudflare-api.js";
 
 import {
 ref,
@@ -6,7 +6,7 @@ uploadBytes,
 listAll,
 getDownloadURL,
 deleteObject
-} from "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js";
+} from "./cloudflare-api.js";
 
 
 const grid = document.getElementById("galleryGrid");
