@@ -68,7 +68,8 @@ async function documents(request, env, url, collection, docId) {
   if (!env.DB) return json({ error: "Bind your D1 database as DB before using the API." }, 503);
   const admin = await requireAdmin(request, env);
   const publicRead = PUBLIC_COLLECTIONS.has(collection);
-  if ((request.method !== "GET" && !admin) || (request.method === "GET" && !publicRead && !admin)) {
+  const publicCreate = request.method === "POST" && !docId && (collection === "orders" || collection === "reviews");
+  if ((request.method !== "GET" && !admin && !publicCreate) || (request.method === "GET" && !publicRead && !admin)) {
     return json({ error: "Authentication required." }, 401);
   }
 
