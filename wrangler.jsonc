@@ -21,7 +21,7 @@
       "binding": "BUCKET",
       "bucket_name": "website-media"
     }
-  ]
+  ],
 
 
 "observability": {
