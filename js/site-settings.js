@@ -1,10 +1,14 @@
+
 /*==================================================
     SITE SETTINGS
     PUBLIC WEBSITE SETTINGS
 
-    FIRESTORE:
+    CLOUDFLARE D1:
 
-    settings/general
+    Collection: settings
+    Document: general
+
+    Full path: settings/general
 
     Fields:
 
@@ -27,15 +31,11 @@
     shippingPolicy
 ==================================================*/
 
-
-import { db } from "./cloudflare-api.js";
-
-
 import {
+    db,
     doc,
     getDoc
 } from "./cloudflare-api.js";
-
 
 
 /*==================================================
@@ -47,528 +47,421 @@ let siteSettings = null;
 let settingsPromise = null;
 
 
-
 /*==================================================
     DEFAULT SETTINGS
 ==================================================*/
 
 const DEFAULT_SETTINGS = {
 
-    logoUrl:
-        "",
+    logoUrl: "",
 
+    companyName: "Imaginary Gifts",
 
-    companyName:
-        "Imaginary Gifts",
+    whatsapp: "",
 
+    email: "",
 
-    whatsapp:
-        "",
+    siteTitle: "Imaginary Gifts - Customized Gifts",
 
+    metaDescription: "Customized gifts from Imaginary Gifts",
 
-    email:
-        "",
+    /* RAZORPAY */
 
-
-    siteTitle:
-        "Imaginary Gifts - Customized Gifts",
-
-
-    metaDescription:
-        "Customized gifts from Imaginary Gifts",
-
-
-    /*================================================
-        RAZORPAY
-    ================================================*/
+    razorpayKeyId: "",
 
     /*
-        IMPORTANT:
-
-        This must contain ONLY the Razorpay
-        Key ID / Public Key.
+        Only Razorpay Key ID / Public Key.
 
         Example:
-
         rzp_test_xxxxxxxxx
-        rzp_live_xxxxxxxxx
 
         NEVER store Razorpay Key Secret here.
     */
 
-    razorpayKeyId:
-        "",
-
-
-    /*================================================
-        ORDER BUTTON
-    ================================================*/
+    /* ORDER BUTTON */
 
     /*
-        Allowed values:
+        Supported values:
 
         whatsapp
         razorpay
+        buyNow
     */
 
-    orderButton:
-        "whatsapp",
+    orderButton: "whatsapp",
 
+    /* PAGE CONTENT */
 
-    /*================================================
-        PAGE CONTENT
-    ================================================*/
+    aboutUs: "",
 
-    aboutUs:
-        "",
+    contactUs: "",
 
+    terms: "",
 
-    contactUs:
-        "",
+    privacyPolicy: "",
 
+    refundPolicy: "",
 
-    terms:
-        "",
-
-
-    privacyPolicy:
-        "",
-
-
-    refundPolicy:
-        "",
-
-
-    shippingPolicy:
-        ""
+    shippingPolicy: ""
 
 };
-
 
 
 /*==================================================
     LOAD SETTINGS
 ==================================================*/
 
-async function loadSiteSettings(){
+async function loadSiteSettings() {
 
+    /* RETURN CACHE */
 
-    /*----------------------------------------------
-        RETURN CACHE
-    ----------------------------------------------*/
-
-    if(siteSettings){
-
+    if (siteSettings) {
         return siteSettings;
-
     }
 
+    /* PREVENT DUPLICATE REQUESTS */
 
-
-    /*----------------------------------------------
-        PREVENT DUPLICATE REQUESTS
-    ----------------------------------------------*/
-
-    if(settingsPromise){
-
+    if (settingsPromise) {
         return settingsPromise;
-
     }
 
+    settingsPromise = (async function () {
 
+        try {
 
-    settingsPromise =
-        (async function(){
+            /*==================================
+                CLOUDFLARE D1
+            ==================================*/
 
-            try{
+            const settingsRef = doc(
+                db,
+                "settings",
+                "general"
+            );
 
+            const snapshot = await getDoc(
+                settingsRef
+            );
 
-                /*==================================
-                    FIRESTORE
-                ==================================*/
+            /*==================================
+                SETTINGS EXIST
+            ==================================*/
 
-                const settingsRef =
-                    doc(
-                        db,
-                        "settings",
-                        "general"
-                    );
-
-
-
-                const snapshot =
-                    await getDoc(
-                        settingsRef
-                    );
-
-
-
-                /*==================================
-                    SETTINGS EXIST
-                ==================================*/
-
-                if(
-                    snapshot.exists()
-                ){
-
-                    siteSettings = {
-
-                        ...DEFAULT_SETTINGS,
-
-                        ...snapshot.data()
-
-                    };
-
-                }
-
-                else{
-
-                    console.warn(
-                        "settings/general does not exist."
-                    );
-
-
-                    siteSettings = {
-
-                        ...DEFAULT_SETTINGS
-
-                    };
-
-                }
-
-
-
-                /*==================================
-                    NORMALIZE
-                ==================================*/
-
-                siteSettings.companyName =
-                    String(
-                        siteSettings.companyName || ""
-                    ).trim();
-
-
-
-                siteSettings.siteTitle =
-                    String(
-                        siteSettings.siteTitle || ""
-                    ).trim();
-
-
-
-                siteSettings.metaDescription =
-                    String(
-                        siteSettings.metaDescription || ""
-                    ).trim();
-
-
-
-                siteSettings.email =
-                    String(
-                        siteSettings.email || ""
-                    ).trim();
-
-
-
-                siteSettings.whatsapp =
-                    normalizeWhatsAppNumber(
-                        siteSettings.whatsapp
-                    );
-
-
-
-                /*==================================
-                    RAZORPAY KEY
-                ==================================*/
-
-                siteSettings.razorpayKeyId =
-                    String(
-                        siteSettings.razorpayKeyId || ""
-                    ).trim();
-
-
-
-                /*==================================
-                    ORDER BUTTON
-                ==================================*/
-
-                siteSettings.orderButton =
-                    normalizeOrderButton(
-                        siteSettings.orderButton
-                    );
-
-
-
-                /*==================================
-                    APPLY SETTINGS
-                ==================================*/
-
-                applySiteSettings(
-                    siteSettings
-                );
-
-
-
-                console.log(
-                    "Site settings loaded:",
-                    siteSettings
-                );
-
-
-                return siteSettings;
-
-            }
-
-
-            catch(error){
-
-                console.error(
-                    "Site settings loading error:",
-                    error
-                );
-
-
-                /*
-                    Keep website functional even
-                    when Cloudflare settings fail.
-                */
+            if (snapshot.exists()) {
 
                 siteSettings = {
 
-                    ...DEFAULT_SETTINGS
+                    ...DEFAULT_SETTINGS,
+
+                    ...snapshot.data()
 
                 };
 
+            } else {
 
-                return siteSettings;
+                console.warn(
+                    "settings/general does not exist. Using default settings."
+                );
+
+                siteSettings = {
+                    ...DEFAULT_SETTINGS
+                };
 
             }
 
-        })();
+            /*==================================
+                NORMALIZE COMPANY DETAILS
+            ==================================*/
 
+            siteSettings.companyName = String(
+                siteSettings.companyName || ""
+            ).trim();
 
+            siteSettings.siteTitle = String(
+                siteSettings.siteTitle || ""
+            ).trim();
+
+            siteSettings.metaDescription = String(
+                siteSettings.metaDescription || ""
+            ).trim();
+
+            siteSettings.email = String(
+                siteSettings.email || ""
+            ).trim();
+
+            siteSettings.logoUrl = String(
+                siteSettings.logoUrl || ""
+            ).trim();
+
+            siteSettings.whatsapp =
+                normalizeWhatsAppNumber(
+                    siteSettings.whatsapp
+                );
+
+            /*==================================
+                RAZORPAY KEY
+            ==================================*/
+
+            siteSettings.razorpayKeyId = String(
+                siteSettings.razorpayKeyId || ""
+            ).trim();
+
+            /*==================================
+                ORDER BUTTON
+            ==================================*/
+
+            siteSettings.orderButton =
+                normalizeOrderButton(
+                    siteSettings.orderButton
+                );
+
+            /*==================================
+                PAGE CONTENT NORMALIZATION
+            ==================================*/
+
+            siteSettings.aboutUs = String(
+                siteSettings.aboutUs || ""
+            );
+
+            siteSettings.contactUs = String(
+                siteSettings.contactUs || ""
+            );
+
+            siteSettings.terms = String(
+                siteSettings.terms || ""
+            );
+
+            siteSettings.privacyPolicy = String(
+                siteSettings.privacyPolicy || ""
+            );
+
+            siteSettings.refundPolicy = String(
+                siteSettings.refundPolicy || ""
+            );
+
+            siteSettings.shippingPolicy = String(
+                siteSettings.shippingPolicy || ""
+            );
+
+            /*==================================
+                APPLY SETTINGS
+            ==================================*/
+
+            applySiteSettings(siteSettings);
+
+            console.log(
+                "Site settings loaded successfully."
+            );
+
+            return siteSettings;
+
+        } catch (error) {
+
+            console.error(
+                "Site settings loading error:",
+                error
+            );
+
+            /*
+                Keep the website functional.
+
+                Do not permanently cache default
+                settings after a network/API error.
+                A future request can retry.
+            */
+
+            siteSettings = null;
+
+            settingsPromise = null;
+
+            const fallbackSettings = {
+                ...DEFAULT_SETTINGS
+            };
+
+            applySiteSettings(fallbackSettings);
+
+            return fallbackSettings;
+
+        }
+
+    })();
 
     return settingsPromise;
 
 }
 
 
-
 /*==================================================
     GET SETTINGS
 ==================================================*/
 
-async function getSiteSettings(){
+async function getSiteSettings() {
 
     return await loadSiteSettings();
 
 }
 
 
-
 /*==================================================
     APPLY SETTINGS
 ==================================================*/
 
-function applySiteSettings(
-    settings
-){
+function applySiteSettings(settings) {
 
-    if(!settings){
-
+    if (!settings) {
         return;
-
     }
 
 
-
-    /*================================================
+    /*==============================================
         LOGO
-    ================================================*/
+    ==============================================*/
 
-    const logoElements =
-        document.querySelectorAll(
-            "#siteLogo, [data-site-logo]"
-        );
-
-
-    logoElements.forEach(
-        logo => {
-
-            if(
-                settings.logoUrl
-            ){
-
-                logo.src =
-                    settings.logoUrl;
-
-
-                logo.style.display =
-                    "";
-
-            }
-
-
-            logo.alt =
-                settings.companyName ||
-                "Company Logo";
-
-        }
+    const logoElements = document.querySelectorAll(
+        "#siteLogo, [data-site-logo]"
     );
 
+    logoElements.forEach(logo => {
+
+        if (settings.logoUrl) {
+
+            logo.src = settings.logoUrl;
+
+            logo.style.display = "";
+
+        }
+
+        logo.alt =
+            settings.companyName ||
+            "Company Logo";
+
+    });
 
 
-    /*================================================
+    /*==============================================
         COMPANY NAME
-    ================================================*/
+    ==============================================*/
 
     const companyNameElements =
         document.querySelectorAll(
             "[data-company-name]"
         );
 
+    companyNameElements.forEach(element => {
 
-    companyNameElements.forEach(
-        element => {
+        element.textContent =
+            settings.companyName || "";
 
-            element.textContent =
-                settings.companyName || "";
-
-        }
-    );
+    });
 
 
-
-    /*================================================
+    /*==============================================
         LOGO LINK
-    ================================================*/
+    ==============================================*/
 
-    const logoLinks =
-        document.querySelectorAll(
-            "#logoLink, [data-logo-link]"
-        );
-
-
-    logoLinks.forEach(
-        link => {
-
-            link.href =
-                getHomeUrl();
-
-        }
+    const logoLinks = document.querySelectorAll(
+        "#logoLink, [data-logo-link]"
     );
 
+    logoLinks.forEach(link => {
+
+        link.href = getHomeUrl();
+
+    });
 
 
-    /*================================================
+    /*==============================================
         HOME LINK
-    ================================================*/
+    ==============================================*/
 
-    const homeLinks =
-        document.querySelectorAll(
-            "#homeLink, [data-home-link]"
-        );
+    const homeLinks = document.querySelectorAll(
+        "#homeLink, [data-home-link]"
+    );
+
+    homeLinks.forEach(link => {
+
+        link.href = getHomeUrl();
+
+    });
 
 
-    homeLinks.forEach(
-        link => {
+    /*==============================================
+        EMAIL TEXT
+    ==============================================*/
+
+    const emailElements = document.querySelectorAll(
+        "[data-site-email]"
+    );
+
+    emailElements.forEach(element => {
+
+        element.textContent =
+            settings.email || "";
+
+    });
+
+
+    /*==============================================
+        EMAIL LINK
+    ==============================================*/
+
+    const emailLinks = document.querySelectorAll(
+        "[data-email-link]"
+    );
+
+    emailLinks.forEach(link => {
+
+        if (settings.email) {
 
             link.href =
-                getHomeUrl();
+                `mailto:${settings.email}`;
+
+        } else {
+
+            link.removeAttribute("href");
 
         }
-    );
+
+    });
 
 
-
-    /*================================================
-        EMAIL TEXT
-    ================================================*/
-
-    const emailElements =
-        document.querySelectorAll(
-            "[data-site-email]"
-        );
-
-
-    emailElements.forEach(
-        element => {
-
-            element.textContent =
-                settings.email || "";
-
-        }
-    );
-
-
-
-    /*================================================
-        EMAIL LINK
-    ================================================*/
-
-    const emailLinks =
-        document.querySelectorAll(
-            "[data-email-link]"
-        );
-
-
-    emailLinks.forEach(
-        link => {
-
-            if(
-                settings.email
-            ){
-
-                link.href =
-                    `mailto:${settings.email}`;
-
-            }
-
-        }
-    );
-
-
-
-    /*================================================
+    /*==============================================
         WHATSAPP LINK
-    ================================================*/
+    ==============================================*/
 
     const whatsappLinks =
         document.querySelectorAll(
             "[data-whatsapp-link]"
         );
 
+    whatsappLinks.forEach(link => {
 
-    whatsappLinks.forEach(
-        link => {
+        if (settings.whatsapp) {
 
-            if(
-                settings.whatsapp
-            ){
+            link.href =
+                `https://wa.me/${settings.whatsapp}`;
 
-                link.href =
-                    `https://wa.me/${settings.whatsapp}`;
+        } else {
 
-            }
+            link.removeAttribute("href");
 
         }
-    );
+
+    });
 
 
-
-    /*================================================
+    /*==============================================
         WEBSITE TITLE
-    ================================================*/
+    ==============================================*/
 
     const pageUsesCustomTitle =
         document.documentElement.dataset
             .customPageTitle === "true";
 
-
-    if(
+    if (
         !pageUsesCustomTitle &&
         settings.siteTitle
-    ){
+    ) {
 
         document.title =
             settings.siteTitle;
@@ -576,27 +469,24 @@ function applySiteSettings(
     }
 
 
-
-    /*================================================
+    /*==============================================
         META DESCRIPTION
-    ================================================*/
+    ==============================================*/
 
     const metaDescription =
         document.querySelector(
             'meta[name="description"]'
         );
 
-
     const pageUsesCustomDescription =
         document.documentElement.dataset
             .customMetaDescription === "true";
 
-
-    if(
+    if (
         metaDescription &&
         !pageUsesCustomDescription &&
         settings.metaDescription
-    ){
+    ) {
 
         metaDescription.setAttribute(
             "content",
@@ -606,22 +496,20 @@ function applySiteSettings(
     }
 
 
-
-    /*================================================
+    /*==============================================
         OPEN GRAPH TITLE
-    ================================================*/
+    ==============================================*/
 
     const ogTitle =
         document.querySelector(
             'meta[property="og:title"]'
         );
 
-
-    if(
+    if (
         ogTitle &&
         !pageUsesCustomTitle &&
         settings.siteTitle
-    ){
+    ) {
 
         ogTitle.setAttribute(
             "content",
@@ -631,22 +519,20 @@ function applySiteSettings(
     }
 
 
-
-    /*================================================
+    /*==============================================
         OPEN GRAPH DESCRIPTION
-    ================================================*/
+    ==============================================*/
 
     const ogDescription =
         document.querySelector(
             'meta[property="og:description"]'
         );
 
-
-    if(
+    if (
         ogDescription &&
         !pageUsesCustomDescription &&
         settings.metaDescription
-    ){
+    ) {
 
         ogDescription.setAttribute(
             "content",
@@ -656,21 +542,19 @@ function applySiteSettings(
     }
 
 
-
-    /*================================================
+    /*==============================================
         OPEN GRAPH IMAGE
-    ================================================*/
+    ==============================================*/
 
     const ogImage =
         document.querySelector(
             'meta[property="og:image"]'
         );
 
-
-    if(
+    if (
         ogImage &&
         settings.logoUrl
-    ){
+    ) {
 
         ogImage.setAttribute(
             "content",
@@ -680,18 +564,16 @@ function applySiteSettings(
     }
 
 
-
-    /*================================================
+    /*==============================================
         OPEN GRAPH URL
-    ================================================*/
+    ==============================================*/
 
     const ogUrl =
         document.querySelector(
             'meta[property="og:url"]'
         );
 
-
-    if(ogUrl){
+    if (ogUrl) {
 
         ogUrl.setAttribute(
             "content",
@@ -701,311 +583,215 @@ function applySiteSettings(
     }
 
 
+    /*==============================================
+        HTML COMPANY ATTRIBUTE
+    ==============================================*/
 
-    /*================================================
-        HTML COMPANY
-    ================================================*/
-
-    document.documentElement
-        .setAttribute(
-            "data-company",
-            settings.companyName || ""
-        );
+    document.documentElement.setAttribute(
+        "data-company",
+        settings.companyName || ""
+    );
 
 
+    /*==============================================
+        HTML ORDER BUTTON ATTRIBUTE
+    ==============================================*/
 
-    /*================================================
-        HTML ORDER BUTTON
-    ================================================*/
-
-    document.documentElement
-        .setAttribute(
-            "data-order-button",
-            settings.orderButton || "whatsapp"
-        );
+    document.documentElement.setAttribute(
+        "data-order-button",
+        settings.orderButton || "whatsapp"
+    );
 
 }
-
 
 
 /*==================================================
     HOME URL
 ==================================================*/
 
-function getHomeUrl(){
+function getHomeUrl() {
 
-    return (
-        window.location.origin +
-        "/"
-    );
+    return window.location.origin + "/";
 
 }
-
 
 
 /*==================================================
     WHATSAPP NORMALIZATION
 ==================================================*/
 
-function normalizeWhatsAppNumber(
-    value
-){
+function normalizeWhatsAppNumber(value) {
 
-    if(
+    if (
         value === null ||
         value === undefined
-    ){
+    ) {
 
         return "";
 
     }
 
-
-    return String(
-        value
-    )
-    .replace(
-        /\D/g,
-        ""
-    );
+    return String(value).replace(/\D/g, "");
 
 }
-
 
 
 /*==================================================
     ORDER BUTTON NORMALIZATION
 ==================================================*/
 
-function normalizeOrderButton(
-    value
-){
+function normalizeOrderButton(value) {
 
-    const button =
-        String(
-            value || ""
-        )
+    const button = String(value || "")
         .trim()
         .toLowerCase();
 
-
-    if(
-        button === "buyNow"
-    ){
-
-        return "buyNow";
-
+    if (button === "razorpay") {
+        return "razorpay";
     }
 
-
-    /*
-        Everything else defaults to WhatsApp.
-    */
+    if (button === "buynow") {
+        return "buyNow";
+    }
 
     return "whatsapp";
 
 }
 
 
-
 /*==================================================
     GET WHATSAPP
 ==================================================*/
 
-async function getWhatsAppNumber(){
+async function getWhatsAppNumber() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.whatsapp ||
-        ""
-    );
+    return settings.whatsapp || "";
 
 }
-
 
 
 /*==================================================
     GET COMPANY NAME
 ==================================================*/
 
-async function getCompanyName(){
+async function getCompanyName() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.companyName ||
-        ""
-    );
+    return settings.companyName || "";
 
 }
-
 
 
 /*==================================================
     GET COMPANY LOGO
 ==================================================*/
 
-async function getCompanyLogo(){
+async function getCompanyLogo() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.logoUrl ||
-        ""
-    );
+    return settings.logoUrl || "";
 
 }
-
 
 
 /*==================================================
     GET EMAIL
 ==================================================*/
 
-async function getCompanyEmail(){
+async function getCompanyEmail() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.email ||
-        ""
-    );
+    return settings.email || "";
 
 }
-
 
 
 /*==================================================
     GET WEBSITE TITLE
 ==================================================*/
 
-async function getSiteTitle(){
+async function getSiteTitle() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.siteTitle ||
-        ""
-    );
+    return settings.siteTitle || "";
 
 }
-
 
 
 /*==================================================
     GET META DESCRIPTION
 ==================================================*/
 
-async function getMetaDescription(){
+async function getMetaDescription() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.metaDescription ||
-        ""
-    );
+    return settings.metaDescription || "";
 
 }
-
 
 
 /*==================================================
     GET RAZORPAY KEY
 ==================================================*/
 
-async function getRazorpayKeyId(){
+async function getRazorpayKeyId() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.razorpayKeyId ||
-        ""
-    );
+    return settings.razorpayKeyId || "";
 
 }
-
 
 
 /*==================================================
     GET ORDER BUTTON
 ==================================================*/
 
-async function getOrderButton(){
+async function getOrderButton() {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    return (
-        settings.orderButton ||
-        "whatsapp"
-    );
+    return settings.orderButton || "whatsapp";
 
 }
-
 
 
 /*==================================================
     GET PAGE CONTENT
 ==================================================*/
 
-async function getPageContent(
-    page
-){
+async function getPageContent(page) {
 
-    const settings =
-        await loadSiteSettings();
+    const settings = await loadSiteSettings();
 
-
-    switch(page){
+    switch (page) {
 
         case "about":
-
             return settings.aboutUs || "";
 
-
         case "contact":
-
             return settings.contactUs || "";
 
-
         case "terms":
-
             return settings.terms || "";
 
-
         case "privacy":
-
             return settings.privacyPolicy || "";
 
-
         case "refund":
-
             return settings.refundPolicy || "";
 
-
         case "shipping":
-
             return settings.shippingPolicy || "";
 
-
         default:
-
             return "";
 
     }
@@ -1013,56 +799,51 @@ async function getPageContent(
 }
 
 
-
 /*==================================================
-    REFRESH
+    REFRESH SETTINGS
 ==================================================*/
 
-async function refreshSiteSettings(){
+async function refreshSiteSettings() {
 
-    siteSettings =
-        null;
+    siteSettings = null;
 
-
-    settingsPromise =
-        null;
-
+    settingsPromise = null;
 
     return await loadSiteSettings();
 
 }
 
 
-
 /*==================================================
     AUTO INITIALIZE
 ==================================================*/
 
-if(
-    document.readyState ===
-    "loading"
-){
+function initializeSiteSettings() {
+
+    loadSiteSettings().catch(error => {
+
+        console.error(
+            "Site settings initialization failed:",
+            error
+        );
+
+    });
+
+}
+
+if (document.readyState === "loading") {
 
     document.addEventListener(
         "DOMContentLoaded",
-        () => {
-
-            loadSiteSettings();
-
-        },
-        {
-            once: true
-        }
+        initializeSiteSettings,
+        { once: true }
     );
 
-}
+} else {
 
-else{
-
-    loadSiteSettings();
+    initializeSiteSettings();
 
 }
-
 
 
 /*==================================================
