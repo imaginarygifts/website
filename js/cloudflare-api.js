@@ -1,132 +1,642 @@
+
 const API = "/api";
+
 export const db = {};
 export const storage = {};
-export const auth = { currentUser: null };
+export const auth = {
+  currentUser: null
+};
+
+/* ==========================================
+   API REQUEST
+========================================== */
 
 async function request(path, options = {}) {
+  const {
+    headers: customHeaders = {},
+    ...fetchOptions
+  } = options;
+
+  const isFormData = fetchOptions.body instanceof FormData;
+
+  const headers = {
+    ...(isFormData ? {} : { "content-type": "application/json" }),
+    ...customHeaders
+  };
+
   const response = await fetch(API + path, {
+    ...fetchOptions,
     credentials: "same-origin",
-    headers: { ...(options.body instanceof FormData ? {} : { "content-type": "application/json" }), ...(options.headers || {}) },
-    ...options
+    headers
   });
-  if (response.status === 204) return null;
-  const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || "Request failed.");
-  return body;
+
+  if (response.status === 204) {
+    return null;
+  }
+
+  const responseBody = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      responseBody.error || "Request failed."
+    );
+  }
+
+  return responseBody;
 }
+
+/* ==========================================
+   SNAPSHOT
+========================================== */
+
 function snapshot(row) {
   return {
     id: row.id,
+
     exists: () => Boolean(row),
+
     data: () => {
+      if (!row) return undefined;
+
       const copy = { ...row };
       delete copy.id;
+
       return copy;
     }
   };
 }
+
+/* ==========================================
+   TIMESTAMP AND DATA HELPERS
+========================================== */
+
 function valueOf(value) {
-  if (value && typeof value === "object" && value._serverTimestamp) return new Date().toISOString();
-  if (value instanceof Timestamp) return value.toDate().toISOString();
+  if (
+    value &&
+    typeof value === "object" &&
+    value._serverTimestamp
+  ) {
+    return new Date().toISOString();
+  }
+
+  if (value instanceof Timestamp) {
+    return value.toDate().toISOString();
+  }
+
+  if (Array.isArray(value)) {
+    return value.map(valueOf);
+  }
+
+  if (value && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, val]) => [
+        key,
+        valueOf(val)
+      ])
+    );
+  }
+
   return value;
 }
+
 function body(data) {
-  return JSON.stringify(Object.fromEntries(Object.entries(data || {}).map(([k, v]) => [k, valueOf(v)])));
+  return JSON.stringify(valueOf(data || {}));
 }
-export function collection(_db, name) { return { kind: "collection", name, filters: [], order: null, take: null }; }
+
+/* ==========================================
+   DATABASE REFERENCES
+========================================== */
+
+export function collection(_db, name) {
+  return {
+    kind: "collection",
+    name,
+    filters: [],
+    order: null,
+    take: null
+  };
+}
+
 export function doc(a, b, c) {
-  if (typeof c === "undefined") return { kind: "doc", collection: a.name, id: b };
-  return { kind: "doc", collection: b, id: c };
-}
-export function query(source, ...constraints) {
-  const next = { ...source, filters: [...(source.filters || [])] };
-  for (const constraint of constraints) {
-    if (constraint.type === "where") next.filters.push(constraint);
-    if (constraint.type === "order") next.order = constraint;
-    if (constraint.type === "limit") next.take = constraint.value;
+  if (typeof c === "undefined") {
+    return {
+      kind: "doc",
+      collection: a.name,
+      id: b
+    };
   }
+
+  return {
+    kind: "doc",
+    collection: b,
+    id: c
+  };
+}
+
+/* ==========================================
+   QUERIES
+========================================== */
+
+export function query(source, ...constraints) {
+  const next = {
+    ...source,
+    filters: [...(source.filters || [])]
+  };
+
+  for (const constraint of constraints) {
+    if (constraint.type === "where") {
+      next.filters.push(constraint);
+    }
+
+    if (constraint.type === "order") {
+      next.order = constraint;
+    }
+
+    if (constraint.type === "limit") {
+      next.take = constraint.value;
+    }
+  }
+
   return next;
 }
-export function where(field, op, value) { return { type: "where", field, op, value }; }
-export function orderBy(field, direction = "asc") { return { type: "order", field, direction }; }
-export function limit(value) { return { type: "limit", value }; }
+
+export function where(field, op, value) {
+  return {
+    type: "where",
+    field,
+    op,
+    value
+  };
+}
+
+export function orderBy(field, direction = "asc") {
+  return {
+    type: "order",
+    field,
+    direction
+  };
+}
+
+export function limit(value) {
+  return {
+    type: "limit",
+    value
+  };
+}
+
+/* ==========================================
+   GET COLLECTION DOCUMENTS
+========================================== */
+
 export async function getDocs(source) {
   const params = new URLSearchParams();
-  if (source.filters?.length) params.set("filters", JSON.stringify(source.filters.map(({ field, op, value }) => ({ field, op, value: valueOf(value) }))));
-  if (source.order) params.set("order", JSON.stringify(source.order));
-  if (source.take) params.set("limit", source.take);
-  const rows = await request("/data/" + encodeURIComponent(source.name) + (params.size ? "?" + params : ""));
-  return { empty: !rows.length, size: rows.length, docs: rows.map(snapshot), forEach(callback) { this.docs.forEach(callback); } };
+
+  if (source.filters?.length) {
+    params.set(
+      "filters",
+      JSON.stringify(
+        source.filters.map(({ field, op, value }) => ({
+          field,
+          op,
+          value: valueOf(value)
+        }))
+      )
+    );
+  }
+
+  if (source.order) {
+    params.set("order", JSON.stringify(source.order));
+  }
+
+  if (source.take) {
+    params.set("limit", source.take);
+  }
+
+  const path =
+    "/data/" +
+    encodeURIComponent(source.name) +
+    (params.size ? "?" + params.toString() : "");
+
+  const rows = await request(path);
+
+  return {
+    empty: !rows.length,
+    size: rows.length,
+    docs: rows.map(snapshot),
+
+    forEach(callback) {
+      this.docs.forEach(callback);
+    }
+  };
 }
+
+/* ==========================================
+   GET SINGLE DOCUMENT
+========================================== */
+
 export async function getDoc(reference) {
-  try { return snapshot(await request("/data/" + encodeURIComponent(reference.collection) + "/" + encodeURIComponent(reference.id))); }
-  catch (error) { if (error.message === "Not found.") return { id: reference.id, exists: () => false, data: () => undefined }; throw error; }
+  try {
+    const row = await request(
+      "/data/" +
+      encodeURIComponent(reference.collection) +
+      "/" +
+      encodeURIComponent(reference.id)
+    );
+
+    return snapshot(row);
+
+  } catch (error) {
+    if (error.message === "Not found.") {
+      return {
+        id: reference.id,
+        exists: () => false,
+        data: () => undefined
+      };
+    }
+
+    throw error;
+  }
 }
+
+/* ==========================================
+   ADD DOCUMENT
+========================================== */
+
 export async function addDoc(source, data) {
-  const row = await request("/data/" + encodeURIComponent(source.name), { method: "POST", body: body(data) });
-  return { id: row.id };
+  const row = await request(
+    "/data/" + encodeURIComponent(source.name),
+    {
+      method: "POST",
+      body: body(data)
+    }
+  );
+
+  return {
+    id: row.id
+  };
 }
+
+/* ==========================================
+   SET DOCUMENT
+   FIXED: SUPPORTS MERGE AND NEW DOCUMENTS
+========================================== */
+
 export async function setDoc(reference, data, options = {}) {
-  if (options.merge) return updateDoc(reference, data);
-  await request("/data/" + encodeURIComponent(reference.collection) + "/" + encodeURIComponent(reference.id), { method: "PUT", body: body(data) });
+  let finalData = valueOf(data || {});
+
+  if (options.merge) {
+    const existing = await getDoc(reference);
+
+    if (existing.exists()) {
+      finalData = {
+        ...existing.data(),
+        ...finalData
+      };
+    }
+  }
+
+  return request(
+    "/data/" +
+    encodeURIComponent(reference.collection) +
+    "/" +
+    encodeURIComponent(reference.id),
+    {
+      method: "PUT",
+      body: body(finalData)
+    }
+  );
 }
+
+/* ==========================================
+   UPDATE DOCUMENT
+========================================== */
+
 export async function updateDoc(reference, data) {
-  await request("/data/" + encodeURIComponent(reference.collection) + "/" + encodeURIComponent(reference.id), { method: "PATCH", body: body(data) });
+  return request(
+    "/data/" +
+    encodeURIComponent(reference.collection) +
+    "/" +
+    encodeURIComponent(reference.id),
+    {
+      method: "PATCH",
+      body: body(data)
+    }
+  );
 }
+
+/* ==========================================
+   DELETE DOCUMENT
+========================================== */
+
 export async function deleteDoc(reference) {
-  await request("/data/" + encodeURIComponent(reference.collection) + "/" + encodeURIComponent(reference.id), { method: "DELETE" });
+  return request(
+    "/data/" +
+    encodeURIComponent(reference.collection) +
+    "/" +
+    encodeURIComponent(reference.id),
+    {
+      method: "DELETE"
+    }
+  );
 }
-export function serverTimestamp() { return { _serverTimestamp: true }; }
+
+/* ==========================================
+   SERVER TIMESTAMP
+========================================== */
+
+export function serverTimestamp() {
+  return {
+    _serverTimestamp: true
+  };
+}
+
+/* ==========================================
+   TIMESTAMP CLASS
+========================================== */
+
 export class Timestamp {
-  constructor(seconds, nanoseconds = 0) { this.seconds = seconds; this.nanoseconds = nanoseconds; }
-  toDate() { return new Date(this.seconds * 1000 + Math.floor(this.nanoseconds / 1000000)); }
-  toMillis() { return this.toDate().getTime(); }
-  static now() { return Timestamp.fromDate(new Date()); }
-  static fromDate(date) { return new Timestamp(Math.floor(date.getTime() / 1000), (date.getTime() % 1000) * 1000000); }
+  constructor(seconds, nanoseconds = 0) {
+    this.seconds = seconds;
+    this.nanoseconds = nanoseconds;
+  }
+
+  toDate() {
+    return new Date(
+      this.seconds * 1000 +
+      Math.floor(this.nanoseconds / 1000000)
+    );
+  }
+
+  toMillis() {
+    return this.toDate().getTime();
+  }
+
+  static now() {
+    return Timestamp.fromDate(new Date());
+  }
+
+  static fromDate(date) {
+    return new Timestamp(
+      Math.floor(date.getTime() / 1000),
+      (date.getTime() % 1000) * 1000000
+    );
+  }
 }
+
+/* ==========================================
+   SNAPSHOT LISTENER
+   ONE-TIME FETCH, NOT REALTIME
+========================================== */
+
 export async function onSnapshot(source, callback, error) {
-  try { callback(source.kind === "doc" ? await getDoc(source) : await getDocs(source)); } catch (e) { if (error) error(e); }
+  try {
+    const result =
+      source.kind === "doc"
+        ? await getDoc(source)
+        : await getDocs(source);
+
+    callback(result);
+
+  } catch (e) {
+    if (error) {
+      error(e);
+    } else {
+      console.error("Snapshot error:", e);
+    }
+  }
+
   return () => {};
 }
+
+/* ==========================================
+   TRANSACTION COMPATIBILITY
+   NOT AN ATOMIC D1 TRANSACTION
+========================================== */
+
 export async function runTransaction(_db, callback) {
-  const transaction = { get: getDoc, set: setDoc, update: updateDoc, delete: deleteDoc };
+  const transaction = {
+    get: getDoc,
+    set: setDoc,
+    update: updateDoc,
+    delete: deleteDoc
+  };
+
   return callback(transaction);
 }
-export function ref(_storage, path) { return { path: String(path).replace(/^\/+/, "") }; }
+
+/* ==========================================
+   STORAGE REFERENCES
+========================================== */
+
+export function ref(_storage, path) {
+  return {
+    path: String(path).replace(/^\/+/, "")
+  };
+}
+
+/* ==========================================
+   UPLOAD FILE TO R2
+========================================== */
+
 export async function uploadBytes(reference, file) {
   const form = new FormData();
+
   form.append("key", reference.path);
-  if (reference.path.startsWith("reviews/")) form.append("public", "true");
+
+  if (reference.path.startsWith("reviews/")) {
+    form.append("public", "true");
+  }
+
   form.append("file", file);
-  const row = await request("/uploads", { method: "POST", body: form });
-  return { ref: reference, metadata: { fullPath: row.key } };
+
+  const row = await request("/uploads", {
+    method: "POST",
+    body: form
+  });
+
+  return {
+    ref: reference,
+    metadata: {
+      fullPath: row.key
+    }
+  };
 }
-export async function getDownloadURL(reference) { return "/media/" + reference.path.split("/").map(encodeURIComponent).join("/"); }
-export async function deleteObject(reference) { await request("/uploads?key=" + encodeURIComponent(reference.path), { method: "DELETE" }); }
+
+/* ==========================================
+   GET DOWNLOAD URL
+========================================== */
+
+export async function getDownloadURL(reference) {
+  return (
+    "/media/" +
+    reference.path
+      .split("/")
+      .map(encodeURIComponent)
+      .join("/")
+  );
+}
+
+/* ==========================================
+   DELETE R2 OBJECT
+========================================== */
+
+export async function deleteObject(reference) {
+  return request(
+    "/uploads?key=" + encodeURIComponent(reference.path),
+    {
+      method: "DELETE"
+    }
+  );
+}
+
+/* ==========================================
+   LIST R2 OBJECTS
+========================================== */
+
 export async function listAll(reference) {
-  const rows = await request("/uploads?prefix=" + encodeURIComponent(reference.path));
-  return { items: rows.map(x => ref(storage, x.name)), prefixes: [] };
+  const rows = await request(
+    "/uploads?prefix=" +
+    encodeURIComponent(reference.path)
+  );
+
+  return {
+    items: rows.map(item => ref(storage, item.name)),
+    prefixes: []
+  };
 }
+
+/* ==========================================
+   GET R2 FILE METADATA
+========================================== */
+
 export async function getMetadata(reference) {
-  const rows = await request("/uploads?prefix=" + encodeURIComponent(reference.path));
-  const found = rows.find(x => x.name === reference.path);
-  if (!found) throw new Error("Not found.");
-  return { fullPath: found.name, size: found.size, timeCreated: found.uploaded };
+  const path = reference.path;
+
+  const lastSlash = path.lastIndexOf("/");
+
+  const parentFolder =
+    lastSlash >= 0
+      ? path.substring(0, lastSlash + 1)
+      : path;
+
+  const rows = await request(
+    "/uploads?prefix=" +
+    encodeURIComponent(parentFolder)
+  );
+
+  const found = rows.find(item => item.name === path);
+
+  if (!found) {
+    throw new Error("Not found.");
+  }
+
+  return {
+    fullPath: found.name,
+    size: found.size,
+    timeCreated: found.uploaded
+  };
 }
-export function getAuth() { return auth; }
-export async function signInWithEmailAndPassword(_auth, email, password) {
-  const result = await request("/auth/login", { method: "POST", body: JSON.stringify({ email, password }) });
+
+/* ==========================================
+   AUTHENTICATION
+========================================== */
+
+export function getAuth() {
+  return auth;
+}
+
+/* ==========================================
+   ADMIN LOGIN
+========================================== */
+
+export async function signInWithEmailAndPassword(
+  _auth,
+  email,
+  password
+) {
+  const result = await request("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({
+      email,
+      password
+    })
+  });
+
   auth.currentUser = result.user;
-  return { user: result.user };
+
+  return {
+    user: result.user
+  };
 }
-export async function signOut() { await request("/auth/logout", { method: "POST" }); auth.currentUser = null; }
+
+/* ==========================================
+   ADMIN LOGOUT
+========================================== */
+
+export async function signOut() {
+  await request("/auth/logout", {
+    method: "POST"
+  });
+
+  auth.currentUser = null;
+}
+
+/* ==========================================
+   AUTH STATE
+========================================== */
+
 export async function onAuthStateChanged(_auth, callback) {
   const result = await request("/auth/me");
+
   auth.currentUser = result.user;
+
   callback(result.user);
+
   return () => {};
 }
-export const EmailAuthProvider = { credential(email, password) { return { email, password }; } };
-export async function reauthenticateWithCredential(_user, credential) { return signInWithEmailAndPassword(auth, credential.email, credential.password); }
-export async function updatePassword() { throw new Error("Password changes are managed through the Cloudflare admin API."); }
-export async function getToken() { return null; }
+
+/* ==========================================
+   EMAIL AUTH PROVIDER
+========================================== */
+
+export const EmailAuthProvider = {
+  credential(email, password) {
+    return {
+      email,
+      password
+    };
+  }
+};
+
+/* ==========================================
+   REAUTHENTICATION
+========================================== */
+
+export async function reauthenticateWithCredential(
+  _user,
+  credential
+) {
+  return signInWithEmailAndPassword(
+    auth,
+    credential.email,
+    credential.password
+  );
+}
+
+/* ==========================================
+   PASSWORD UPDATE
+========================================== */
+
+export async function updatePassword() {
+  throw new Error(
+    "Password changes are not yet implemented in the Cloudflare admin API."
+  );
+}
+
+/* ==========================================
+   AUTH TOKEN COMPATIBILITY
+========================================== */
+
+export async function getToken() {
+  return null;
+}
