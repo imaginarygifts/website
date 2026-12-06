@@ -12,7 +12,7 @@
 /shop                /shop.html                200
 /t&c                 /t&c.html                 200
 
-/admin               /admin/dashboard.html     302
+/admin               /admin/dashboard.html     200
 /admin/add-product   /admin/add-product.html   200
 /admin/catalogue-manager /admin/catalogue-manager.html 200
 /admin/categories    /admin/categories.html    200
