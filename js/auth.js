@@ -1,26 +1,51 @@
 
-import { auth, signInWithEmailAndPassword } from "./cloudflare-api.js";
+import {
+  auth,
+  signInWithEmailAndPassword
+} from "./cloudflare-api.js";
 
 window.login = async function () {
-  const input = document.getElementById("username").value.trim();
-  const password = document.getElementById("password").value;
+
+  const usernameInput = document.getElementById("username");
+  const passwordInput = document.getElementById("password");
   const error = document.getElementById("error");
 
-  error.innerText = "";
+  const input = usernameInput?.value.trim();
+  const password = passwordInput?.value;
+
+  if (error) error.innerText = "";
 
   try {
+
     if (!input || !password) {
       throw new Error("Enter username/email and password.");
     }
 
-    // Worker supports both email and username.
-    await signInWithEmailAndPassword(auth, input, password);
+    // Cloudflare Worker accepts email OR username.
+    const result = await signInWithEmailAndPassword(
+      auth,
+      input,
+      password
+    );
 
-    // Navigate to dashboard after successful login.
+    if (!result?.user) {
+      throw new Error("Authentication failed.");
+    }
+
+    console.log("Admin login successful:", result.user);
+
+    // Navigate to dashboard.
     window.location.replace("/admin/dashboard.html");
 
   } catch (err) {
+
     console.error("Login error:", err);
-    error.innerText = err.message || "Login failed. Please try again.";
+
+    if (error) {
+      error.innerText =
+        err.message || "Login failed. Please try again.";
+    }
+
   }
+
 };
