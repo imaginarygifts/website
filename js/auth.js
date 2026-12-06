@@ -1,26 +1,26 @@
-import { auth, db } from "./cloudflare-api.js";
-import { signInWithEmailAndPassword } from "./cloudflare-api.js";
-import { collection, query, where, getDocs } from "./cloudflare-api.js";
+
+import { auth, signInWithEmailAndPassword } from "./cloudflare-api.js";
 
 window.login = async function () {
-  const input = document.getElementById("username").value;
+  const input = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value;
+  const error = document.getElementById("error");
+
+  error.innerText = "";
 
   try {
-    if (input.includes("@")) {
-      await signInWithEmailAndPassword(auth, input, password);
-      window.location.href = "dashboard.html";
-    } else {
-      const q = query(collection(db, "admins"), where("username", "==", input));
-      const snap = await getDocs(q);
-
-      if (snap.empty) throw "User not found";
-
-      const email = snap.docs[0].data().email;
-      await signInWithEmailAndPassword(auth, email, password);
-      window.location.href = "dashboard.html";
+    if (!input || !password) {
+      throw new Error("Enter username/email and password.");
     }
+
+    // Worker supports both email and username.
+    await signInWithEmailAndPassword(auth, input, password);
+
+    // Navigate to dashboard after successful login.
+    window.location.replace("/admin/dashboard.html");
+
   } catch (err) {
-    document.getElementById("error").innerText = err;
+    console.error("Login error:", err);
+    error.innerText = err.message || "Login failed. Please try again.";
   }
 };
