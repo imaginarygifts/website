@@ -1,5 +1,6 @@
 const encoder = new TextEncoder();
 
+
 const PUBLIC_COLLECTIONS = new Set([
   "products", "categories", "tags", "siteSettings", "siteContent",
   "homepageSections", "reviews", "youtube", "gallery"
