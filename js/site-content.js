@@ -1,55 +1,53 @@
+
 /* =====================================================
    SITE CONTENT LOADER
+   CLOUDFLARE D1
+
+   Collection: settings
+   Document: general
 ===================================================== */
 
-import { db } from "./cloudflare-api.js";
-
 import {
+    db,
     doc,
     getDoc
 } from "./cloudflare-api.js";
 
 
-const settingsRef =
-    doc(
-        db,
-        "settings",
-        "general"
-    );
+/* =====================================================
+   SETTINGS REFERENCE
+===================================================== */
+
+const settingsRef = doc(
+    db,
+    "settings",
+    "general"
+);
 
 
 /* =====================================================
    LOAD WEBSITE SETTINGS
 ===================================================== */
 
-export async function loadSiteSettings(){
+export async function loadSiteSettings() {
 
-    try{
+    try {
 
-        const snapshot =
-            await getDoc(
-                settingsRef
-            );
+        const snapshot = await getDoc(settingsRef);
 
-
-        if(
-            !snapshot.exists()
-        ){
+        if (!snapshot.exists()) {
 
             console.warn(
-                "Website settings not found."
+                "Website settings not found: settings/general"
             );
 
             return {};
 
         }
 
+        return snapshot.data() || {};
 
-        return snapshot.data();
-
-    }
-
-    catch(error){
+    } catch (error) {
 
         console.error(
             "Unable to load website settings:",
@@ -67,28 +65,37 @@ export async function loadSiteSettings(){
    LOAD CONTENT PAGE
 ===================================================== */
 
-export async function loadContentPage(
-    field
-){
+export async function loadContentPage(field) {
 
-    const settings =
-        await loadSiteSettings();
+    const allowedFields = [
+        "aboutUs",
+        "contactUs",
+        "terms",
+        "privacyPolicy",
+        "refundPolicy",
+        "shippingPolicy"
+    ];
 
+    if (!allowedFields.includes(field)) {
 
-    const content =
-        settings[field] ||
-        "";
-
-
-    const contentElement =
-        document.getElementById(
-            "pageContent"
+        console.warn(
+            "Invalid content field:",
+            field
         );
 
+        return;
 
-    if(
-        !contentElement
-    ){
+    }
+
+    const settings = await loadSiteSettings();
+
+    const content = settings[field] || "";
+
+    const contentElement = document.getElementById(
+        "pageContent"
+    );
+
+    if (!contentElement) {
 
         console.warn(
             "#pageContent not found."
@@ -98,24 +105,50 @@ export async function loadContentPage(
 
     }
 
+    /*
+     * Use innerHTML if your admin editor
+     * stores formatted HTML.
+     *
+     * Only trusted administrator-authored
+     * HTML should be stored in these fields.
+     */
 
-    contentElement.textContent =
-        content;
+    contentElement.innerHTML = content;
 
 }
+
 
 /* =====================================================
    AUTO LOAD PAGE CONTENT
 ===================================================== */
 
-const field =
-    document.body?.dataset?.contentField;
+function initializeContentPage() {
+
+    const field = document.body?.dataset?.contentField;
+
+    if (!field) {
+        return;
+    }
+
+    loadContentPage(field);
+
+}
 
 
-if(field){
+/* =====================================================
+   INITIALIZE
+===================================================== */
 
-    loadContentPage(
-        field
+if (document.readyState === "loading") {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeContentPage,
+        { once: true }
     );
+
+} else {
+
+    initializeContentPage();
 
 }
