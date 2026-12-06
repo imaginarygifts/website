@@ -1,11 +1,11 @@
+
 /*==================================================
     TOPBAR + SIDEBAR + SEARCH
-    COMMON JS
+    CLOUDFLARE VERSION
 ==================================================*/
 
-import { db } from "./cloudflare-api.js";
-
 import {
+    db,
     collection,
     getDocs
 } from "./cloudflare-api.js";
@@ -52,41 +52,39 @@ const searchResults =
 
 let searchProducts = [];
 
-let searchProductsLoaded =
-    false;
+let searchProductsLoaded = false;
 
-let searchLoading =
-    false;
+let searchLoading = false;
 
 
 /*==================================================
     INITIALIZE
 ==================================================*/
 
-document.addEventListener(
-    "DOMContentLoaded",
-    initializeTopbar
-);
-
-
-async function initializeTopbar(){
-
-    /* SIDEBAR */
+function initializeTopbar() {
 
     initializeSidebar();
 
-
-    /* SEARCH */
-
     initializeSearch();
 
-
-    /* LOAD SIDEBAR DATA */
-
-    await Promise.all([
+    Promise.all([
         loadSidebarCategories(),
         loadSidebarTags()
     ]);
+
+}
+
+if (document.readyState === "loading") {
+
+    document.addEventListener(
+        "DOMContentLoaded",
+        initializeTopbar,
+        { once: true }
+    );
+
+} else {
+
+    initializeTopbar();
 
 }
 
@@ -95,56 +93,38 @@ async function initializeTopbar(){
     SIDEBAR
 ==================================================*/
 
-function initializeSidebar(){
+function initializeSidebar() {
 
-    if(!sidebar){
+    if (!sidebar) return;
 
-        return;
-
-    }
-
-
-    /*----------------------------------------------
-        MENU BUTTON
-    ----------------------------------------------*/
+    /* MENU BUTTON */
 
     menuButton?.addEventListener(
         "click",
         openSidebar
     );
 
-
-    /*----------------------------------------------
-        CLOSE BUTTON
-    ----------------------------------------------*/
+    /* CLOSE BUTTON */
 
     closeSidebarButton?.addEventListener(
         "click",
         closeSidebar
     );
 
-
-    /*----------------------------------------------
-        OVERLAY
-    ----------------------------------------------*/
+    /* OVERLAY */
 
     sidebarOverlay?.addEventListener(
         "click",
         closeSidebar
     );
 
-
-    /*----------------------------------------------
-        ESCAPE
-    ----------------------------------------------*/
+    /* ESCAPE KEY */
 
     document.addEventListener(
         "keydown",
         event => {
 
-            if(
-                event.key === "Escape"
-            ){
+            if (event.key === "Escape") {
 
                 closeSidebar();
 
@@ -155,10 +135,7 @@ function initializeSidebar(){
         }
     );
 
-
-    /*----------------------------------------------
-        CATEGORIES
-    ----------------------------------------------*/
+    /* CATEGORIES */
 
     document
         .getElementById("categoriesToggle")
@@ -174,10 +151,7 @@ function initializeSidebar(){
             }
         );
 
-
-    /*----------------------------------------------
-        TAGS
-    ----------------------------------------------*/
+    /* TAGS */
 
     document
         .getElementById("tagsToggle")
@@ -200,35 +174,17 @@ function initializeSidebar(){
     OPEN SIDEBAR
 ==================================================*/
 
-function openSidebar(){
+function openSidebar() {
 
-    if(!sidebar){
+    if (!sidebar) return;
 
-        return;
+    sidebar.classList.add("open");
 
-    }
+    sidebarOverlay?.classList.add("show");
 
+    document.body.classList.add("sidebar-open");
 
-    sidebar.classList.add(
-        "open"
-    );
-
-
-    sidebarOverlay?.classList.add(
-        "show"
-    );
-
-
-    document.body.classList.add(
-        "sidebar-open"
-    );
-
-
-    sidebar.setAttribute(
-        "aria-hidden",
-        "false"
-    );
-
+    sidebar.setAttribute("aria-hidden", "false");
 
     menuButton?.setAttribute(
         "aria-expanded",
@@ -242,35 +198,17 @@ function openSidebar(){
     CLOSE SIDEBAR
 ==================================================*/
 
-function closeSidebar(){
+function closeSidebar() {
 
-    if(!sidebar){
+    if (!sidebar) return;
 
-        return;
+    sidebar.classList.remove("open");
 
-    }
+    sidebarOverlay?.classList.remove("show");
 
+    document.body.classList.remove("sidebar-open");
 
-    sidebar.classList.remove(
-        "open"
-    );
-
-
-    sidebarOverlay?.classList.remove(
-        "show"
-    );
-
-
-    document.body.classList.remove(
-        "sidebar-open"
-    );
-
-
-    sidebar.setAttribute(
-        "aria-hidden",
-        "true"
-    );
-
+    sidebar.setAttribute("aria-hidden", "true");
 
     menuButton?.setAttribute(
         "aria-expanded",
@@ -287,41 +225,20 @@ function closeSidebar(){
 function toggleSidebarSection(
     buttonId,
     submenuId
-){
+) {
 
     const button =
-        document.getElementById(
-            buttonId
-        );
-
+        document.getElementById(buttonId);
 
     const submenu =
-        document.getElementById(
-            submenuId
-        );
+        document.getElementById(submenuId);
 
-
-    if(
-        !button ||
-        !submenu
-    ){
-
-        return;
-
-    }
-
+    if (!button || !submenu) return;
 
     const isOpen =
-        submenu.classList.toggle(
-            "open"
-        );
+        submenu.classList.toggle("open");
 
-
-    button.classList.toggle(
-        "open",
-        isOpen
-    );
-
+    button.classList.toggle("open", isOpen);
 
     button.setAttribute(
         "aria-expanded",
@@ -335,191 +252,105 @@ function toggleSidebarSection(
     LOAD SIDEBAR CATEGORIES
 ==================================================*/
 
-async function loadSidebarCategories(){
+async function loadSidebarCategories() {
 
     const container =
-        document.getElementById(
-            "sidebarCategories"
+        document.getElementById("sidebarCategories");
+
+    if (!container) return;
+
+    try {
+
+        const snapshot = await getDocs(
+            collection(db, "categories")
         );
 
-
-    if(!container){
-
-        return;
-
-    }
-
-
-    try{
-
-        /*------------------------------------------
-            GET ALL CATEGORIES
-        ------------------------------------------*/
-
-        const snapshot =
-            await getDocs(
-                collection(
-                    db,
-                    "categories"
-                )
-            );
-
-
-        const categories =
-            snapshot.docs.map(
-                docSnap => ({
-
-                    id:
-                        docSnap.id,
-
-                    ...docSnap.data()
-
-                })
-            );
-
-
-        /*------------------------------------------
-            SORT CATEGORIES
-        ------------------------------------------*/
-
-        categories.sort(
-            (a, b) => {
-
-                const orderA =
-                    Number(
-                        a.order ??
-                        999999
-                    );
-
-
-                const orderB =
-                    Number(
-                        b.order ??
-                        999999
-                    );
-
-
-                if(
-                    orderA !==
-                    orderB
-                ){
-
-                    return (
-                        orderA -
-                        orderB
-                    );
-
-                }
-
-
-                const nameA =
-                    String(
-                        a.name ||
-                        ""
-                    ).toLowerCase();
-
-
-                const nameB =
-                    String(
-                        b.name ||
-                        ""
-                    ).toLowerCase();
-
-
-                return nameA.localeCompare(
-                    nameB
-                );
-
-            }
+        const categories = snapshot.docs.map(
+            docSnap => ({
+                id: docSnap.id,
+                ...docSnap.data()
+            })
         );
 
+        /* SORT CATEGORIES */
 
-        /*------------------------------------------
-            MAIN CATEGORIES
-        ------------------------------------------*/
+        categories.sort(sortCategories);
 
-        const mainCategories =
-            categories.filter(
-                category =>
-                    !category.parentId
-            );
+        /* MAIN CATEGORIES */
 
+        const mainCategories = categories.filter(
+            category => !category.parentId
+        );
 
-        if(
-            !mainCategories.length
-        ){
+        if (!mainCategories.length) {
 
             container.innerHTML = `
-
                 <div class="sidebar-empty">
-
                     No categories found.
-
                 </div>
-
             `;
 
             return;
 
         }
 
+        container.innerHTML = "";
 
-        container.innerHTML =
-            "";
+        /* CREATE CATEGORY ITEMS */
 
+        mainCategories.forEach(category => {
 
-        /*------------------------------------------
-            CREATE CATEGORIES
-        ------------------------------------------*/
+            const children = categories.filter(
+                child =>
+                    child.parentId === category.id
+            );
 
-        mainCategories.forEach(
-            category => {
+            const item = createCategoryItem(
+                category,
+                children
+            );
 
-                const children =
-                    categories.filter(
-                        child =>
+            container.appendChild(item);
 
-                            child.parentId ===
-                            category.id
+        });
 
-                    );
-
-
-                const item =
-                    createCategoryItem(
-                        category,
-                        children
-                    );
-
-
-                container.appendChild(
-                    item
-                );
-
-            }
-        );
-
-    }
-
-    catch(error){
+    } catch (error) {
 
         console.error(
             "Sidebar category loading error:",
             error
         );
 
-
         container.innerHTML = `
-
             <div class="sidebar-error">
-
                 Unable to load categories.
-
             </div>
-
         `;
 
     }
+
+}
+
+
+/*==================================================
+    CATEGORY SORT
+==================================================*/
+
+function sortCategories(a, b) {
+
+    const orderA = Number(a.order ?? 999999);
+
+    const orderB = Number(b.order ?? 999999);
+
+    if (orderA !== orderB) {
+        return orderA - orderB;
+    }
+
+    const nameA = String(a.name || "").toLowerCase();
+
+    const nameB = String(b.name || "").toLowerCase();
+
+    return nameA.localeCompare(nameB);
 
 }
 
@@ -531,237 +362,110 @@ async function loadSidebarCategories(){
 function createCategoryItem(
     category,
     children
-){
+) {
 
     const wrapper =
-        document.createElement(
-            "div"
-        );
-
+        document.createElement("div");
 
     wrapper.className =
         "sidebar-category-item";
 
-
-    /*----------------------------------------------
-        MAIN ROW
-    ----------------------------------------------*/
+    /* MAIN ROW */
 
     const row =
-        document.createElement(
-            "div"
-        );
-
+        document.createElement("div");
 
     row.className =
         "sidebar-category-row";
 
-
-    /*----------------------------------------------
-        CATEGORY LINK
-    ----------------------------------------------*/
+    /* CATEGORY LINK */
 
     const link =
-        document.createElement(
-            "a"
-        );
+        document.createElement("a");
 
-
-    link.href =
-        buildCategoryUrl(
-            category.id
-        );
-
+    link.href = buildCategoryUrl(category.id);
 
     link.innerHTML = `
-
         <i class="fa-solid fa-folder"></i>
 
         <span>
-
-            ${escapeHtml(
-                category.name ||
-                "Category"
-            )}
-
+            ${escapeHtml(category.name || "Category")}
         </span>
-
     `;
 
+    row.appendChild(link);
 
-    row.appendChild(
-        link
-    );
+    /* SUBCATEGORIES */
 
+    if (children.length) {
 
-    /*----------------------------------------------
-        CHILDREN
-    ----------------------------------------------*/
+        children.sort(sortCategories);
 
-    if(
-        children.length
-    ){
-
-        /*------------------------------------------
-            SORT CHILDREN
-        ------------------------------------------*/
-
-        children.sort(
-            (a, b) => {
-
-                const orderA =
-                    Number(
-                        a.order ??
-                        999999
-                    );
-
-
-                const orderB =
-                    Number(
-                        b.order ??
-                        999999
-                    );
-
-
-                if(
-                    orderA !==
-                    orderB
-                ){
-
-                    return (
-                        orderA -
-                        orderB
-                    );
-
-                }
-
-
-                const nameA =
-                    String(
-                        a.name ||
-                        ""
-                    ).toLowerCase();
-
-
-                const nameB =
-                    String(
-                        b.name ||
-                        ""
-                    ).toLowerCase();
-
-
-                return nameA.localeCompare(
-                    nameB
-                );
-
-            }
-        );
-
-
-        /*------------------------------------------
-            TOGGLE BUTTON
-        ------------------------------------------*/
+        /* TOGGLE BUTTON */
 
         const toggle =
-            document.createElement(
-                "button"
-            );
+            document.createElement("button");
 
-
-        toggle.type =
-            "button";
-
+        toggle.type = "button";
 
         toggle.className =
             "sidebar-category-toggle";
-
 
         toggle.setAttribute(
             "aria-label",
             "Show subcategories"
         );
 
-
         toggle.setAttribute(
             "aria-expanded",
             "false"
         );
 
-
         toggle.innerHTML = `
-
-            <i class="
-                fa-solid
-                fa-chevron-down
-            "></i>
-
+            <i class="fa-solid fa-chevron-down"></i>
         `;
 
+        row.appendChild(toggle);
 
-        row.appendChild(
-            toggle
-        );
-
-
-        /*------------------------------------------
-            SUBMENU
-        ------------------------------------------*/
+        /* SUBMENU */
 
         const submenu =
-            document.createElement(
-                "div"
-            );
-
+            document.createElement("div");
 
         submenu.className =
             "sidebar-category-children";
 
+        children.forEach(child => {
 
-        children.forEach(
-            child => {
+            const childLink =
+                document.createElement("a");
 
-                const childLink =
-                    document.createElement(
-                        "a"
-                    );
+            /*
+             * IMPORTANT:
+             * Pass BOTH parent category ID
+             * and subcategory ID.
+             */
 
+            childLink.href = buildCategoryUrl(
+                category.id,
+                child.id
+            );
 
-                childLink.href =
-                    buildCategoryUrl(
-                        child.id
-                    );
+            childLink.innerHTML = `
+                <i class="fa-solid fa-angle-right"></i>
 
+                <span>
+                    ${escapeHtml(
+                        child.name || "Subcategory"
+                    )}
+                </span>
+            `;
 
-                childLink.innerHTML = `
+            submenu.appendChild(childLink);
 
-                    <i class="
-                        fa-solid
-                        fa-angle-right
-                    "></i>
+        });
 
-                    <span>
-
-                        ${escapeHtml(
-                            child.name ||
-                            "Subcategory"
-                        )}
-
-                    </span>
-
-                `;
-
-
-                submenu.appendChild(
-                    childLink
-                );
-
-            }
-        );
-
-
-        /*------------------------------------------
-            CHILDREN TOGGLE
-        ------------------------------------------*/
+        /* CHILDREN TOGGLE */
 
         toggle.addEventListener(
             "click",
@@ -771,18 +475,13 @@ function createCategoryItem(
 
                 event.stopPropagation();
 
-
                 const isOpen =
-                    submenu.classList.toggle(
-                        "open"
-                    );
-
+                    submenu.classList.toggle("open");
 
                 toggle.classList.toggle(
                     "open",
                     isOpen
                 );
-
 
                 toggle.setAttribute(
                     "aria-expanded",
@@ -792,26 +491,15 @@ function createCategoryItem(
             }
         );
 
+        wrapper.appendChild(row);
 
-        wrapper.appendChild(
-            row
-        );
+        wrapper.appendChild(submenu);
 
+    } else {
 
-        wrapper.appendChild(
-            submenu
-        );
+        wrapper.appendChild(row);
 
     }
-
-    else{
-
-        wrapper.appendChild(
-            row
-        );
-
-    }
-
 
     return wrapper;
 
@@ -823,12 +511,21 @@ function createCategoryItem(
 ==================================================*/
 
 function buildCategoryUrl(
-    categoryId
-){
+    categoryId,
+    subcategoryId = null
+) {
 
-    return `/?category=${encodeURIComponent(
-        categoryId
-    )}`;
+    const params = new URLSearchParams();
+
+    params.set("category", categoryId);
+
+    if (subcategoryId) {
+
+        params.set("sub", subcategoryId);
+
+    }
+
+    return `/shop?${params.toString()}`;
 
 }
 
@@ -837,180 +534,93 @@ function buildCategoryUrl(
     LOAD SIDEBAR TAGS
 ==================================================*/
 
-async function loadSidebarTags(){
+async function loadSidebarTags() {
 
     const container =
-        document.getElementById(
-            "sidebarTags"
+        document.getElementById("sidebarTags");
+
+    if (!container) return;
+
+    try {
+
+        const snapshot = await getDocs(
+            collection(db, "tags")
         );
 
-
-    if(!container){
-
-        return;
-
-    }
-
-
-    try{
-
-        /*------------------------------------------
-            GET TAGS
-        ------------------------------------------*/
-
-        const snapshot =
-            await getDocs(
-                collection(
-                    db,
-                    "tags"
-                )
-            );
-
-
-        const tags =
-            snapshot.docs.map(
-                docSnap => ({
-
-                    id:
-                        docSnap.id,
-
-                    ...docSnap.data()
-
-                })
-            );
-
-
-        /*------------------------------------------
-            SORT TAGS
-        ------------------------------------------*/
-
-        tags.sort(
-            (a, b) => {
-
-                const nameA =
-                    String(
-                        a.name ||
-                        a.slug ||
-                        ""
-                    ).toLowerCase();
-
-
-                const nameB =
-                    String(
-                        b.name ||
-                        b.slug ||
-                        ""
-                    ).toLowerCase();
-
-
-                return nameA.localeCompare(
-                    nameB
-                );
-
-            }
+        const tags = snapshot.docs.map(
+            docSnap => ({
+                id: docSnap.id,
+                ...docSnap.data()
+            })
         );
 
+        /* SORT TAGS */
 
-        /*------------------------------------------
-            EMPTY
-        ------------------------------------------*/
+        tags.sort((a, b) => {
 
-        if(
-            !tags.length
-        ){
+            const nameA = String(
+                a.name || a.slug || ""
+            ).toLowerCase();
+
+            const nameB = String(
+                b.name || b.slug || ""
+            ).toLowerCase();
+
+            return nameA.localeCompare(nameB);
+
+        });
+
+        if (!tags.length) {
 
             container.innerHTML = `
-
                 <div class="sidebar-empty">
-
                     No tags found.
-
                 </div>
-
             `;
 
             return;
 
         }
 
+        container.innerHTML = "";
 
-        container.innerHTML =
-            "";
+        tags.forEach(tag => {
 
+            const link =
+                document.createElement("a");
 
-        /*------------------------------------------
-            CREATE TAG LINKS
-        ------------------------------------------*/
+            link.className =
+                "sidebar-tag-link";
 
-        tags.forEach(
-            tag => {
+            const tagSlug = tag.slug || tag.id;
 
-                const link =
-                    document.createElement(
-                        "a"
-                    );
+            link.href = buildTagUrl(tagSlug);
 
+            link.innerHTML = `
+                <i class="fa-solid fa-tag"></i>
 
-                link.className =
-                    "sidebar-tag-link";
+                <span>
+                    ${escapeHtml(
+                        tag.name || tag.slug || "Tag"
+                    )}
+                </span>
+            `;
 
+            container.appendChild(link);
 
-                const tagSlug =
-                    tag.slug ||
-                    tag.id;
+        });
 
-
-                link.href =
-                    buildTagUrl(
-                        tagSlug
-                    );
-
-
-                link.innerHTML = `
-
-                    <i class="
-                        fa-solid
-                        fa-tag
-                    "></i>
-
-                    <span>
-
-                        ${escapeHtml(
-                            tag.name ||
-                            tag.slug ||
-                            "Tag"
-                        )}
-
-                    </span>
-
-                `;
-
-
-                container.appendChild(
-                    link
-                );
-
-            }
-        );
-
-    }
-
-    catch(error){
+    } catch (error) {
 
         console.error(
             "Sidebar tag loading error:",
             error
         );
 
-
         container.innerHTML = `
-
             <div class="sidebar-error">
-
                 Unable to load tags.
-
             </div>
-
         `;
 
     }
@@ -1022,13 +632,9 @@ async function loadSidebarTags(){
     TAG URL
 ==================================================*/
 
-function buildTagUrl(
-    slug
-){
+function buildTagUrl(slug) {
 
-    return `/?tag=${encodeURIComponent(
-        slug
-    )}`;
+    return `/?tag=${encodeURIComponent(slug)}`;
 
 }
 
@@ -1037,72 +643,47 @@ function buildTagUrl(
     SEARCH
 ==================================================*/
 
-function initializeSearch(){
+function initializeSearch() {
 
-    if(
-        !searchButton ||
-        !searchOverlay
-    ){
-
+    if (!searchButton || !searchOverlay) {
         return;
-
     }
 
-
-    /*----------------------------------------------
-        OPEN SEARCH
-    ----------------------------------------------*/
+    /* OPEN SEARCH */
 
     searchButton.addEventListener(
         "click",
         openSearch
     );
 
-
-    /*----------------------------------------------
-        CLOSE SEARCH
-    ----------------------------------------------*/
+    /* CLOSE SEARCH */
 
     closeSearchButton?.addEventListener(
         "click",
         closeSearch
     );
 
-
-    /*----------------------------------------------
-        OUTSIDE CLICK
-    ----------------------------------------------*/
+    /* OUTSIDE CLICK */
 
     searchOverlay.addEventListener(
         "click",
         event => {
 
-            if(
-                event.target ===
-                searchOverlay
-            ){
-
+            if (event.target === searchOverlay) {
                 closeSearch();
-
             }
 
         }
     );
 
-
-    /*----------------------------------------------
-        SEARCH INPUT
-    ----------------------------------------------*/
+    /* SEARCH INPUT */
 
     searchInput?.addEventListener(
         "input",
         handleSearchInput
     );
 
-
-    /*----------------------------------------------
-        CLEAR
-    ----------------------------------------------*/
+    /* CLEAR */
 
     clearSearchButton?.addEventListener(
         "click",
@@ -1116,50 +697,25 @@ function initializeSearch(){
     OPEN SEARCH
 ==================================================*/
 
-function openSearch(){
+function openSearch() {
 
-    if(!searchOverlay){
-
-        return;
-
-    }
-
-
-    /*----------------------------------------------
-        CLOSE SIDEBAR
-    ----------------------------------------------*/
+    if (!searchOverlay) return;
 
     closeSidebar();
 
-
-    /*----------------------------------------------
-        SHOW SEARCH
-    ----------------------------------------------*/
-
-    searchOverlay.classList.add(
-        "open"
-    );
-
+    searchOverlay.classList.add("open");
 
     searchOverlay.setAttribute(
         "aria-hidden",
         "false"
     );
 
+    document.body.classList.add("search-open");
 
-    document.body.classList.add(
-        "search-open"
-    );
-
-
-    /*----------------------------------------------
-        RESET RESULT MESSAGE
-    ----------------------------------------------*/
-
-    if(
+    if (
         searchInput &&
         !searchInput.value.trim()
-    ){
+    ) {
 
         renderSearchMessage(
             "Search for a product"
@@ -1167,31 +723,12 @@ function openSearch(){
 
     }
 
+    setTimeout(() => {
+        searchInput?.focus();
+    }, 100);
 
-    /*----------------------------------------------
-        FOCUS
-    ----------------------------------------------*/
-
-    setTimeout(
-        () => {
-
-            searchInput?.focus();
-
-        },
-        100
-    );
-
-
-    /*----------------------------------------------
-        LOAD PRODUCTS
-    ----------------------------------------------*/
-
-    if(
-        !searchProductsLoaded
-    ){
-
+    if (!searchProductsLoaded) {
         loadSearchProducts();
-
     }
 
 }
@@ -1201,51 +738,24 @@ function openSearch(){
     CLOSE SEARCH
 ==================================================*/
 
-function closeSearch(){
+function closeSearch() {
 
-    if(!searchOverlay){
+    if (!searchOverlay) return;
 
-        return;
-
-    }
-
-
-    searchOverlay.classList.remove(
-        "open"
-    );
-
+    searchOverlay.classList.remove("open");
 
     searchOverlay.setAttribute(
         "aria-hidden",
         "true"
     );
 
+    document.body.classList.remove("search-open");
 
-    document.body.classList.remove(
-        "search-open"
-    );
-
-
-    if(
-        searchInput
-    ){
-
-        searchInput.value =
-            "";
-
+    if (searchInput) {
+        searchInput.value = "";
     }
 
-
-    if(
-        clearSearchButton
-    ){
-
-        clearSearchButton.classList.remove(
-            "show"
-        );
-
-    }
-
+    clearSearchButton?.classList.remove("show");
 
     renderSearchMessage(
         "Search for a product"
@@ -1258,24 +768,17 @@ function closeSearch(){
     CLEAR SEARCH
 ==================================================*/
 
-function clearSearch(){
+function clearSearch() {
 
-    if(
-        searchInput
-    ){
+    if (searchInput) {
 
-        searchInput.value =
-            "";
+        searchInput.value = "";
 
         searchInput.focus();
 
     }
 
-
-    clearSearchButton?.classList.remove(
-        "show"
-    );
-
+    clearSearchButton?.classList.remove("show");
 
     renderSearchMessage(
         "Search for a product"
@@ -1288,81 +791,49 @@ function clearSearch(){
     LOAD SEARCH PRODUCTS
 ==================================================*/
 
-async function loadSearchProducts(){
+async function loadSearchProducts() {
 
-    if(
+    if (
         searchLoading ||
         searchProductsLoaded
-    ){
-
+    ) {
         return;
-
     }
 
-
-    searchLoading =
-        true;
-
+    searchLoading = true;
 
     renderSearchMessage(
         "Loading products..."
     );
 
+    try {
 
-    try{
+        const snapshot = await getDocs(
+            collection(db, "products")
+        );
 
-        const snapshot =
-            await getDocs(
-                collection(
-                    db,
-                    "products"
-                )
+        searchProducts = snapshot.docs
+            .map(docSnap => ({
+                id: docSnap.id,
+                ...docSnap.data()
+            }))
+            .filter(product =>
+                product.published !== false &&
+                product.active !== false
             );
 
+        searchProductsLoaded = true;
 
-        searchProducts =
-            snapshot.docs
-                .map(
-                    docSnap => ({
-
-                        id:
-                            docSnap.id,
-
-                        ...docSnap.data()
-
-                    })
-                )
-                .filter(
-                    product =>
-
-                        product.published !== false
-                        &&
-                        product.active !== false
-
-                );
-
-
-        searchProductsLoaded =
-            true;
-
-
-        /*------------------------------------------
-            SEARCH AGAIN
-        ------------------------------------------*/
-
-        if(
+        if (
             searchInput &&
             searchInput.value.trim()
-        ){
+        ) {
 
             handleSearchInput({
-                target:
-                    searchInput
+                target: searchInput
             });
 
-        }
-
-        else{
+        } else {
 
             renderSearchMessage(
                 "Search for a product"
@@ -1370,26 +841,20 @@ async function loadSearchProducts(){
 
         }
 
-    }
-
-    catch(error){
+    } catch (error) {
 
         console.error(
             "Search products error:",
             error
         );
 
-
         renderSearchMessage(
             "Unable to load products."
         );
 
-    }
+    } finally {
 
-    finally{
-
-        searchLoading =
-            false;
+        searchLoading = false;
 
     }
 
@@ -1400,40 +865,24 @@ async function loadSearchProducts(){
     SEARCH INPUT
 ==================================================*/
 
-function handleSearchInput(
-    event
-){
+function handleSearchInput(event) {
 
-    const query =
-        String(
-            event.target.value ||
-            ""
-        )
+    const query = String(
+        event.target.value || ""
+    )
         .trim()
         .toLowerCase();
 
+    /* CLEAR BUTTON */
 
-    /*----------------------------------------------
-        CLEAR BUTTON
-    ----------------------------------------------*/
+    clearSearchButton?.classList.toggle(
+        "show",
+        Boolean(query)
+    );
 
-    if(
-        clearSearchButton
-    ){
+    /* EMPTY */
 
-        clearSearchButton.classList.toggle(
-            "show",
-            Boolean(query)
-        );
-
-    }
-
-
-    /*----------------------------------------------
-        EMPTY
-    ----------------------------------------------*/
-
-    if(!query){
+    if (!query) {
 
         renderSearchMessage(
             "Search for a product"
@@ -1443,46 +892,31 @@ function handleSearchInput(
 
     }
 
+    /* LOADING */
 
-    /*----------------------------------------------
-        LOADING
-    ----------------------------------------------*/
-
-    if(
-        !searchProductsLoaded
-    ){
+    if (!searchProductsLoaded) {
 
         renderSearchMessage(
             "Loading products..."
         );
 
+        if (!searchLoading) {
+            loadSearchProducts();
+        }
+
         return;
 
     }
 
+    /* MATCH PRODUCTS */
 
-    /*----------------------------------------------
-        MATCH
-    ----------------------------------------------*/
+    const matchedProducts = searchProducts
+        .filter(product =>
+            productMatchesSearch(product, query)
+        )
+        .slice(0, 30);
 
-    const matchedProducts =
-        searchProducts
-            .filter(
-                product =>
-                    productMatchesSearch(
-                        product,
-                        query
-                    )
-            )
-            .slice(
-                0,
-                30
-            );
-
-
-    renderSearchResults(
-        matchedProducts
-    );
+    renderSearchResults(matchedProducts);
 
 }
 
@@ -1494,59 +928,34 @@ function handleSearchInput(
 function productMatchesSearch(
     product,
     query
-){
+) {
 
-    const name =
-        String(
-            product.name ||
-            product.title ||
-            product.productName ||
-            ""
-        )
-        .toLowerCase();
+    const name = String(
+        product.name ||
+        product.title ||
+        product.productName ||
+        ""
+    ).toLowerCase();
 
+    const description = String(
+        product.description || ""
+    ).toLowerCase();
 
-    const description =
-        String(
-            product.description ||
-            ""
-        )
-        .toLowerCase();
+    const category = String(
+        product.categoryName ||
+        product.category ||
+        ""
+    ).toLowerCase();
 
-
-    const category =
-        String(
-            product.categoryName ||
-            product.category ||
-            ""
-        )
-        .toLowerCase();
-
-
-    const tags =
-        getProductTags(
-            product
-        )
+    const tags = getProductTags(product)
         .join(" ")
         .toLowerCase();
 
-
     return (
-
-        name.includes(query)
-
-        ||
-
-        description.includes(query)
-
-        ||
-
-        category.includes(query)
-
-        ||
-
+        name.includes(query) ||
+        description.includes(query) ||
+        category.includes(query) ||
         tags.includes(query)
-
     );
 
 }
@@ -1556,98 +965,54 @@ function productMatchesSearch(
     RENDER SEARCH RESULTS
 ==================================================*/
 
-function renderSearchResults(
-    products
-){
+function renderSearchResults(products) {
 
-    if(
-        !searchResults
-    ){
+    if (!searchResults) return;
 
-        return;
-
-    }
-
-
-    if(
-        !products.length
-    ){
-
-        const query =
-            searchInput?.value.trim();
-
+    if (!products.length) {
 
         renderSearchMessage(
-            query
-                ?
-                "No products found."
-                :
-                "Search for a product"
+            searchInput?.value.trim()
+                ? "No products found."
+                : "Search for a product"
         );
-
 
         return;
 
     }
 
+    searchResults.innerHTML = products
+        .map(product => createSearchResult(product))
+        .join("");
 
-    searchResults.innerHTML =
-        products
-            .map(
-                product =>
-                    createSearchResult(
-                        product
-                    )
-            )
-            .join("");
-
-
-    /*----------------------------------------------
-        RESULT CLICK
-    ----------------------------------------------*/
+    /* RESULT CLICK */
 
     searchResults
-        .querySelectorAll(
-            ".search-result"
-        )
-        .forEach(
-            item => {
+        .querySelectorAll(".search-result")
+        .forEach(item => {
 
-                item.addEventListener(
-                    "click",
-                    () => {
+            item.addEventListener(
+                "click",
+                () => {
 
-                        const productId =
-                            item.dataset.productId;
+                    const productId =
+                        item.dataset.productId;
 
+                    const product =
+                        searchProducts.find(
+                            productItem =>
+                                productItem.id === productId
+                        );
 
-                        const product =
-                            searchProducts.find(
-                                productItem =>
-                                    productItem.id ===
-                                    productId
-                            );
+                    if (!product) return;
 
+                    window.location.href =
+                        getProductLink(product);
 
-                        if(
-                            !product
-                        ){
+                }
+            );
 
-                            return;
-
-                        }
-
-
-                        window.location.href =
-                            getProductLink(
-                                product
-                            );
-
-                    }
-                );
-
-            }
-        );
+        });
 
 }
 
@@ -1656,54 +1021,32 @@ function renderSearchResults(
     SEARCH MESSAGE
 ==================================================*/
 
-function renderSearchMessage(
-    message
-){
+function renderSearchMessage(message) {
 
-    if(
-        !searchResults
-    ){
-
-        return;
-
-    }
-
+    if (!searchResults) return;
 
     searchResults.innerHTML = `
-
         <div class="search-message">
-
-            ${escapeHtml(
-                message
-            )}
-
+            ${escapeHtml(message)}
         </div>
-
     `;
 
 }
 
 
 /*==================================================
-    SEARCH RESULT
+    SEARCH RESULT HTML
 ==================================================*/
 
-function createSearchResult(
-    product
-){
+function createSearchResult(product) {
 
-    const image =
-        getProductImage(
-            product
-        );
-
+    const image = getProductImage(product);
 
     const name =
         product.name ||
         product.title ||
         product.productName ||
         "Product";
-
 
     const price =
         product.salePrice ??
@@ -1712,97 +1055,61 @@ function createSearchResult(
         product.pricing?.price ??
         "";
 
-
     return `
 
         <button
             type="button"
             class="search-result"
-            data-product-id="${escapeAttribute(
-                product.id
-            )}"
+            data-product-id="${escapeAttribute(product.id)}"
         >
 
             <div class="search-result-image">
 
                 ${
                     image
-
                     ?
-
                     `
                     <img
-                        src="${escapeAttribute(
-                            image
-                        )}"
-                        alt="${escapeAttribute(
-                            name
-                        )}"
+                        src="${escapeAttribute(image)}"
+                        alt="${escapeAttribute(name)}"
                         loading="lazy"
                     >
                     `
-
                     :
-
                     `
-                    <div
-                        class="search-result-no-image"
-                    >
-
+                    <div class="search-result-no-image">
                         No Image
-
                     </div>
                     `
                 }
 
             </div>
 
-
             <div class="search-result-info">
 
-                <div
-                    class="search-result-name"
-                >
-
-                    ${escapeHtml(
-                        name
-                    )}
-
+                <div class="search-result-name">
+                    ${escapeHtml(name)}
                 </div>
-
 
                 ${
                     price !== ""
-
                     ?
-
                     `
-                    <div
-                        class="search-result-price"
-                    >
-
-                        ₹${escapeHtml(
-                            String(price)
-                        )}
-
+                    <div class="search-result-price">
+                        ₹${escapeHtml(String(price))}
                     </div>
                     `
-
                     :
-
                     ""
                 }
 
             </div>
 
-
-            <i
-                class="
-                    fa-solid
-                    fa-chevron-right
-                    search-result-arrow
-                "
-            ></i>
+            <i class="
+                fa-solid
+                fa-chevron-right
+                search-result-arrow
+            "></i>
 
         </button>
 
@@ -1815,31 +1122,18 @@ function createSearchResult(
     PRODUCT IMAGE
 ==================================================*/
 
-function getProductImage(
-    product
-){
+function getProductImage(product) {
 
-    if(
-        Array.isArray(
-            product.images
-        )
-        &&
+    if (
+        Array.isArray(product.images) &&
         product.images.length
-    ){
+    ) {
 
-        const first =
-            product.images[0];
+        const first = product.images[0];
 
-
-        if(
-            typeof first ===
-            "string"
-        ){
-
+        if (typeof first === "string") {
             return first;
-
         }
-
 
         return (
             first?.url ||
@@ -1849,14 +1143,11 @@ function getProductImage(
 
     }
 
-
     return (
-
         product.image ||
         product.imageUrl ||
         product.thumbnail ||
         ""
-
     );
 
 }
@@ -1866,18 +1157,11 @@ function getProductImage(
     PRODUCT LINK
 ==================================================*/
 
-function getProductLink(
-    product
-){
+function getProductLink(product) {
 
-    if(
-        product.link
-    ){
-
+    if (product.link) {
         return product.link;
-
     }
-
 
     return `product.html?id=${encodeURIComponent(
         product.id
@@ -1890,78 +1174,39 @@ function getProductLink(
     PRODUCT TAGS
 ==================================================*/
 
-function getProductTags(
-    product
-){
+function getProductTags(product) {
 
     const tags = [];
 
-
-    if(
-        Array.isArray(
-            product.tags
-        )
-    ){
-
-        tags.push(
-            ...product.tags
-        );
-
+    if (Array.isArray(product.tags)) {
+        tags.push(...product.tags);
     }
 
+    if (product.tag) {
 
-    if(
-        product.tag
-    ){
-
-        if(
-            Array.isArray(
-                product.tag
-            )
-        ){
-
-            tags.push(
-                ...product.tag
-            );
-
-        }
-
-        else{
-
-            tags.push(
-                product.tag
-            );
-
+        if (Array.isArray(product.tag)) {
+            tags.push(...product.tag);
+        } else {
+            tags.push(product.tag);
         }
 
     }
 
+    return tags.map(tag => {
 
-    return tags.map(
-        tag => {
-
-            if(
-                typeof tag ===
-                "object"
-            ){
-
-                return String(
-                    tag.slug ||
-                    tag.name ||
-                    ""
-                )
-                .toLowerCase();
-
-            }
-
+        if (typeof tag === "object") {
 
             return String(
-                tag
-            )
-            .toLowerCase();
+                tag.slug ||
+                tag.name ||
+                ""
+            ).toLowerCase();
 
         }
-    );
+
+        return String(tag).toLowerCase();
+
+    });
 
 }
 
@@ -1970,33 +1215,14 @@ function getProductTags(
     ESCAPE HTML
 ==================================================*/
 
-function escapeHtml(
-    value
-){
+function escapeHtml(value) {
 
-    return String(
-        value ?? ""
-    )
-    .replace(
-        /&/g,
-        "&amp;"
-    )
-    .replace(
-        /</g,
-        "&lt;"
-    )
-    .replace(
-        />/g,
-        "&gt;"
-    )
-    .replace(
-        /"/g,
-        "&quot;"
-    )
-    .replace(
-        /'/g,
-        "&#039;"
-    );
+    return String(value ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
 
 }
 
@@ -2005,46 +1231,33 @@ function escapeHtml(
     ESCAPE ATTRIBUTE
 ==================================================*/
 
-function escapeAttribute(
-    value
-){
+function escapeAttribute(value) {
 
-    return escapeHtml(
-        value
-    );
+    return escapeHtml(value);
 
 }
 
 
 /*==================================================
-    OPTIONAL GLOBAL FUNCTIONS
+    GLOBAL FUNCTIONS
 ==================================================*/
 
-window.openSearch =
-    openSearch;
+window.openSearch = openSearch;
 
+window.closeSearch = closeSearch;
 
-window.closeSearch =
-    closeSearch;
+window.toggleSidebar = function () {
 
+    if (
+        sidebar?.classList.contains("open")
+    ) {
 
-window.toggleSidebar =
-    function(){
+        closeSidebar();
 
-        if(
-            sidebar?.classList.contains(
-                "open"
-            )
-        ){
+    } else {
 
-            closeSidebar();
+        openSidebar();
 
-        }
+    }
 
-        else{
-
-            openSidebar();
-
-        }
-
-    };
+};
