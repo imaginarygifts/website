@@ -1,0 +1,11 @@
+in product.html in line    replace whatspp botton code with this
+
+
+<button
+    type="button"
+    class="order-btn buy-now-btn"
+    onclick="buyNow()"
+>
+    <i class="fa-solid fa-bag-shopping"></i>
+    Buy Now
+</button>

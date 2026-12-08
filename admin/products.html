@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Products</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="../css/admin.css">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+</head>
+<body>
+
+
+<div class="topbar">
+  <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  <span class="title">All Products</span>
+</div>
+  <button class="gradient-btn" onclick="location.href='add-product.html'">Add Product</button>
+<!-- Category Bar -->
+<div id="categoryBar" class="category-bar"></div>
+
+<!-- Sub Category Bar -->
+<div id="subCategoryBar" class="subcategory-bar"></div>
+
+<div id="stockFilterBar" class="category-bar"></div>
+<div class="container" id="productList"></div>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/products.js"></script>
+</body>
+</html>

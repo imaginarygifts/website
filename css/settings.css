@@ -1,0 +1,975 @@
+/*==================================================
+    SETTINGS
+==================================================*/
+
+*{
+    box-sizing:border-box;
+}
+
+
+body{
+
+    margin:0;
+
+    background:#0f0f14;
+
+    color:#ffffff;
+
+    font-family:
+        Arial,
+        sans-serif;
+
+}
+
+
+.settings-page{
+
+    width:100%;
+
+    max-width:1000px;
+
+    margin:auto;
+
+    padding:25px 16px 60px;
+
+}
+
+
+/*==================================================
+    HEADER
+==================================================*/
+
+.settings-header{
+
+    margin-bottom:25px;
+
+}
+
+
+.settings-header h1{
+
+    margin:0 0 6px;
+
+    font-size:28px;
+
+}
+
+
+.settings-header p{
+
+    margin:0;
+
+    color:#999;
+
+}
+
+
+/*==================================================
+    CARD
+==================================================*/
+
+.settings-card{
+
+    background:#17171d;
+
+    border:1px solid #292930;
+
+    border-radius:14px;
+
+    padding:20px;
+
+    margin-bottom:20px;
+
+}
+
+
+.settings-card-header{
+
+    margin-bottom:25px;
+
+}
+
+
+.settings-card-header h2{
+
+    margin:0 0 6px;
+
+    font-size:20px;
+
+}
+
+
+.settings-card-header p{
+
+    margin:0;
+
+    color:#888;
+
+    font-size:14px;
+
+}
+
+
+/*==================================================
+    FORM
+==================================================*/
+
+.form-group{
+
+    margin-bottom:22px;
+
+}
+
+
+.form-group:last-child{
+
+    margin-bottom:0;
+
+}
+
+
+.form-group label{
+
+    display:block;
+
+    margin-bottom:8px;
+
+    font-weight:600;
+
+    font-size:14px;
+
+}
+
+
+.form-group input,
+.form-group textarea{
+
+    width:100%;
+
+    border:1px solid #34343d;
+
+    background:#101015;
+
+    color:#ffffff;
+
+    border-radius:9px;
+
+    padding:13px 14px;
+
+    font-size:15px;
+
+    outline:none;
+
+    font-family:inherit;
+
+}
+
+
+.form-group textarea{
+
+    resize:vertical;
+
+    min-height:120px;
+
+    line-height:1.6;
+
+}
+
+
+.form-group input:focus,
+.form-group textarea:focus{
+
+    border-color:#777;
+
+}
+
+
+.form-group small{
+
+    display:block;
+
+    margin-top:6px;
+
+    color:#777;
+
+    font-size:12px;
+
+}
+
+
+/*==================================================
+    LOGO
+==================================================*/
+
+.logo-upload-area{
+
+    display:flex;
+
+    align-items:center;
+
+    gap:18px;
+
+    flex-wrap:wrap;
+
+}
+
+
+.logo-preview{
+
+    width:110px;
+
+    height:110px;
+
+    border-radius:12px;
+
+    border:1px dashed #444;
+
+    background:#101015;
+
+    display:flex;
+
+    align-items:center;
+
+    justify-content:center;
+
+    overflow:hidden;
+
+    color:#666;
+
+    font-size:12px;
+
+}
+
+
+.logo-preview img{
+
+    width:100%;
+
+    height:100%;
+
+    object-fit:contain;
+
+}
+
+
+/*==================================================
+    FILE INPUT
+==================================================*/
+
+.logo-upload-content input{
+
+    border:0;
+
+    background:transparent;
+
+    padding:0;
+
+}
+
+
+/*==================================================
+    ACTION
+==================================================*/
+
+.settings-actions{
+
+    display:flex;
+
+    justify-content:flex-end;
+
+}
+
+
+#saveSettings{
+
+    border:0;
+
+    border-radius:9px;
+
+    padding:14px 28px;
+
+    background:#ff9f00;
+
+    color:#111;
+
+    font-size:15px;
+
+    font-weight:700;
+
+    cursor:pointer;
+
+}
+
+
+#saveSettings:hover{
+
+    opacity:.9;
+
+}
+
+
+#saveSettings:disabled{
+
+    opacity:.5;
+
+    cursor:not-allowed;
+
+}
+
+
+/*==================================================
+    MESSAGE
+==================================================*/
+
+.settings-message{
+
+    min-height:20px;
+
+    margin-top:15px;
+
+    text-align:right;
+
+    font-size:14px;
+
+}
+
+
+.settings-message.success{
+
+    color:#50d890;
+
+}
+
+
+.settings-message.error{
+
+    color:#ff6464;
+
+}
+
+
+/*==================================================
+    MOBILE
+==================================================*/
+
+@media(
+    max-width:600px
+){
+
+    .settings-page{
+
+        padding:
+            20px
+            12px
+            50px;
+
+    }
+
+
+    .settings-card{
+
+        padding:16px;
+
+    }
+
+
+    .settings-header h1{
+
+        font-size:24px;
+
+    }
+
+
+    .settings-actions{
+
+        justify-content:stretch;
+
+    }
+
+
+    #saveSettings{
+
+        width:100%;
+
+    }
+
+}
+
+/* ==================================================
+   ORDER BUTTON DROPDOWN
+================================================== */
+
+#orderButton {
+
+    width: 100%;
+
+    min-height: 48px;
+
+    padding:
+        12px
+        14px;
+
+    border:
+        1px solid
+        rgba(255,255,255,0.12);
+
+    border-radius: 12px;
+
+    background: #24242a;
+
+    color: #ffffff;
+
+    font-size: 15px;
+
+    font-weight: 600;
+
+    outline: none;
+
+    cursor: pointer;
+
+    appearance: none;
+
+    -webkit-appearance: none;
+
+    transition:
+        border-color 0.2s ease,
+        box-shadow 0.2s ease,
+        background 0.2s ease;
+
+    /* Custom arrow */
+
+    background-image:
+        linear-gradient(45deg, transparent 50%, #ffffff 50%),
+        linear-gradient(135deg, #ffffff 50%, transparent 50%);
+
+    background-position:
+        calc(100% - 18px) 21px,
+        calc(100% - 13px) 21px;
+
+    background-size:
+        6px 6px,
+        6px 6px;
+
+    background-repeat: no-repeat;
+
+}
+
+
+/* Hover */
+
+#orderButton:hover {
+
+    background-color: #2b2b32;
+
+    border-color:
+        rgba(255,255,255,0.20);
+
+}
+
+
+/* Focus */
+
+#orderButton:focus {
+
+    border-color: #ff3c91;
+
+    box-shadow:
+        0 0 0 3px
+        rgba(255,60,145,0.12);
+
+}
+
+
+/* Dropdown options */
+
+#orderButton option {
+
+    background: #24242a;
+
+    color: #ffffff;
+
+    font-size: 15px;
+
+    font-weight: 600;
+
+}
+
+
+
+
+
+/* =====================================================
+   ADMIN ACCOUNT
+===================================================== */
+
+.admin-account-card {
+    margin-top: 24px;
+}
+
+.admin-account-card h3 {
+    margin: 0 0 18px;
+}
+
+
+/* =====================================================
+   CURRENT ADMIN
+===================================================== */
+
+.admin-current-user {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+
+    padding: 14px 16px;
+    margin-bottom: 20px;
+
+    border-radius: 12px;
+
+    background: rgba(255, 255, 255, 0.04);
+
+    border: 1px solid rgba(255, 255, 255, 0.08);
+
+    box-sizing: border-box;
+}
+
+.admin-current-user span {
+    font-size: 12px;
+    color: #999;
+}
+
+.admin-current-user strong {
+    font-size: 14px;
+    color: #fff;
+
+    word-break: break-word;
+}
+
+
+/* =====================================================
+   ADMIN SECTION
+===================================================== */
+
+.admin-section {
+    padding-top: 4px;
+}
+
+.admin-section h4 {
+    margin: 0 0 14px;
+
+    font-size: 16px;
+    font-weight: 600;
+
+    color: #fff;
+}
+
+
+/* =====================================================
+   INPUTS
+===================================================== */
+
+.admin-section input {
+    width: 100%;
+
+    box-sizing: border-box;
+
+    display: block;
+
+    padding: 13px 14px;
+
+    margin: 0 0 10px;
+
+    border-radius: 10px;
+
+    border: 1px solid rgba(255, 255, 255, 0.1);
+
+    outline: none;
+
+    background: rgba(255, 255, 255, 0.05);
+
+    color: #fff;
+
+    font-size: 14px;
+
+    -webkit-appearance: none;
+    appearance: none;
+}
+
+.admin-section input::placeholder {
+    color: #888;
+}
+
+.admin-section input:focus {
+    border-color: rgba(0, 245, 255, 0.5);
+
+    background: rgba(255, 255, 255, 0.07);
+}
+
+
+/* =====================================================
+   CHANGE PASSWORD BUTTON
+===================================================== */
+
+.admin-section button {
+    width: 100%;
+
+    box-sizing: border-box;
+
+    display: block;
+
+    padding: 13px 16px;
+
+    margin-top: 4px;
+
+    border: none;
+
+    border-radius: 10px;
+
+    background: linear-gradient(
+        135deg,
+        #00f5ff,
+        #00c3ff
+    );
+
+    color: #000;
+
+    font-size: 14px;
+
+    font-weight: 700;
+
+    cursor: pointer;
+
+    transition:
+        transform 0.2s ease,
+        opacity 0.2s ease,
+        box-shadow 0.2s ease;
+}
+
+.admin-section button:hover {
+    transform: translateY(-1px);
+
+    box-shadow:
+        0 8px 25px rgba(0, 245, 255, 0.18);
+}
+
+.admin-section button:disabled {
+    opacity: 0.55;
+
+    cursor: not-allowed;
+
+    transform: none;
+
+    box-shadow: none;
+}
+
+
+/* =====================================================
+   MESSAGE
+===================================================== */
+
+.admin-account-message {
+    display: none;
+
+    width: 100%;
+
+    box-sizing: border-box;
+
+    margin-top: 12px;
+
+    padding: 11px 13px;
+
+    border-radius: 9px;
+
+    font-size: 13px;
+
+    line-height: 1.4;
+
+    word-break: break-word;
+}
+
+.admin-account-message:not(:empty) {
+    display: block;
+}
+
+
+/* =====================================================
+   INFO
+===================================================== */
+
+.admin-account-message.info {
+    color: #bdefff;
+
+    background: rgba(0, 200, 255, 0.08);
+
+    border: 1px solid rgba(0, 200, 255, 0.18);
+}
+
+
+/* =====================================================
+   SUCCESS
+===================================================== */
+
+.admin-account-message.success {
+    color: #8affc7;
+
+    background: rgba(0, 255, 150, 0.08);
+
+    border: 1px solid rgba(0, 255, 150, 0.18);
+}
+
+
+/* =====================================================
+   ERROR
+===================================================== */
+
+.admin-account-message.error {
+    color: #ff9b9b;
+
+    background: rgba(255, 60, 60, 0.08);
+
+    border: 1px solid rgba(255, 60, 60, 0.18);
+}
+
+
+/* =====================================================
+   MOBILE
+===================================================== */
+
+@media (max-width: 600px) {
+
+    .admin-account-card {
+        margin-top: 16px;
+
+        width: 100%;
+
+        box-sizing: border-box;
+    }
+
+
+    .admin-account-card h3 {
+        font-size: 18px;
+
+        margin-bottom: 15px;
+    }
+
+
+    .admin-current-user {
+        width: 100%;
+
+        padding: 13px 14px;
+
+        margin-bottom: 18px;
+
+        border-radius: 11px;
+    }
+
+
+    .admin-current-user strong {
+        font-size: 13px;
+    }
+
+
+    .admin-section h4 {
+        font-size: 15px;
+
+        margin-bottom: 12px;
+    }
+
+
+    .admin-section input {
+        width: 100%;
+
+        min-height: 46px;
+
+        padding: 12px 13px;
+
+        font-size: 14px;
+    }
+
+
+    .admin-section button {
+        width: 100%;
+
+        min-height: 46px;
+
+        padding: 12px 14px;
+
+        font-size: 14px;
+    }
+
+
+    .admin-account-message {
+        font-size: 12px;
+
+        padding: 10px 11px;
+    }
+
+}
+
+
+/* =====================================================
+   FRONTEND THEME SELECTOR
+===================================================== */
+
+.theme-selector-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+}
+
+.theme-option-card {
+    position: relative;
+    display: block;
+    margin: 0;
+    cursor: pointer;
+}
+
+.theme-option-card input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+}
+
+.theme-option-surface {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px;
+    border-radius: 12px;
+    background: #101015;
+    border: 2px solid #2b2b34;
+    transition:
+        border-color 0.2s ease,
+        background 0.2s ease,
+        box-shadow 0.2s ease,
+        transform 0.16s ease;
+}
+
+.theme-option-card:hover .theme-option-surface {
+    border-color: #4b4b58;
+    background: #14141b;
+}
+
+.theme-option-card input[type="radio"]:checked + .theme-option-surface {
+    border-color: #ff9f00;
+    background: #191712;
+    box-shadow: 0 0 0 3px rgba(255, 159, 0, 0.16);
+}
+
+.theme-option-card input[type="radio"]:focus-visible + .theme-option-surface {
+    outline: 2px solid #00f5ff;
+    outline-offset: 2px;
+}
+
+.theme-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    height: 76px;
+    padding: 9px;
+    border-radius: 9px;
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.theme-preview-dark {
+    background: #0b0b0d;
+}
+
+.theme-preview-dark .theme-preview-bar {
+    height: 12px;
+    border-radius: 5px;
+    background: #1c1c23;
+    border: 1px solid #2c2c35;
+}
+
+.theme-preview-dark .theme-preview-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.theme-preview-dark .theme-preview-card {
+    border-radius: 6px;
+    background: #16161c;
+    border: 1px solid #292932;
+}
+
+.theme-preview-light {
+    background: #f4f5f7;
+    border-color: #d9dde6;
+}
+
+.theme-preview-light .theme-preview-bar {
+    height: 12px;
+    border-radius: 5px;
+    background: #ffffff;
+    border: 1px solid #e2e5ec;
+}
+
+.theme-preview-light .theme-preview-body {
+    flex: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+}
+
+.theme-preview-light .theme-preview-card {
+    border-radius: 6px;
+    background: #ffffff;
+    border: 1px solid #e2e5ec;
+}
+
+.theme-option-meta {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.theme-option-title {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffffff;
+}
+
+.theme-check-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    border: 2px solid #565664;
+    flex-shrink: 0;
+    position: relative;
+    transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.theme-option-card input[type="radio"]:checked + .theme-option-surface .theme-check-dot {
+    border-color: #ff9f00;
+    background: #ff9f00;
+}
+
+.theme-option-card input[type="radio"]:checked + .theme-option-surface .theme-check-dot::after {
+    content: "";
+    position: absolute;
+    inset: 4px;
+    border-radius: 50%;
+    background: #111111;
+}
+
+.theme-option-desc {
+    font-size: 12px;
+    line-height: 1.45;
+    font-weight: 400;
+    color: #9b9ba6;
+}
+
+@media (max-width: 600px) {
+    .theme-selector-grid {
+        grid-template-columns: 1fr;
+    }
+}

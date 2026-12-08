@@ -1,0 +1,6 @@
+{
+  "name": "Imaginary Gifts Storefront",
+  "description": "E-commerce storefront and admin panel backed by Cloudflare Workers, D1, and R2.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

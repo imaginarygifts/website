@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Categories</title>
+  <link rel="stylesheet" href="../css/categories.css">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+</head>
+<body>
+
+  <!-- Top Bar -->
+  <div class="topbar">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <span class="title">Categories</span>
+  </div>
+
+  <div class="page-wrap">
+
+  <!-- ADD CATEGORY -->
+  <div class="add-category-wrap">
+    <select id="parentCategory">
+      <option value="">Main Category</option>
+    </select>
+
+    <input id="catName" placeholder="Enter category name">
+
+    <button onclick="addCategory()">Add Category</button>
+  </div>
+
+  <!-- CATEGORY TREE -->
+  <ul id="catList"></ul>
+
+</div>
+
+
+  <!-- Scripts -->
+  <script type="module" src="../js/guard.js"></script>
+  <script type="module" src="../js/admin-sidebar.js"></script>
+  <script type="module" src="../js/categories.js"></script>
+
+</body>
+</html>

@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    >
+
+    <title>Coupons</title>
+
+    <link
+        rel="stylesheet"
+        href="../css/coupons.css"
+    >
+    <link
+        rel="stylesheet"
+        href="../css/admin-sidebar.css"
+    >
+
+</head>
+
+
+<body>
+
+    <main class="coupon-page">
+
+        <!-- =========================================
+             PAGE TITLE
+        ========================================== -->
+
+        <div class="admin-inline-header admin-inline-header--spaced">
+            <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+                <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <line x1="3" y1="6" x2="21" y2="6"></line>
+                    <line x1="3" y1="12" x2="21" y2="12"></line>
+                    <line x1="3" y1="18" x2="21" y2="18"></line>
+                </svg>
+            </button>
+            <h2 class="page-title">
+                Coupons
+            </h2>
+        </div>
+
+
+        <!-- =========================================
+             CREATE / EDIT COUPON
+        ========================================== -->
+
+        <section class="card coupon-form" id="couponFormCard">
+
+            <div class="coupon-form-header">
+                <span id="couponFormTitle" class="coupon-form-title">
+                    Create Coupon
+                </span>
+                <span id="couponEditBadge" class="coupon-edit-badge" style="display:none;">
+                    Editing
+                </span>
+            </div>
+
+            <div id="couponFormStatus" class="coupon-form-status" style="display:none;"></div>
+
+            <!-- Coupon Code -->
+
+            <input
+                id="code"
+                type="text"
+                placeholder="Coupon Code"
+                autocomplete="off"
+            >
+
+
+            <!-- Coupon Type -->
+
+            <select id="type">
+
+                <option value="percent">
+                    Percent
+                </option>
+
+                <option value="flat">
+                    Flat
+                </option>
+
+                <option value="free_shipping">
+                    Free Shipping
+                </option>
+
+            </select>
+
+
+            <!-- Discount Value -->
+
+            <div id="discountValueBox">
+
+                <input
+                    id="value"
+                    type="number"
+                    inputmode="decimal"
+                    min="0"
+                    placeholder="Discount value"
+                >
+
+            </div>
+
+
+            <!-- Minimum Order -->
+
+            <input
+                id="minOrder"
+                type="number"
+                inputmode="decimal"
+                min="0"
+                placeholder="Minimum order"
+            >
+
+
+            <!-- Coupon Expiry (Optional) -->
+
+            <div class="expiry-field">
+                <label class="field-hint" for="expiry">
+                    Expiry Date (Optional — leave blank for no expiry)
+                </label>
+                <div class="expiry-row">
+                    <input
+                        id="expiry"
+                        type="date"
+                        placeholder="Coupon Expiry (Optional)"
+                        aria-label="Coupon Expiry (Optional)"
+                    >
+                    <button
+                        type="button"
+                        id="clearExpiryBtn"
+                        class="clear-expiry-btn"
+                        onclick="clearExpiryDate()"
+                        title="Remove expiry date"
+                    >
+                        Clear
+                    </button>
+                </div>
+            </div>
+
+
+            <!-- =====================================
+                 FREE SHIPPING OPTION
+            ====================================== -->
+
+            <div
+                id="freeShippingBox"
+                class="free-shipping-option"
+            >
+
+                <label class="check-row">
+
+                    <input
+                        type="checkbox"
+                        id="freeShipping"
+                    >
+
+                    <span>
+                        Free Shipping
+                    </span>
+
+                </label>
+
+            </div>
+
+
+            <!-- =====================================
+                 HIDE FROM CHECKOUT OPTION
+            ====================================== -->
+
+            <div class="hide-coupon-option">
+
+                <label class="check-row">
+
+                    <input
+                        type="checkbox"
+                        id="hideFromCheckout"
+                    >
+
+                    <span>
+                        Hide on checkout page (customers must type code manually)
+                    </span>
+
+                </label>
+
+            </div>
+
+
+            <!-- =====================================
+                 SCOPE
+            ====================================== -->
+
+            <select id="scope">
+
+                <option value="global">
+                    Global
+                </option>
+
+                <option value="product">
+                    Product specific
+                </option>
+
+            </select>
+
+
+            <!-- =====================================
+                 PRODUCT SELECTION
+            ====================================== -->
+
+            <div
+                id="productSelector"
+                class="product-selector"
+                style="display:none;"
+            >
+
+                <div class="product-selector-title">
+                    Select Products
+                </div>
+
+
+                <input
+                    type="search"
+                    id="productSearch"
+                    placeholder="Search product..."
+                    autocomplete="off"
+                >
+
+
+                <div class="product-actions">
+
+                    <button
+                        type="button"
+                        id="selectAllProducts"
+                    >
+                        Select All
+                    </button>
+
+
+                    <button
+                        type="button"
+                        id="clearProducts"
+                    >
+                        Clear
+                    </button>
+
+                </div>
+
+
+                <div
+                    id="selectedProductCount"
+                    class="selected-product-count"
+                >
+                    0 products selected
+                </div>
+
+
+                <div
+                    id="productList"
+                    class="product-list"
+                >
+                    Loading products...
+                </div>
+
+            </div>
+
+
+            <!-- =====================================
+                 PAYMENT MODES
+            ====================================== -->
+
+            <div class="payment-modes">
+
+                <label class="check-row">
+
+                    <input
+                        type="checkbox"
+                        value="online"
+                        class="payMode"
+                    >
+
+                    <span>
+                        Online
+                    </span>
+
+                </label>
+
+
+                <label class="check-row">
+
+                    <input
+                        type="checkbox"
+                        value="cod"
+                        class="payMode"
+                    >
+
+                    <span>
+                        COD
+                    </span>
+
+                </label>
+
+
+                <label class="check-row">
+
+                    <input
+                        type="checkbox"
+                        value="advance"
+                        class="payMode"
+                    >
+
+                    <span>
+                        Advance
+                    </span>
+
+                </label>
+
+            </div>
+
+
+            <!-- =====================================
+                 STACK RULE
+            ====================================== -->
+
+            <select id="stackRule">
+
+                <option value="stack">
+                    Stack
+                </option>
+
+                <option value="replace">
+                    Replace
+                </option>
+
+                <option value="best">
+                    Best
+                </option>
+
+            </select>
+
+
+            <!-- =====================================
+                 SAVE / CANCEL EDIT
+            ====================================== -->
+
+            <div class="coupon-form-actions">
+                <button
+                    type="button"
+                    id="saveCoupon"
+                    onclick="saveCoupon()"
+                >
+                    Save Coupon
+                </button>
+
+                <button
+                    type="button"
+                    id="cancelEditCoupon"
+                    class="cancel-edit-btn"
+                    onclick="cancelEditCoupon()"
+                    style="display:none;"
+                >
+                    Cancel Edit
+                </button>
+            </div>
+
+        </section>
+
+
+        <!-- =========================================
+             ALL COUPONS
+        ========================================== -->
+
+        <h3 class="section-title">
+            All Coupons
+        </h3>
+
+
+        <section
+            id="couponList"
+            class="coupon-list"
+        >
+        </section>
+
+    </main>
+
+
+    <script
+        type="module"
+        src="../js/admin-sidebar.js"
+    ></script>
+
+    <script
+        type="module"
+        src="../js/coupons.js"
+    ></script>
+
+</body>
+
+</html>

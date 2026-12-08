@@ -1,0 +1,44 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "website",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-05",
+  "assets": {
+    "directory": ".",
+    "binding": "ASSETS"
+  },
+
+"d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "website-data",
+      "database_id": "2eaf66a2-24b0-43d8-9cbc-e68e3179b1bb"
+    }
+  ],
+
+  "r2_buckets": [
+    {
+      "binding": "BUCKET",
+      "bucket_name": "website-media"
+    }
+  ],
+
+
+"observability": {
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": false,
+      "head_sampling_rate": 1,
+      "persist": true
+    },
+    "issue_detection": {
+      "enabled": false
+    }
+  },
+
+}

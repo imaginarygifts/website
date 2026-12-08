@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0"
+    >
+
+    <title>About Us</title>
+
+    <style>
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            background: #0b0b0f;
+            color: #ffffff;
+            font-family:
+                system-ui,
+                -apple-system,
+                BlinkMacSystemFont,
+                sans-serif;
+        }
+
+        .page-header {
+            padding: 18px 20px;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            background: #111116;
+        }
+
+        .page-header-inner {
+            max-width: 900px;
+            margin: 0 auto;
+            display: flex;
+            align-items: center;
+            gap: 14px;
+        }
+
+        .page-back-button {
+            width: 40px;
+            height: 40px;
+            flex: 0 0 40px;
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 12px;
+            background: #17171d;
+            color: #ffffff;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background 0.18s ease, transform 0.18s ease, border-color 0.18s ease;
+        }
+
+        .page-back-button:hover {
+            background: #22222b;
+            border-color: rgba(255,255,255,0.22);
+        }
+
+        .page-back-button:active {
+            transform: scale(0.94);
+        }
+
+        .page-header h1 {
+            margin: 0;
+            font-size: 24px;
+            line-height: 1.25;
+        }
+
+        .content-page {
+            max-width: 900px;
+            margin: auto;
+            padding: 28px 20px 60px;
+            line-height: 1.7;
+            font-size: 16px;
+            color: #ddd;
+
+            white-space: pre-wrap;
+            overflow-wrap: break-word;
+            word-break: break-word;
+        }
+
+        @media (max-width: 600px) {
+
+            .page-header {
+                padding: 16px;
+            }
+
+            .page-header h1 {
+                font-size: 21px;
+            }
+
+            .content-page {
+                padding: 22px 16px 50px;
+                font-size: 15px;
+            }
+
+        }
+
+    </style>
+
+    <link rel="stylesheet" href="css/frontend-theme.css">
+
+    <script>
+        try {
+            if (localStorage.getItem("ig_frontend_theme") === "light") {
+                document.documentElement.setAttribute("data-theme", "light");
+            }
+        } catch (e) {}
+    </script>
+
+</head>
+
+<body data-content-field="aboutUs">
+
+    <header class="page-header">
+
+        <div class="page-header-inner">
+
+            <button
+                type="button"
+                class="page-back-button"
+                onclick="window.goBack ? window.goBack() : history.back()"
+                aria-label="Go back"
+            >
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M19 12H5"></path>
+                    <path d="M12 19l-7-7 7-7"></path>
+                </svg>
+            </button>
+
+            <h1>About Us</h1>
+
+        </div>
+
+    </header>
+
+    <main>
+
+        <div
+            id="pageContent"
+            class="content-page"
+        >
+            Loading...
+        </div>
+
+    </main>
+
+    <script
+        type="module"
+        src="js/site-content.js"
+    ></script>
+
+</body>
+
+</html>

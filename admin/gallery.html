@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+
+<title>Image Gallery</title>
+
+<link rel="stylesheet" href="../css/gallery.css">
+<link rel="stylesheet" href="../css/admin-sidebar.css">
+
+</head>
+
+<body>
+
+<div class="header">
+
+<button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <line x1="3" y1="6" x2="21" y2="6"></line>
+    <line x1="3" y1="12" x2="21" y2="12"></line>
+    <line x1="3" y1="18" x2="21" y2="18"></line>
+  </svg>
+</button>
+
+<h2>Image Gallery</h2>
+
+</div>
+
+
+<div class="topBar">
+
+<label class="selectAll">
+
+<input type="checkbox" id="selectAll">
+Select All
+
+</label>
+
+<button id="deleteBtn" onclick="deleteSelected()" style="display:none">
+🗑 Delete
+</button>
+
+</div>
+
+
+<div id="breadcrumbs" class="breadcrumbs"></div>
+
+<div id="galleryGrid" class="galleryGrid"></div>
+
+
+<div class="actions">
+
+<button onclick="createFolder()" class="btn">
++ Add Folder
+</button>
+
+
+<!-- IMAGE UPLOAD -->
+
+<input type="file" id="imageInput" multiple accept="image/*" hidden>
+
+<button onclick="document.getElementById('imageInput').click()" class="btn">
++ Add Images
+</button>
+
+
+<!-- ZIP UPLOAD -->
+
+<input type="file" id="zipInput" accept=".zip" hidden>
+
+<button onclick="document.getElementById('zipInput').click()" class="btn">
++ Upload ZIP
+</button>
+
+</div>
+
+
+<div id="viewer" class="viewer">
+
+<img id="viewerImg">
+
+
+<button onclick="closeViewer()" class="closeViewer">←</button>
+
+</div>
+
+
+
+<!-- PROCESS POPUP -->
+
+<div id="processPopup" class="processPopup hidden">
+
+<div class="processBox">
+
+<h3 id="processTitle">Processing...</h3>
+
+<div class="progressBar">
+<div id="progressFill"></div>
+</div>
+
+<div id="progressText">0%</div>
+
+</div>
+
+</div>
+
+
+<!-- ZIP LIBRARY -->
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+
+<script type="module" src="../js/gallery.js"></script>
+
+</body>
+</html>

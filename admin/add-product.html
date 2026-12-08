@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Add Product</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="../css/add-product.css?v=2026">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+</head>
+<body>
+
+<div class="topbar">
+  <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  <span class="title">Add Product</span>
+</div>
+<button class="add-category-btn" onclick="location.href='categories.html'">
+  + Add Category
+</button>
+<button class = "add-category-btn" onclick="location.href='tags.html'">Manage Tags</button>
+<div class="container">
+
+  <label>Product Name</label>
+  <input id="name" placeholder="Product name">
+
+  <label>Description</label>
+  <textarea id="desc" placeholder="Description"></textarea>
+
+  <label>Base Price</label>
+  <input id="price" type="number" placeholder="Base Price">
+
+  <label>Sale Price</label>
+  <input id="salePrice" type="number" placeholder="Sale Price">
+
+  <label>Category</label>
+  <select id="category"></select>
+<label>Stock</label>
+
+<select id="stockStatus">
+<option value="true">In Stock</option>
+<option value="false">Out of Stock</option>
+</select>
+  
+<!-- TAGS -->
+<div class="section">
+  <h3>Tags</h3>
+
+  <div class="tag-box">
+    <div id="tagCheckboxes" class="tag-list"></div>
+  </div>
+</div>
+
+  <!-- IMAGES -->
+  <h3>Images</h3>
+  <div id="imagePreview" class="image-row"></div>
+<div class="image-picker-group">
+
+  <!-- Upload Images -->
+  <label class="image-picker">
+    <input type="file" id="images" multiple accept="image/*">
+    <div class="image-pick-box">
+      Tap to add images
+    </div>
+  </label>
+
+  <!-- Select From Gallery -->
+  <label class="image-picker" onclick="openGalleryPicker()">
+    <div class="image-pick-box">
+      Select from Gallery
+    </div>
+  </label>
+
+</div>
+  
+    <!-- products linking -->
+    <div><h4>Related Designs</h4>
+        <input type="text" id="designSearch" placeholder="Search products..." oninput="filterDesigns()">
+        </div>
+  <div id="relatedDesignsList" class="form-section">
+
+
+  <div id="designList" class="design-list"></div>
+</div>
+
+
+
+<!-- ==================================================
+     SHIPPING
+================================================== -->
+
+<div class="accordion" onclick="toggleSection('shippingSection')">
+
+  ▶ Shipping
+
+</div>
+
+<div id="shippingSection" class="hidden">
+
+  <h4>Common Shipping</h4>
+
+  <label>Shipping Type</label>
+
+  <select id="shippingType">
+
+    <option value="free">
+      Free Shipping
+    </option>
+
+    <option value="paid">
+      Paid Shipping
+    </option>
+
+  </select>
+
+
+  <div id="commonShippingAmountBox">
+
+    <label>Common Shipping Amount</label>
+
+    <input
+      id="shippingAmount"
+      type="number"
+      min="0"
+      step="1"
+      placeholder="Shipping amount"
+    >
+
+    <small>
+      This amount will be used for all sizes unless a
+      different shipping amount is specified for that size.
+    </small>
+
+  </div>
+
+</div>
+
+
+
+
+  <!-- VARIANTS -->
+  <div class="accordion" onclick="toggleSection('variantsSection')">
+    ▶ Variants
+  </div>
+
+  <div id="variantsSection" class="hidden">
+
+    <h4>Colors</h4>
+    <input id="colorName" placeholder="Color name">
+
+    <input id="colorPrice" placeholder="Extra price" type="number">
+
+    <button class="btn-outline" onclick="addColor()">Add Color</button>
+
+<label>
+  <input type="checkbox" id="colorRequired">
+  Required
+</label>
+
+    <div id="colorList"></div>
+
+   <h4>Size</h4>
+
+<input
+  id="sizeName"
+  placeholder="Enter Size"
+>
+
+<input
+  id="sizePrice"
+  placeholder="Extra price"
+  type="number"
+  min="0"
+  step="1"
+>
+
+<label>
+  Shipping for this Size
+</label>
+
+<select id="sizeShippingType">
+
+  <option value="common">
+    Use Common Shipping
+  </option>
+
+  <option value="free">
+    Free Shipping
+  </option>
+
+  <option value="paid">
+    Custom Shipping Amount
+  </option>
+
+</select>
+
+<div
+  id="sizeShippingAmountBox"
+  class="hidden"
+>
+
+  <input
+    id="sizeShippingAmount"
+    type="number"
+    min="0"
+    step="1"
+    placeholder="Shipping Amount"
+  >
+
+</div>
+
+<button
+  class="btn-outline"
+  type="button"
+  onclick="addSize()"
+>
+  Add Size
+</button>
+
+<label>
+  <input
+    type="checkbox"
+    id="sizeRequired"
+  >
+  Required
+</label>
+
+<div id="sizeList"></div>
+</div>
+
+
+  <!-- CUSTOM OPTIONS -->
+  <div class="accordion" onclick="toggleSection('customSection')">
+    ▶ Custom Options
+  </div>
+
+  <div id="customSection" class="hidden">
+
+    <label>Option Type</label>
+    <select id="customType">
+      <option value="text">Text</option>
+      <option value="image">Image Upload</option>
+      <option value="checkbox">Checkbox</option>
+      <option value="dropdown">Dropdown</option>
+    </select>
+
+    <input id="customLabel" placeholder="Option label">
+    <input id="customPrice" placeholder="Extra price" type="number">
+    <input id="customChoices" placeholder="Dropdown choices (comma separated)">
+
+    <button class="btn-outline" onclick="addCustomOption()">Add Option</button>
+<label>
+  <input type="checkbox" id="customRequired">
+  Required
+</label>
+    <div id="customList"></div>
+
+  </div>
+  
+  <!-- PAYMENT & DISCOUNTS -->
+<div class="accordion">
+  <div class="accordion-header" onclick="toggleSection('paymentSection')">
+    💳 Payment & Discounts
+  </div>
+
+  <div id="paymentSection" class="accordion-body hidden">
+
+    <h4>Payment Methods</h4>
+
+    <div class="payment-check">
+      <label>
+        <input type="checkbox" id="allowOnline" checked>
+        Allow Online Payment
+      </label>
+    </div>
+
+    <div class="payment-check">
+      <label>
+        <input type="checkbox" id="allowCOD">
+        Allow Cash on Delivery
+      </label>
+    </div>
+
+    <div class="payment-check">
+      <label>
+        <input type="checkbox" id="allowAdvance">
+        Allow Advance Payment
+      </label>
+    </div>
+
+    <hr>
+
+    <h4>Discounts</h4>
+
+    <div class="row">
+      <label>Online Discount</label>
+      <select id="onlineDiscountType">
+        <option value="none">None</option>
+        <option value="percent">%</option>
+        <option value="flat">₹</option>
+      </select>
+      <input type="number" id="onlineDiscountValue" placeholder="Value">
+    </div>
+
+    <div class="row">
+      <label>COD Discount</label>
+      <select id="codDiscountType">
+        <option value="none">None</option>
+        <option value="percent">%</option>
+        <option value="flat">₹</option>
+      </select>
+      <input type="number" id="codDiscountValue" placeholder="Value">
+    </div>
+
+    <div class="row">
+      <label>Advance Discount</label>
+      <select id="advanceDiscountType">
+        <option value="none">None</option>
+        <option value="percent">%</option>
+        <option value="flat">₹</option>
+      </select>
+      <input type="number" id="advanceDiscountValue" placeholder="Value">
+    </div>
+
+    <hr>
+
+    <h4>Advance Booking</h4>
+
+    <div class="row">
+      <label>Advance Amount</label>
+      <select id="advanceType">
+        <option value="percent">%</option>
+        <option value="flat">₹</option>
+      </select>
+      <input type="number" id="advanceValue" placeholder="Advance value">
+    </div>
+
+  </div>
+</div>
+
+
+
+
+  <button class="btn" onclick="saveProduct()">Save Product</button>
+
+</div>
+
+<div id="popup" class="popup hidden"></div>
+
+
+<!-- IMAGE GALLERY PICKER -->
+<div id="galleryPicker" class="gallery-picker hidden">
+
+  <div class="gallery-header">
+    <button onclick="closeGalleryPicker()">← Back</button>
+    <h3>Select Images</h3>
+    <button onclick="addSelectedImages()">Add Selected</button
+
+  <div id="galleryBreadcrumbs" class="gallery-breadcrumbs"></div>
+
+  <div id="galleryPickerGrid" class="gallery-picker-grid"></div>
+
+</div>
+
+<!-- Guard -->
+<script type="module" src="../js/guard.js"></script>
+
+<!-- Unified Admin Sidebar -->
+<script type="module" src="../js/admin-sidebar.js"></script>
+
+<!-- Logic -->
+<script type="module" src="../js/add-product.js"></script>
+</body>
+</html>

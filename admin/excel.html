@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Bulk Products</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="stylesheet" href="../css/admin.css">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+</head>
+<body>
+
+<div class="topbar">
+  <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  <span class="title">Bulk Products</span>
+</div>
+
+<div class="container">
+
+<h3>Bulk Product Tools</h3>
+
+<div class="bulk-card">
+
+<button class="btn-outline" onclick="downloadTemplate()">
+📥 Download Excel Template
+</button>
+
+<button class="btn-outline" onclick="exportProducts()">
+📤 Export Existing Products
+</button>
+
+<label class="btn-outline upload-btn">
+📤 Upload Excel File
+<input type="file" id="excelUpload" accept=".xlsx" hidden>
+</label>
+
+</div>
+
+<p class="hint">
+Upload products using Excel template.  
+Make sure format matches the downloaded template.
+</p>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/excel.js"></script>
+
+</body>
+</html>

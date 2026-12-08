@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<title>Storage Cleanup</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="stylesheet" href="../css/admin.css">
+<link rel="stylesheet" href="../css/admin-sidebar.css">
+</head>
+
+<body>
+
+<div class="topbar">
+  <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <line x1="3" y1="6" x2="21" y2="6"></line>
+      <line x1="3" y1="12" x2="21" y2="12"></line>
+      <line x1="3" y1="18" x2="21" y2="18"></line>
+    </svg>
+  </button>
+  <span class="title">Storage Cleanup</span>
+</div>
+
+<div class="container">
+
+<section id="cleanupPanel" class="cleanup-panel">
+
+<h3>🧹 Storage Cleanup (Custom Images)</h3>
+
+<div class="cleanup-actions">
+
+<button class="btn-outline" onclick="deleteOlderThan7Days()">
+Delete > 7 Days
+</button>
+
+<button class="btn-danger" onclick="deleteSelectedImages()">
+Delete Selected
+</button>
+
+<button class="btn-outline" onclick="toggleSelectAll()" id="selectAllBtn">
+Select All
+</button>
+
+</div>
+
+<div id="cleanupList" class="cleanup-grid"></div>
+
+</section>
+
+</div>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/dashboard.js"></script>
+
+</body>
+</html>
