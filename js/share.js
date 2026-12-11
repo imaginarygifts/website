@@ -11,6 +11,9 @@ window.sharePage = async function () {
         text,
         url
       });
+      if (typeof window.__trackProductShare === "function") {
+        window.__trackProductShare();
+      }
     } catch (err) {
       console.log("Share cancelled", err);
     }
@@ -20,9 +23,15 @@ window.sharePage = async function () {
   // 🔁 Fallback — Copy link
   try {
     await navigator.clipboard.writeText(url);
+    if (typeof window.__trackProductShare === "function") {
+      window.__trackProductShare();
+    }
     showShareToast("Link copied 📋");
   } catch (err) {
-    alert("Copy this link:\n" + url);
+    if (typeof window.__trackProductShare === "function") {
+      window.__trackProductShare();
+    }
+    showShareToast("Copy link from address bar");
   }
 };
 

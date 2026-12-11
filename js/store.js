@@ -258,30 +258,103 @@ async function loadProducts(){
 
     try{
 
-        const snapshot =
-            await getDocs(
-                collection(
-                    db,
-                    "products"
-                )
-            );
+        const [snapshot, analyticsSnap] =
+            await Promise.all([
+                getDocs(
+                    collection(
+                        db,
+                        "products"
+                    )
+                ),
+                getDocs(
+                    collection(
+                        db,
+                        "productAnalytics"
+                    )
+                ).catch(() => null)
+            ]);
+
+
+        const analyticsMap = new Map();
+
+        if(analyticsSnap && analyticsSnap.docs){
+
+            analyticsSnap.docs.forEach(docSnap => {
+
+                analyticsMap.set(
+                    docSnap.id,
+                    docSnap.data() || {}
+                );
+
+            });
+
+        }
+
+
+        const toCreatedMs = (value) => {
+
+            if(!value) return 0;
+
+            if(typeof value === "number"){
+                return value < 1000000000000 ? value * 1000 : value;
+            }
+
+            if(typeof value?.toMillis === "function"){
+                return value.toMillis();
+            }
+
+            if(typeof value === "object" && typeof value.seconds === "number"){
+                return value.seconds * 1000;
+            }
+
+            const parsed = Date.parse(String(value));
+            return Number.isNaN(parsed) ? 0 : parsed;
+
+        };
 
 
         allProducts =
             snapshot.docs.map(
-                docSnap => ({
+                docSnap => {
 
-                    id:
-                        docSnap.id,
+                    const data = docSnap.data() || {};
+                    const stats = analyticsMap.get(docSnap.id) || {};
 
-                    ...docSnap.data()
+                    return {
 
-                })
+                        id:
+                            docSnap.id,
+
+                        ...data,
+
+                        _clicks: Number(stats.clicks || 0) || 0,
+                        _buys: Number(stats.buys || 0) || 0,
+                        _shares: Number(stats.shares || 0) || 0,
+                        _totalTimeMs: Number(stats.totalTimeMs || 0) || 0
+
+                    };
+
+                }
             );
 
 
+        allProducts.sort((a, b) => {
+
+            if(b._clicks !== a._clicks){
+                return b._clicks - a._clicks;
+            }
+
+            if(b._buys !== a._buys){
+                return b._buys - a._buys;
+            }
+
+            return toCreatedMs(b.createdAt) - toCreatedMs(a.createdAt);
+
+        });
+
+
         console.log(
-            "Products loaded:",
+            "Products loaded (ranked by clicks):",
             allProducts.length
         );
 

@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Web Push Notifications — Imaginary Gifts Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
+</head>
+<body>
+
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">Web Push Notifications</h1>
+      <span class="suite-page-subtitle">Send targeted browser notifications to subscribed store visitors</span>
+    </div>
+  </div>
+
+  <div class="suite-topbar-actions">
+    <a href="customers.html" class="btn">Pick Customers</a>
+    <a href="dashboard.html" class="btn hide-mobile">Dashboard</a>
+  </div>
+</header>
+
+<main class="suite-container">
+  <div id="notifNotice" class="suite-notice hidden"></div>
+
+  <!-- KPI Strip -->
+  <section id="notifKpis" class="kpi-grid cols-4" aria-label="Notification reach overview">
+    <div class="kpi-card"><span class="kpi-label">Loading...</span><span class="kpi-value">--</span></div>
+  </section>
+
+  <!-- Composer + Preview -->
+  <section class="workspace-grid balanced">
+    <!-- Left: Notification Composer -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-title-wrap">
+          <h2 class="panel-title">Create Web Notification</h2>
+          <p class="panel-subtitle">Delivered to subscribers who clicked Allow on your website</p>
+        </div>
+      </div>
+      <div class="panel-body">
+        <form id="notificationForm" class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="notifAudience">Target Audience</label>
+            <select id="notifAudience" class="select-field full">
+              <option value="all">All Web Push Subscribers</option>
+              <option value="abandoned_cart">Abandoned Cart Shoppers</option>
+              <option value="buyers">Verified Buyers</option>
+              <option value="engaged_5m">5+ Min Engaged Visitors</option>
+              <option value="selected">Selected Customers (from Customers page)</option>
+            </select>
+            <span class="form-hint" id="audienceReachHint">Calculating eligible subscribers...</span>
+          </div>
+
+          <div class="form-group" id="selectedRecipientsGroup" style="display:none;">
+            <label class="form-label">Selected Customer IDs</label>
+            <div class="form-hint mono" id="selectedRecipientsText">No customers selected yet.</div>
+            <div>
+              <a href="customers.html" class="btn btn-sm" style="margin-top:6px;">Choose Customers &rarr;</a>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="notifTitle">Notification Title</label>
+            <input type="text" id="notifTitle" class="input-field full" maxlength="120" placeholder="e.g. Your custom gift is still in your cart!" required>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="notifMessage">Message</label>
+            <textarea id="notifMessage" class="textarea-field" maxlength="400" placeholder="e.g. Complete your order today and enjoy fast personalized crafting." required></textarea>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="notifUrl">Destination Link (on click)</label>
+            <input type="text" id="notifUrl" class="input-field full" value="/shop.html" placeholder="/shop.html or https://...">
+            <div class="preset-row">
+              <button type="button" class="btn btn-sm url-preset-btn" data-url="/shop.html">Shop Page</button>
+              <button type="button" class="btn btn-sm url-preset-btn" data-url="/cart.html">Cart Page</button>
+              <button type="button" class="btn btn-sm url-preset-btn" data-url="/">Home Page</button>
+            </div>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="notifImage">Optional Banner Image URL</label>
+            <input type="text" id="notifImage" class="input-field full" placeholder="/media/... or https://...">
+          </div>
+
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-top:6px;">
+            <button type="button" id="prefillCartTemplateBtn" class="btn">Use Abandoned Cart Template</button>
+            <button type="submit" id="sendNotifBtn" class="btn btn-primary">Send Notification Now</button>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <!-- Right: Live Browser Preview + Campaign History -->
+    <div class="workspace-stack">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Live Browser Notification Preview</h2>
+            <p class="panel-subtitle">How it appears on desktop &amp; mobile browsers</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="notif-preview-card">
+            <div class="notif-preview-icon">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
+                <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
+              </svg>
+            </div>
+            <div style="min-width:0; flex:1;">
+              <p class="notif-preview-title" id="previewTitle">Your notification title</p>
+              <p class="notif-preview-msg" id="previewMsg">Your notification message will appear here in real time.</p>
+              <div class="notif-preview-url" id="previewUrl">/shop.html</div>
+              <img id="previewImg" class="notif-preview-img" alt="" style="display:none;">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Sent Notifications History</h2>
+            <p class="panel-subtitle">Active campaigns delivered to matching subscribers</p>
+          </div>
+          <button type="button" id="refreshNotifsBtn" class="btn btn-sm">Refresh</button>
+        </div>
+        <div class="panel-body tight">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Notification</th>
+                  <th>Audience</th>
+                  <th class="num-col">Reach</th>
+                  <th class="num-col">Action</th>
+                </tr>
+              </thead>
+              <tbody id="notifHistoryBody">
+                <tr><td colspan="4" class="empty-state">Loading sent notifications...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/notifications.js"></script>
+
+</body>
+</html>

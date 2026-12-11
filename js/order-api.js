@@ -1,11 +1,23 @@
 export async function createStoreOrder(orderData) {
+  let visitorId = "";
+  try {
+    visitorId =
+      (typeof window.__getVisitorId === "function" && window.__getVisitorId()) ||
+      localStorage.getItem("ig_visitor_id") ||
+      "";
+  } catch {}
+
+  const payload = visitorId && !orderData?.visitorId
+    ? { ...orderData, visitorId }
+    : orderData;
+
   const response = await fetch("/api/orders/create", {
     method: "POST",
     credentials: "same-origin",
     headers: {
       "Content-Type": "application/json"
     },
-    body: JSON.stringify(orderData)
+    body: JSON.stringify(payload)
   });
 
   const result = await response.json().catch(() => ({}));

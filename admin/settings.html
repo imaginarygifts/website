@@ -781,6 +781,115 @@
 
         </form>
 
+        <!-- =========================================
+             DANGER ZONE — DELETE ALL PRODUCTS
+        ========================================== -->
+
+        <div class="settings-card danger-zone-card">
+
+            <div class="settings-card-header">
+
+                <h2>
+                    Danger Zone
+                </h2>
+
+                <p>
+                    Destructive catalog actions. These cannot be undone.
+                </p>
+
+            </div>
+
+            <div class="danger-zone-row">
+
+                <div class="danger-zone-info">
+                    <div class="danger-zone-title-line">
+                        <strong>Delete All Products</strong>
+                        <span class="danger-count-badge" id="dangerProductCount">Loading...</span>
+                    </div>
+                    <p>
+                        Permanently removes every product from your store catalog. Your categories, tags, orders, and store settings will remain untouched.
+                    </p>
+                </div>
+
+                <button
+                    type="button"
+                    id="openDeleteAllProductsBtn"
+                    class="danger-action-btn"
+                >
+                    Delete All Products
+                </button>
+
+            </div>
+
+            <div
+                id="deleteAllProductsMessage"
+                class="settings-message"
+            ></div>
+
+        </div>
+
+    </div>
+
+    <!-- =========================================
+         3-STEP DELETE ALL PRODUCTS MODAL
+    ========================================== -->
+
+    <div
+        id="deleteProductsModal"
+        class="danger-modal-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="deleteModalTitle"
+    >
+        <div class="danger-modal-card">
+
+            <div class="danger-modal-steps" id="deleteModalStepDots" aria-hidden="true">
+                <span class="danger-step-pill" data-step="1">1</span>
+                <span class="danger-step-line"></span>
+                <span class="danger-step-pill" data-step="2">2</span>
+                <span class="danger-step-line"></span>
+                <span class="danger-step-pill" data-step="3">3</span>
+            </div>
+
+            <div class="danger-modal-badge" id="deleteModalBadge">Confirmation 1 of 3</div>
+            <h3 id="deleteModalTitle" class="danger-modal-title">Delete All Products?</h3>
+            <p id="deleteModalBody" class="danger-modal-body"></p>
+
+            <!-- STEP 3 TYPE CONFIRMATION -->
+            <div id="deleteModalInputWrap" class="danger-modal-input-wrap hidden">
+                <label for="deleteAllConfirmInput">
+                    Type <strong>DELETE ALL</strong> to confirm
+                </label>
+                <input
+                    type="text"
+                    id="deleteAllConfirmInput"
+                    placeholder="DELETE ALL"
+                    autocomplete="off"
+                    spellcheck="false"
+                >
+            </div>
+
+            <!-- REALTIME DELETE PROGRESS -->
+            <div id="deleteModalProgressWrap" class="danger-progress-wrap hidden">
+                <div class="danger-progress-head">
+                    <span id="deleteModalProgressText">Deleting products...</span>
+                    <strong id="deleteModalProgressPct">0%</strong>
+                </div>
+                <div class="danger-progress-track">
+                    <div id="deleteModalProgressBar" class="danger-progress-bar"></div>
+                </div>
+            </div>
+
+            <div class="danger-modal-actions" id="deleteModalActions">
+                <button type="button" id="deleteModalCancelBtn" class="danger-btn-cancel">
+                    Cancel
+                </button>
+                <button type="button" id="deleteModalConfirmBtn" class="danger-btn-confirm">
+                    Yes, Continue (1/3)
+                </button>
+            </div>
+
+        </div>
     </div>
 
 

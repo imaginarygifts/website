@@ -2,10 +2,11 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Bulk Products</title>
+  <title>Bulk Excel Products</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="../css/admin.css">
   <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/excel.css">
 </head>
 <body>
 
@@ -17,35 +18,286 @@
       <line x1="3" y1="18" x2="21" y2="18"></line>
     </svg>
   </button>
-  <span class="title">Bulk Products</span>
+  <span class="title">Bulk Excel Products</span>
 </div>
 
-<div class="container">
+<main class="excel-page">
 
-<h3>Bulk Product Tools</h3>
+  <!-- TOP HEADER & QUICK ACTIONS -->
+  <section class="excel-hero">
+    <div class="excel-hero-text">
+      <h2>Complete Product Excel Import &amp; Export</h2>
+      <p>
+        Download all or selected products with every detail (categories, subcategories, tags, images, prices, stock, colors, sizes, custom options, shipping, payment discounts, and related designs). Uploading automatically creates any missing categories, subcategories, and tags.
+      </p>
+    </div>
 
-<div class="bulk-card">
+    <div class="excel-hero-actions">
+      <button type="button" class="ex-btn" id="btnDownloadTemplate">
+        Download Template (.xlsx)
+      </button>
+      <button type="button" class="ex-btn ex-btn-emerald" id="btnQuickExportAll">
+        Download All (<span id="quickAllCount">0</span>)
+      </button>
+    </div>
+  </section>
 
-<button class="btn-outline" onclick="downloadTemplate()">
-📥 Download Excel Template
-</button>
+  <!-- STATUS BANNER -->
+  <div id="statusBanner" class="ex-status hidden" role="status" aria-live="polite">
+    <div id="statusMessage"></div>
+    <button type="button" class="ex-status-close" id="btnCloseStatus" aria-label="Dismiss">&times;</button>
+  </div>
 
-<button class="btn-outline" onclick="exportProducts()">
-📤 Export Existing Products
-</button>
+  <!-- MODE TABS -->
+  <div class="ex-tabs" role="tablist">
+    <button type="button" class="ex-tab active" data-tab="export" role="tab" aria-selected="true">
+      Download Products
+      <span class="ex-tab-count" id="tabExportCount">0</span>
+    </button>
+    <button type="button" class="ex-tab" data-tab="import" role="tab" aria-selected="false">
+      Upload Excel
+      <span class="ex-tab-count" id="tabImportCount">0</span>
+    </button>
+  </div>
 
-<label class="btn-outline upload-btn">
-📤 Upload Excel File
-<input type="file" id="excelUpload" accept=".xlsx" hidden>
-</label>
+  <!-- ================= TAB 1: DOWNLOAD / EXPORT ================= -->
+  <section id="panelExport" class="ex-panel">
 
-</div>
+    <div class="ex-filters">
+      <input
+        type="text"
+        id="exportSearch"
+        placeholder="Search by product name, ID, category, or tag..."
+      >
+      <select id="exportCategoryFilter">
+        <option value="">All Categories</option>
+      </select>
+      <select id="exportSubCategoryFilter">
+        <option value="">All Subcategories</option>
+      </select>
+      <select id="exportTagFilter">
+        <option value="">All Tags</option>
+      </select>
+      <select id="exportStockFilter">
+        <option value="">All Stock</option>
+        <option value="in">In Stock</option>
+        <option value="out">Out of Stock</option>
+      </select>
+    </div>
 
-<p class="hint">
-Upload products using Excel template.  
-Make sure format matches the downloaded template.
-</p>
+    <div class="ex-toolbar">
+      <div class="ex-toolbar-left">
+        <button type="button" class="ex-btn ex-btn-sm" id="btnSelectVisible">Select Filtered</button>
+        <button type="button" class="ex-btn ex-btn-sm" id="btnSelectAllProducts">Select All</button>
+        <button type="button" class="ex-btn ex-btn-sm" id="btnClearExportSelection">Clear Selection</button>
+        <span class="ex-selection-meta">
+          Showing <strong id="exportFilteredCount">0</strong> &bull; Selected <strong id="exportSelectedCount">0</strong>
+        </span>
+      </div>
 
+      <div class="ex-toolbar-right">
+        <button type="button" class="ex-btn ex-btn-sm" id="btnRefreshCatalog">Refresh</button>
+        <button type="button" class="ex-btn ex-btn-primary" id="btnDownloadSelected" disabled>
+          Download Selected (<span id="btnDownloadSelectedCount">0</span>)
+        </button>
+        <button type="button" class="ex-btn ex-btn-emerald" id="btnDownloadAll">
+          Download All (<span id="btnDownloadAllCount">0</span>)
+        </button>
+      </div>
+    </div>
+
+    <div class="ex-table-wrap">
+      <table class="ex-table">
+        <thead>
+          <tr>
+            <th style="width:38px;">
+              <input type="checkbox" class="ex-check" id="checkAllExportVisible" aria-label="Select visible products">
+            </th>
+            <th>Product</th>
+            <th>Category</th>
+            <th>Pricing</th>
+            <th>Status &amp; Tags</th>
+            <th>Included Data</th>
+          </tr>
+        </thead>
+        <tbody id="exportTableBody">
+          <tr>
+            <td colspan="6" class="ex-empty">Loading products...</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+  </section>
+
+  <!-- ================= TAB 2: UPLOAD / IMPORT ================= -->
+  <section id="panelImport" class="ex-panel hidden">
+
+    <label class="ex-dropzone" id="excelDropzone">
+      <input type="file" id="excelUpload" accept=".xlsx,.xls,.csv" hidden>
+      <div class="ex-dropzone-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+          <polyline points="17 8 12 3 7 8"></polyline>
+          <line x1="12" y1="3" x2="12" y2="15"></line>
+        </svg>
+      </div>
+      <h3>Click or drag &amp; drop an Excel file (.xlsx, .xls, .csv)</h3>
+      <p id="uploadedFileMeta">Preview rows first, pick all or selected products, and auto-create missing categories, subcategories, and tags.</p>
+    </label>
+
+    <!-- PREVIEW AREA (HIDDEN UNTIL FILE LOADED) -->
+    <div id="importPreviewSection" class="hidden">
+
+      <div class="ex-stats-grid">
+        <div class="ex-stat-box">
+          <div class="ex-stat-label">Rows Parsed</div>
+          <div class="ex-stat-num" id="statTotalRows">0</div>
+        </div>
+        <div class="ex-stat-box">
+          <div class="ex-stat-label">Selected</div>
+          <div class="ex-stat-num is-green" id="statSelectedRows">0</div>
+        </div>
+        <div class="ex-stat-box">
+          <div class="ex-stat-label">New Products</div>
+          <div class="ex-stat-num is-blue" id="statCreateRows">0</div>
+        </div>
+        <div class="ex-stat-box">
+          <div class="ex-stat-label">Updates</div>
+          <div class="ex-stat-num is-amber" id="statUpdateRows">0</div>
+        </div>
+      </div>
+
+      <!-- AUTO-CREATE TAXONOMY PREVIEW -->
+      <div id="autoCreatePreview" class="ex-autocreate-box hidden"></div>
+
+      <!-- UPLOAD PROGRESS -->
+      <div id="importProgressWrap" class="ex-progress-wrap hidden">
+        <div class="ex-progress-head">
+          <span id="importProgressText">Preparing upload...</span>
+          <span id="importProgressPct">0%</span>
+        </div>
+        <div class="ex-progress-track">
+          <div id="importProgressBar" class="ex-progress-bar"></div>
+        </div>
+      </div>
+
+      <div class="ex-toolbar">
+        <div class="ex-toolbar-left">
+          <select id="importModeSelect" class="ex-select-inline" aria-label="Import mode">
+            <option value="upsert">Create New &amp; Update Matching IDs</option>
+            <option value="create_only">Always Create New Products</option>
+          </select>
+          <button type="button" class="ex-btn ex-btn-sm" id="btnImportSelectAll">Select All Valid</button>
+          <button type="button" class="ex-btn ex-btn-sm" id="btnImportClear">Clear</button>
+          <button type="button" class="ex-btn ex-btn-sm ex-btn-danger" id="btnResetImport">Remove File</button>
+        </div>
+
+        <div class="ex-toolbar-right">
+          <button type="button" class="ex-btn ex-btn-primary" id="btnUploadSelected" disabled>
+            Upload Selected (<span id="btnUploadSelectedCount">0</span>)
+          </button>
+          <button type="button" class="ex-btn ex-btn-emerald" id="btnUploadAll" disabled>
+            Upload All Valid (<span id="btnUploadAllCount">0</span>)
+          </button>
+        </div>
+      </div>
+
+      <div class="ex-table-wrap">
+        <table class="ex-table">
+          <thead>
+            <tr>
+              <th style="width:38px;">
+                <input type="checkbox" class="ex-check" id="checkAllImportRows" aria-label="Select all parsed rows">
+              </th>
+              <th style="width:52px;">Row</th>
+              <th>Action</th>
+              <th>Product</th>
+              <th>Category / Subcategory</th>
+              <th>Tags</th>
+              <th>Price &amp; Data</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="importTableBody"></tbody>
+        </table>
+      </div>
+
+    </div>
+
+  </section>
+
+  <!-- COLUMN FORMAT REFERENCE -->
+  <details class="ex-guide-card">
+    <summary class="ex-guide-summary">
+      <span>Excel Column Format Reference (All 28 Fields Supported)</span>
+      <span>Toggle Guide</span>
+    </summary>
+    <div class="ex-guide-body">
+      <div class="ex-guide-grid">
+        <div class="ex-guide-item"><strong>productId</strong> — Keep to update existing product; leave blank to create a new product.</div>
+        <div class="ex-guide-item"><strong>category / subCategory</strong> — Names (e.g. <code>Name Plates</code> / <code>Acrylic</code>). Missing ones are auto-created!</div>
+        <div class="ex-guide-item"><strong>tags</strong> — Comma-separated names or slugs (e.g. <code>FOR HOME, LED, Bestseller</code>). Missing tags are auto-created!</div>
+        <div class="ex-guide-item"><strong>images</strong> — Comma-separated image URLs (full https:// or /api/media/... paths).</div>
+        <div class="ex-guide-item"><strong>colors</strong> — <code>name|price|required</code> separated by <code>;</code> (e.g. <code>Black|0|true; Gold|200|true</code>). JSON also supported.</div>
+        <div class="ex-guide-item"><strong>sizes</strong> — <code>name|price|required|shippingMode|shippingAmount</code> separated by <code>;</code> (shippingMode: <code>common</code>, <code>free</code>, or <code>paid</code>).</div>
+        <div class="ex-guide-item"><strong>customOptions</strong> — <code>type|label|price|required|choices</code> separated by <code>;</code>. Types: <code>text</code>, <code>textarea</code>, <code>image</code>, <code>checkbox</code>, <code>dropdown</code> (choices: <code>OptA:0,OptB:150</code>).</div>
+        <div class="ex-guide-item"><strong>shipping &amp; payments</strong> — <code>shippingType</code> (<code>free</code>/<code>paid</code>), <code>shippingAmount</code>, plus <code>allowOnline</code>, <code>allowCOD</code>, <code>allowAdvance</code> and their discount/advance fields.</div>
+        <div class="ex-guide-item"><strong>relatedDesigns</strong> — Comma-separated product IDs or exact product names (synced bidirectionally on import).</div>
+        <div class="ex-guide-item"><strong>inStock / isBestseller</strong> — <code>true</code> or <code>false</code> (also accepts <code>yes</code>/<code>no</code> or <code>1</code>/<code>0</code>).</div>
+      </div>
+    </div>
+  </details>
+
+</main>
+
+<!-- REALTIME UPLOAD PROGRESS POPUP -->
+<div id="uploadProgressModal" class="ex-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle">
+  <div class="ex-modal-card">
+    <div class="ex-modal-icon" id="uploadModalIcon" aria-hidden="true">
+      <div class="ex-spinner" id="uploadModalSpinner"></div>
+      <svg id="uploadModalCheck" class="hidden" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+        <polyline points="20 6 9 17 4 12"></polyline>
+      </svg>
+    </div>
+
+    <h3 id="uploadModalTitle" class="ex-modal-title">Uploading Products...</h3>
+    <p id="uploadModalSubtitle" class="ex-modal-subtitle">Preparing Excel upload...</p>
+
+    <div class="ex-modal-pct-row">
+      <span class="ex-modal-pct" id="uploadModalPct">0%</span>
+      <span class="ex-modal-step" id="uploadModalStep">0 / 0</span>
+    </div>
+
+    <div class="ex-modal-track">
+      <div class="ex-modal-bar" id="uploadModalBar"></div>
+    </div>
+
+    <div class="ex-modal-stats">
+      <div class="ex-modal-stat">
+        <span class="ex-modal-stat-label">Created</span>
+        <strong class="ex-modal-stat-val is-green" id="uploadModalCreated">0</strong>
+      </div>
+      <div class="ex-modal-stat">
+        <span class="ex-modal-stat-label">Updated</span>
+        <strong class="ex-modal-stat-val is-amber" id="uploadModalUpdated">0</strong>
+      </div>
+      <div class="ex-modal-stat">
+        <span class="ex-modal-stat-label">Auto-Added</span>
+        <strong class="ex-modal-stat-val is-purple" id="uploadModalTaxonomy">0</strong>
+      </div>
+      <div class="ex-modal-stat">
+        <span class="ex-modal-stat-label">Errors</span>
+        <strong class="ex-modal-stat-val is-red" id="uploadModalErrors">0</strong>
+      </div>
+    </div>
+
+    <p class="ex-modal-hint" id="uploadModalHint">Please keep this tab open until upload reaches 100%.</p>
+
+    <button type="button" class="ex-btn ex-btn-primary ex-modal-done hidden" id="btnCloseUploadModal">
+      Done
+    </button>
+  </div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>

@@ -36,6 +36,7 @@ import {
     doc,
     getDoc
 } from "./cloudflare-api.js";
+import "./storefront-tracker.js";
 
 
 /*==================================================

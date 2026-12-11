@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Customers — Imaginary Gifts Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
+</head>
+<body>
+
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">Customers &amp; Shopper Intelligence</h1>
+      <span class="suite-page-subtitle">Abandoned carts, buyers, 5+ min visitors, and web notification targeting</span>
+    </div>
+  </div>
+
+  <div class="suite-topbar-actions">
+    <button type="button" id="notifySegmentBtn" class="btn btn-sky">Notify This Segment</button>
+    <a href="notifications.html" class="btn hide-mobile">Notifications Center</a>
+  </div>
+</header>
+
+<main class="suite-container">
+  <div id="customersNotice" class="suite-notice hidden"></div>
+
+  <!-- KPI Strip -->
+  <section id="customersKpis" class="kpi-grid cols-5" aria-label="Customer segments overview">
+    <div class="kpi-card"><span class="kpi-label">Loading...</span><span class="kpi-value">--</span></div>
+  </section>
+
+  <!-- Customers Directory -->
+  <section class="panel">
+    <div class="toolbar-row">
+      <div class="segmented-tabs" id="segmentTabs" role="tablist" aria-label="Customer segments">
+        <button type="button" class="seg-btn active" data-segment="all">All <span class="seg-count" id="cntAll">0</span></button>
+        <button type="button" class="seg-btn" data-segment="abandoned">Abandoned Cart <span class="seg-count" id="cntAbandoned">0</span></button>
+        <button type="button" class="seg-btn" data-segment="buyers">Buyers <span class="seg-count" id="cntBuyers">0</span></button>
+        <button type="button" class="seg-btn" data-segment="engaged">5+ Min Visitors <span class="seg-count" id="cntEngaged">0</span></button>
+        <button type="button" class="seg-btn" data-segment="push">Push Subscribers <span class="seg-count" id="cntPush">0</span></button>
+      </div>
+
+      <div class="filter-controls">
+        <input type="search" id="customerSearch" class="input-field" placeholder="Search name, phone, item..." aria-label="Search customers">
+        <button type="button" id="refreshCustomersBtn" class="btn">Refresh</button>
+      </div>
+    </div>
+
+    <div id="bulkNotifyBar" class="bulk-bar hidden">
+      <span id="selectedCountLabel">0 customers selected</span>
+      <div style="display:flex; gap:8px;">
+        <button type="button" id="clearSelectionBtn" class="btn btn-sm">Clear</button>
+        <button type="button" id="notifySelectedBtn" class="btn btn-sm btn-primary">Send Notification to Selected</button>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th class="checkbox-cell">
+              <input type="checkbox" id="selectAllCustomers" class="suite-check" aria-label="Select all visible customers">
+            </th>
+            <th>Customer / Visitor</th>
+            <th>Segment &amp; Activity</th>
+            <th>Cart / Order Details</th>
+            <th class="num-col">Time on Site</th>
+            <th class="num-col">Total Spent</th>
+            <th>Web Push</th>
+            <th class="num-col">Action</th>
+          </tr>
+        </thead>
+        <tbody id="customersTableBody">
+          <tr><td colspan="8" class="empty-state">Loading customer intelligence...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/customers.js"></script>
+
+</body>
+</html>

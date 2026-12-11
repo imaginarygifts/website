@@ -31,6 +31,7 @@ async function request(path, options = {}) {
   const isFormData = fetchOptions.body instanceof FormData;
 
   const headers = {
+    "x-requested-with": "XMLHttpRequest",
     ...(isFormData ? {} : { "content-type": "application/json" }),
     ...customHeaders
   };
@@ -48,9 +49,11 @@ async function request(path, options = {}) {
   const responseBody = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(
+    const err = new Error(
       responseBody.error || "Request failed."
     );
+    err.status = response.status;
+    throw err;
   }
 
   return responseBody;
@@ -683,10 +686,29 @@ export async function reauthenticateWithCredential(
    PASSWORD UPDATE
 ========================================== */
 
-export async function updatePassword() {
-  throw new Error(
-    "Password changes are not yet implemented in the Cloudflare admin API."
-  );
+export async function changePassword(currentPassword, newPassword) {
+  return request("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({
+      currentPassword,
+      newPassword
+    })
+  });
+}
+
+export async function updatePassword(_user, newPassword, currentPassword = "") {
+  return changePassword(currentPassword, newPassword);
+}
+
+/* ==========================================
+   ADMIN WEB NOTIFICATIONS
+========================================== */
+
+export async function sendAdminNotification(payload) {
+  return request("/admin/notifications/send", {
+    method: "POST",
+    body: JSON.stringify(payload || {})
+  });
 }
 
 /* ==========================================

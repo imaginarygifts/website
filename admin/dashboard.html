@@ -2,51 +2,166 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Admin Dashboard</title>
+  <title>Dashboard — Imaginary Gifts Admin</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="stylesheet" href="../css/admin.css">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
 </head>
-
 <body>
 
-<!-- TOPBAR -->
-<div class="topbar">
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">Commerce Dashboard</h1>
+      <span class="suite-page-subtitle" id="dashboardDateSubtitle">Live store overview</span>
+    </div>
+  </div>
 
-  <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
-    <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <line x1="3" y1="6" x2="21" y2="6"></line>
-      <line x1="3" y1="12" x2="21" y2="12"></line>
-      <line x1="3" y1="18" x2="21" y2="18"></line>
-    </svg>
-  </button>
-
-  <span class="title">IG Dashboard</span>
-
-  <div class="top-actions">
-    <button type="button" class="settings-btn admin-icon-btn" onclick="goSettings()" aria-label="Settings" title="Settings">
+  <div class="suite-topbar-actions">
+    <a href="../shop.html" class="btn hide-mobile">View Shop</a>
+    <a href="notifications.html" class="btn hide-mobile">Send Notification</a>
+    <a href="add-product.html" class="btn btn-primary">+ Add Product</a>
+    <button type="button" class="admin-icon-btn" onclick="goSettings()" aria-label="Settings" title="Settings">
       <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <circle cx="12" cy="12" r="3"></circle>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
       </svg>
     </button>
-    <button type="button" class="logout-btn" onclick="logout()">Logout</button>
+    <button type="button" class="btn btn-danger hide-mobile" onclick="logout()">Logout</button>
   </div>
+</header>
 
-</div>
+<main class="suite-container">
+  <!-- KPI Strip -->
+  <section id="stats" class="kpi-grid" aria-label="Key store metrics">
+    <div class="kpi-card"><span class="kpi-label">Loading metrics...</span><span class="kpi-value">--</span></div>
+  </section>
 
+  <!-- Main Workspace -->
+  <section class="workspace-grid">
+    <!-- Left Column: Revenue Chart + Recent Orders -->
+    <div class="workspace-stack">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Revenue &amp; Orders Trend</h2>
+            <p class="panel-subtitle">Last 7 days gross sales from store orders</p>
+          </div>
+          <a href="orders.html" class="panel-link">All Orders &rarr;</a>
+        </div>
+        <div class="panel-body">
+          <div class="chart-toolbar">
+            <div>
+              <div class="chart-summary-value" id="weekRevenueTotal">₹0</div>
+              <div class="chart-summary-meta" id="chartHoverReadout">Hover a day bar to inspect daily sales</div>
+            </div>
+            <div class="chart-summary-meta mono" id="weekOrderCount">0 orders in 7d</div>
+          </div>
+          <div class="chart-wrap" id="revenueChartBox"></div>
+        </div>
+      </div>
 
-<!-- STATS (UNCHANGED) -->
-<div id="stats"></div>
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Recent Orders</h2>
+            <p class="panel-subtitle">Click any row to open full order details</p>
+          </div>
+          <a href="orders.html" class="panel-link">Manage Orders &rarr;</a>
+        </div>
+        <div class="panel-body tight">
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Order</th>
+                  <th>Customer</th>
+                  <th>Status</th>
+                  <th class="num-col">Amount</th>
+                </tr>
+              </thead>
+              <tbody id="recentOrdersBody">
+                <tr><td colspan="4" class="empty-state">Loading recent orders...</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
 
+    <!-- Right Column: Top Clicked Products + Customer Signals -->
+    <div class="workspace-stack">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Top Clicked Products</h2>
+            <p class="panel-subtitle">Drives automatic ranking order on Shop page</p>
+          </div>
+          <a href="analytics.html" class="panel-link">Full Analytics &rarr;</a>
+        </div>
+        <div class="panel-body tight" id="topProductsList">
+          <div class="empty-state">Loading product ranking...</div>
+        </div>
+      </div>
 
-<!-- 🔐 Guard -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Customer &amp; Push Signals</h2>
+            <p class="panel-subtitle">Target high-intent shoppers with web notifications</p>
+          </div>
+          <a href="customers.html" class="panel-link">View Customers &rarr;</a>
+        </div>
+        <div class="panel-body tight">
+          <div class="signal-list" id="customerSignalsList">
+            <div class="empty-state">Loading customer signals...</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Quick Workspace Navigation -->
+  <section class="quick-nav-grid" aria-label="Quick navigation">
+    <a href="analytics.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+      <span>Analytics</span>
+    </a>
+    <a href="customers.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+      <span>Customers</span>
+    </a>
+    <a href="notifications.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+      <span>Notifications</span>
+    </a>
+    <a href="products.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+      <span>Products</span>
+    </a>
+    <a href="orders.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/></svg>
+      <span>Orders</span>
+    </a>
+    <a href="excel.html" class="quick-nav-item">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <span>Bulk Excel</span>
+    </a>
+  </section>
+</main>
+
 <script type="module" src="../js/guard.js"></script>
-
-<!-- Unified Admin Sidebar -->
 <script type="module" src="../js/admin-sidebar.js"></script>
-
-<!-- Dashboard logic -->
 <script type="module" src="../js/dashboard.js"></script>
 
 </body>

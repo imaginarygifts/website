@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Product Analytics — Imaginary Gifts Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
+</head>
+<body>
+
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">Product Analytics</h1>
+      <span class="suite-page-subtitle">Most clicked, most bought, visit duration, and shares</span>
+    </div>
+  </div>
+
+  <div class="suite-topbar-actions">
+    <a href="dashboard.html" class="btn hide-mobile">Dashboard</a>
+    <a href="../shop.html" class="btn btn-primary">View Ranked Shop</a>
+  </div>
+</header>
+
+<main class="suite-container">
+  <div id="analyticsNotice" class="suite-notice hidden"></div>
+
+  <!-- KPI Strip -->
+  <section id="analyticsKpis" class="kpi-grid cols-4" aria-label="Analytics overview">
+    <div class="kpi-card"><span class="kpi-label">Loading...</span><span class="kpi-value">--</span></div>
+  </section>
+
+  <!-- Ranking Table Panel -->
+  <section class="panel">
+    <div class="toolbar-row">
+      <div class="segmented-tabs" id="metricTabs" role="tablist" aria-label="Sort products by metric">
+        <button type="button" class="seg-btn active" data-metric="clicks">Most Clicked</button>
+        <button type="button" class="seg-btn" data-metric="buys">Most Bought</button>
+        <button type="button" class="seg-btn" data-metric="time">Most Visited Time</button>
+        <button type="button" class="seg-btn" data-metric="shares">Most Shared</button>
+      </div>
+
+      <div class="filter-controls">
+        <input type="search" id="analyticsSearch" class="input-field" placeholder="Search product name..." aria-label="Search products">
+        <select id="analyticsCategory" class="select-field" aria-label="Filter by category">
+          <option value="">All Categories</option>
+        </select>
+        <button type="button" id="refreshAnalyticsBtn" class="btn">Refresh</button>
+      </div>
+    </div>
+
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Rank</th>
+            <th>Product</th>
+            <th class="num-col">Clicks</th>
+            <th class="num-col">Bought</th>
+            <th class="num-col">Visit Time</th>
+            <th class="num-col">Shares</th>
+            <th class="num-col">Conv. Rate</th>
+            <th class="num-col">Actions</th>
+          </tr>
+        </thead>
+        <tbody id="analyticsTableBody">
+          <tr><td colspan="8" class="empty-state">Loading product analytics...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/analytics.js"></script>
+
+</body>
+</html>

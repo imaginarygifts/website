@@ -11,7 +11,9 @@ const PUBLIC_READ_COLLECTIONS = new Set([
   "homepageSections",
   "settings",
   "reviews",
-  "counters"
+  "counters",
+  "productAnalytics",
+  "notifications"
 ]);
 
 const ADMIN_COLLECTIONS = new Set([
@@ -24,7 +26,10 @@ const ADMIN_COLLECTIONS = new Set([
   "homepageSections",
   "settings",
   "reviews",
-  "counters"
+  "counters",
+  "productAnalytics",
+  "customerSessions",
+  "notifications"
 ]);
 
 /* STORAGE PERMISSIONS */
@@ -480,6 +485,12 @@ async function createOrder(request, env) {
       const orderSaved = results[2]?.meta?.changes === 1;
 
       if (counterUpdated && orderSaved) {
+        try {
+          await recordOrderAnalytics(env, finalOrder);
+        } catch (analyticsError) {
+          console.warn("Order analytics update skipped:", analyticsError);
+        }
+
         return json({
           success: true,
           id: orderId,
@@ -1116,6 +1127,85 @@ async function auth(request, env, url) {
     );
   }
 
+  /* CHANGE ADMIN PASSWORD */
+
+  if (
+    url.pathname === "/api/auth/change-password" &&
+    request.method === "POST"
+  ) {
+    const originHeader = request.headers.get("origin");
+    const requestedWith = request.headers.get("x-requested-with");
+    if (originHeader && requestedWith !== "XMLHttpRequest") {
+      let originHost = "";
+      try {
+        originHost = new URL(originHeader).host;
+      } catch {
+        originHost = "";
+      }
+      const expectedHost = request.headers.get("x-forwarded-host") || url.host;
+      if (!originHost || originHost !== expectedHost) {
+        return json({ error: "Forbidden." }, 403);
+      }
+    }
+
+    const admin = await requireAdmin(request, env);
+    if (!admin) {
+      return json({ error: "Unauthorized." }, 401);
+    }
+
+    const { currentPassword, newPassword } = await readBody(request);
+
+    if (
+      typeof currentPassword !== "string" ||
+      !currentPassword
+    ) {
+      return json({ error: "Current password is required." }, 400);
+    }
+
+    if (
+      typeof newPassword !== "string" ||
+      !newPassword
+    ) {
+      return json({ error: "New password is required." }, 400);
+    }
+
+    const user = await env.DB.prepare(`
+      SELECT id, password_hash
+      FROM admins
+      WHERE id = ?
+    `)
+      .bind(admin.id)
+      .first();
+
+    if (!user || !(await passwordMatches(currentPassword, user.password_hash))) {
+      return json({ error: "Current password is incorrect." }, 401);
+    }
+
+    const nextHash = await passwordHash(newPassword);
+
+    await env.DB.prepare(`
+      UPDATE admins
+      SET password_hash = ?
+      WHERE id = ?
+    `)
+      .bind(nextHash, admin.id)
+      .run();
+
+    // Revoke other active sessions while keeping the current session signed in
+    const currentToken = cookie(request, "session");
+    if (currentToken) {
+      await env.DB.prepare(`
+        DELETE FROM sessions
+        WHERE admin_id = ?
+          AND id != ?
+      `)
+        .bind(admin.id, currentToken)
+        .run();
+    }
+
+    return json({ ok: true });
+  }
+
   /* FIRST ADMIN SETUP */
 
   if (
@@ -1145,10 +1235,10 @@ async function auth(request, env, url) {
       typeof password !== "string" ||
       !email.trim() ||
       !username.trim() ||
-      password.length < 12
+      !password
     ) {
       return json({
-        error: "Email, username, and a 12-character password are required."
+        error: "Email, username, and password are required."
       }, 400);
     }
 
@@ -1258,6 +1348,22 @@ export default {
       return createOrder(request, env);
     }
 
+    /* ANALYTICS & CUSTOMER TRACKING */
+
+    if (url.pathname === "/api/analytics/event") {
+      return handleAnalyticsEvent(request, env);
+    }
+
+    /* WEB PUSH NOTIFICATIONS */
+
+    if (
+      url.pathname === "/api/notifications/subscribe" ||
+      url.pathname === "/api/notifications/poll" ||
+      url.pathname === "/api/admin/notifications/send"
+    ) {
+      return handleNotifications(request, env, url);
+    }
+
     /* R2 UPLOADS */
 
     if (url.pathname === "/api/uploads") {
@@ -1295,3 +1401,487 @@ export default {
     return env.ASSETS.fetch(request);
   }
 };
+
+/* ============================================================================
+   ANALYTICS, CUSTOMER SESSIONS & WEB PUSH NOTIFICATIONS
+============================================================================ */
+
+function safeId(value, maxLen = 80) {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > maxLen) return "";
+  return trimmed.replace(/[^a-zA-Z0-9._:-]/g, "");
+}
+
+function safeText(value, maxLen = 200) {
+  if (typeof value !== "string") return "";
+  return value.trim().slice(0, maxLen);
+}
+
+function isSafeHttpOrRelativeUrl(value) {
+  if (typeof value !== "string") return false;
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (trimmed.startsWith("/") && !trimmed.startsWith("//")) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "http:" || parsed.protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+async function upsertDoc(env, collectionName, docId, updater) {
+  const existingRow = await env.DB.prepare(`
+    SELECT data, created_at
+    FROM documents
+    WHERE collection = ? AND id = ?
+  `)
+    .bind(collectionName, docId)
+    .first();
+
+  let current = {};
+  if (existingRow?.data) {
+    try {
+      current = JSON.parse(existingRow.data) || {};
+    } catch {
+      current = {};
+    }
+  }
+
+  const next = updater(current);
+  const now = new Date().toISOString();
+
+  await env.DB.prepare(`
+    INSERT INTO documents (collection, id, data, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(collection, id)
+    DO UPDATE SET
+      data = excluded.data,
+      updated_at = excluded.updated_at
+  `)
+    .bind(
+      collectionName,
+      docId,
+      JSON.stringify(next),
+      existingRow?.created_at || now,
+      now
+    )
+    .run();
+
+  return next;
+}
+
+function sanitizeCartItems(rawItems) {
+  if (!Array.isArray(rawItems)) return [];
+  return rawItems.slice(0, 30).map(item => ({
+    productId: safeId(String(item?.productId || item?.id || ""), 80),
+    name: safeText(String(item?.name || item?.productName || "Product"), 140),
+    price: Math.max(0, Number(item?.price || item?.salePrice || 0) || 0),
+    quantity: Math.max(1, Math.min(99, Number(item?.quantity || 1) || 1)),
+    image: isSafeHttpOrRelativeUrl(String(item?.image || "")) ? String(item.image).trim().slice(0, 500) : ""
+  }));
+}
+
+async function recordOrderAnalytics(env, order) {
+  const items = [];
+  if (Array.isArray(order?.items) && order.items.length > 0) {
+    for (const item of order.items) {
+      const pid = safeId(String(item?.productId || item?.id || ""), 80);
+      if (pid) {
+        items.push({
+          productId: pid,
+          qty: Math.max(1, Number(item?.quantity || 1) || 1)
+        });
+      }
+    }
+  } else {
+    const pid = safeId(String(order?.productId || order?.product?.id || ""), 80);
+    if (pid) {
+      items.push({
+        productId: pid,
+        qty: Math.max(1, Number(order?.quantity || 1) || 1)
+      });
+    }
+  }
+
+  for (const item of items) {
+    await upsertDoc(env, "productAnalytics", item.productId, current => ({
+      productId: item.productId,
+      clicks: Number(current.clicks || 0),
+      buys: Number(current.buys || 0) + item.qty,
+      shares: Number(current.shares || 0),
+      visits: Number(current.visits || 0),
+      totalTimeMs: Number(current.totalTimeMs || 0),
+      lastEventAt: Date.now()
+    }));
+  }
+
+  const visitorId = safeId(String(order?.visitorId || ""), 80);
+  if (visitorId) {
+    const amount = Number(order?.finalAmount ?? order?.pricing?.finalAmount ?? order?.price ?? 0) || 0;
+    const customerName = safeText(String(order?.customer?.name || order?.customerName || ""), 120);
+    const customerPhone = safeText(String(order?.customer?.phone || order?.phone || ""), 30);
+
+    await upsertDoc(env, "customerSessions", visitorId, current => ({
+      ...current,
+      visitorId,
+      name: customerName || current.name || "",
+      phone: customerPhone || current.phone || "",
+      hasPurchased: true,
+      abandonedCart: false,
+      cartItems: [],
+      cartValue: 0,
+      ordersCount: Number(current.ordersCount || 0) + 1,
+      totalSpent: Number(current.totalSpent || 0) + amount,
+      lastPurchaseAt: Date.now(),
+      lastSeenAt: Date.now()
+    }));
+  }
+}
+
+async function handleAnalyticsEvent(request, env) {
+  if (!env.DB) {
+    return json({ error: "Database unavailable." }, 503);
+  }
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+
+  const body = await readBody(request);
+  const eventType = safeText(String(body.eventType || body.type || ""), 40);
+  const productId = safeId(String(body.productId || ""), 80);
+  const visitorId = safeId(String(body.visitorId || ""), 80);
+  const nowMs = Date.now();
+
+  const allowedTypes = new Set([
+    "product_click",
+    "product_share",
+    "product_buy",
+    "product_time",
+    "session_heartbeat",
+    "cart_update",
+    "customer_identify"
+  ]);
+
+  if (!allowedTypes.has(eventType)) {
+    return json({ error: "Invalid event type." }, 400);
+  }
+
+  if (
+    productId &&
+    (eventType === "product_click" ||
+      eventType === "product_share" ||
+      eventType === "product_buy" ||
+      eventType === "product_time")
+  ) {
+    const durationMs = Math.max(0, Math.min(600000, Number(body.durationMs || 0) || 0));
+    const quantity = Math.max(1, Math.min(99, Number(body.quantity || 1) || 1));
+
+    await upsertDoc(env, "productAnalytics", productId, current => {
+      const next = {
+        productId,
+        clicks: Number(current.clicks || 0),
+        buys: Number(current.buys || 0),
+        shares: Number(current.shares || 0),
+        visits: Number(current.visits || 0),
+        totalTimeMs: Number(current.totalTimeMs || 0),
+        lastEventAt: nowMs
+      };
+
+      if (eventType === "product_click") {
+        next.clicks += 1;
+        next.visits += 1;
+      } else if (eventType === "product_share") {
+        next.shares += 1;
+      } else if (eventType === "product_buy") {
+        next.buys += quantity;
+      } else if (eventType === "product_time") {
+        next.totalTimeMs += durationMs;
+        if (next.visits === 0 && durationMs > 0) next.visits = 1;
+      }
+
+      return next;
+    });
+  }
+
+  if (visitorId) {
+    const durationSec = Math.max(0, Math.min(300, Math.round(Number(body.durationSec || 0) || 0)));
+    const page = safeText(String(body.page || ""), 160);
+    const deviceType = safeText(String(body.deviceType || ""), 30);
+    const hasCartPayload = Array.isArray(body.cartItems);
+    const cartItems = hasCartPayload ? sanitizeCartItems(body.cartItems) : null;
+    const cartValue = hasCartPayload
+      ? cartItems.reduce((sum, item) => sum + item.price * item.quantity, 0)
+      : null;
+
+    await upsertDoc(env, "customerSessions", visitorId, current => {
+      const viewed = Array.isArray(current.viewedProducts) ? [...current.viewedProducts] : [];
+      if (productId && eventType === "product_click" && !viewed.includes(productId)) {
+        viewed.unshift(productId);
+      }
+
+      const nextCartItems = cartItems !== null ? cartItems : (Array.isArray(current.cartItems) ? current.cartItems : []);
+      const nextCartValue = cartValue !== null ? cartValue : Number(current.cartValue || 0);
+      const nextHasPurchased = eventType === "product_buy" ? true : Boolean(current.hasPurchased);
+      const nextAbandoned = nextCartItems.length > 0 && eventType !== "product_buy";
+
+      const customerName = safeText(String(body.customerName || ""), 120);
+      const customerPhone = safeText(String(body.customerPhone || ""), 30);
+      const customerEmail = safeText(String(body.customerEmail || ""), 140);
+
+      const isNewSession = Boolean(body.newSession);
+
+      return {
+        visitorId,
+        name: customerName || current.name || "",
+        phone: customerPhone || current.phone || "",
+        email: customerEmail || current.email || "",
+        firstSeenAt: current.firstSeenAt || nowMs,
+        lastSeenAt: nowMs,
+        visitCount: Number(current.visitCount || 0) + (isNewSession ? 1 : current.visitCount ? 0 : 1),
+        totalTimeSec: Number(current.totalTimeSec || 0) + durationSec,
+        lastPage: page || current.lastPage || "/",
+        deviceType: deviceType || current.deviceType || "Desktop",
+        viewedProducts: viewed.slice(0, 40),
+        cartItems: eventType === "product_buy" ? [] : nextCartItems,
+        cartValue: eventType === "product_buy" ? 0 : nextCartValue,
+        abandonedCart: eventType === "product_buy" ? false : nextAbandoned,
+        hasPurchased: nextHasPurchased,
+        ordersCount: Number(current.ordersCount || 0) + (eventType === "product_buy" ? 1 : 0),
+        totalSpent: Number(current.totalSpent || 0),
+        pushEnabled: Boolean(current.pushEnabled),
+        pushPermission: current.pushPermission || "default",
+        pushSubscription: current.pushSubscription || null,
+        subscribedAt: current.subscribedAt || null
+      };
+    });
+  }
+
+  return json({ ok: true });
+}
+
+function visitorMatchesAudience(session, audience, targetVisitorIds) {
+  const aud = String(audience || "all");
+  if (aud === "selected") {
+    return Array.isArray(targetVisitorIds) && targetVisitorIds.includes(session.visitorId);
+  }
+  if (aud === "abandoned_cart") {
+    return Boolean(session.abandonedCart) || (Array.isArray(session.cartItems) && session.cartItems.length > 0);
+  }
+  if (aud === "buyers") {
+    return Boolean(session.hasPurchased) || Number(session.ordersCount || 0) > 0;
+  }
+  if (aud === "engaged_5m") {
+    return Number(session.totalTimeSec || 0) >= 300;
+  }
+  return true; // "all" or "subscribers"
+}
+
+async function handleNotifications(request, env, url) {
+  if (!env.DB) {
+    return json({ error: "Database unavailable." }, 503);
+  }
+
+  /* 1. SUBSCRIBE VISITOR */
+  if (url.pathname === "/api/notifications/subscribe" && request.method === "POST") {
+    const body = await readBody(request);
+    const visitorId = safeId(String(body.visitorId || ""), 80);
+    if (!visitorId) {
+      return json({ error: "visitorId is required." }, 400);
+    }
+
+    const permission = ["granted", "denied", "default"].includes(body.permission)
+      ? body.permission
+      : "default";
+    const deviceType = safeText(String(body.deviceType || ""), 30);
+    const nowMs = Date.now();
+
+    const rawSub = body.subscription || body.pushSubscription;
+    let safeSub = null;
+    if (rawSub && typeof rawSub === "object" && typeof rawSub.endpoint === "string") {
+      safeSub = {
+        endpoint: rawSub.endpoint.slice(0, 600),
+        keys: rawSub.keys || null
+      };
+    }
+
+    await upsertDoc(env, "customerSessions", visitorId, current => ({
+      ...current,
+      visitorId,
+      firstSeenAt: current.firstSeenAt || nowMs,
+      lastSeenAt: nowMs,
+      visitCount: Number(current.visitCount || 1),
+      totalTimeSec: Number(current.totalTimeSec || 0),
+      deviceType: deviceType || current.deviceType || "Desktop",
+      pushEnabled: permission === "granted",
+      pushPermission: permission,
+      pushSubscription: safeSub || current.pushSubscription || null,
+      subscribedAt: permission === "granted" ? (current.subscribedAt || nowMs) : current.subscribedAt || null
+    }));
+
+    return json({ ok: true, pushEnabled: permission === "granted" });
+  }
+
+  /* 2. POLL MATCHING NOTIFICATIONS FOR SUBSCRIBED VISITOR */
+  if (url.pathname === "/api/notifications/poll" && request.method === "GET") {
+    const visitorId = safeId(url.searchParams.get("visitorId") || "", 80);
+    const since = Number(url.searchParams.get("since") || 0) || 0;
+
+    if (!visitorId) {
+      return json({ notifications: [] });
+    }
+
+    const sessionRow = await env.DB.prepare(`
+      SELECT data FROM documents WHERE collection = 'customerSessions' AND id = ?
+    `)
+      .bind(visitorId)
+      .first();
+
+    let session = { visitorId };
+    if (sessionRow?.data) {
+      try {
+        session = { visitorId, ...JSON.parse(sessionRow.data) };
+      } catch {
+        session = { visitorId };
+      }
+    }
+
+    const notifRows = await env.DB.prepare(`
+      SELECT id, data, created_at
+      FROM documents
+      WHERE collection = 'notifications'
+      ORDER BY created_at DESC
+      LIMIT 25
+    `).all();
+
+    const matched = [];
+    for (const row of notifRows.results || []) {
+      let data;
+      try {
+        data = JSON.parse(row.data);
+      } catch {
+        continue;
+      }
+
+      const createdMs = Number(data.createdAt || Date.parse(row.created_at) || 0);
+      if (since > 0 && createdMs <= since) continue;
+
+      if (!visitorMatchesAudience(session, data.audience, data.targetVisitorIds)) {
+        continue;
+      }
+
+      matched.push({
+        id: row.id,
+        title: data.title || "Store Update",
+        message: data.message || "",
+        url: data.url || "/",
+        imageUrl: data.imageUrl || "",
+        createdAt: createdMs
+      });
+    }
+
+    return json({ notifications: matched.reverse(), serverTime: Date.now() });
+  }
+
+  /* 3. ADMIN SEND NOTIFICATION CAMPAIGN */
+  if (url.pathname === "/api/admin/notifications/send" && request.method === "POST") {
+    const originHeader = request.headers.get("origin");
+    const requestedWith = request.headers.get("x-requested-with");
+    if (originHeader && requestedWith !== "XMLHttpRequest") {
+      let originHost = "";
+      try {
+        originHost = new URL(originHeader).host;
+      } catch {
+        originHost = "";
+      }
+      const expectedHost = request.headers.get("x-forwarded-host") || url.host;
+      if (!originHost || originHost !== expectedHost) {
+        return json({ error: "Forbidden." }, 403);
+      }
+    }
+
+    const admin = await requireAdmin(request, env);
+    if (!admin) {
+      return json({ error: "Authentication required." }, 401);
+    }
+
+    const body = await readBody(request);
+    const title = safeText(String(body.title || ""), 120);
+    const message = safeText(String(body.message || ""), 500);
+    const rawUrl = String(body.url || "/").trim();
+    const rawImage = String(body.imageUrl || "").trim();
+    const audience = ["all", "abandoned_cart", "buyers", "engaged_5m", "selected"].includes(body.audience)
+      ? body.audience
+      : "all";
+    const rawTargets = Array.isArray(body.targetVisitorIds)
+      ? body.targetVisitorIds
+      : Array.isArray(body.targetVisitors)
+        ? body.targetVisitors
+        : [];
+    const targetVisitorIds = rawTargets
+      .map(v => safeId(String(v || ""), 80))
+      .filter(Boolean)
+      .slice(0, 500);
+
+    if (!title || !message) {
+      return json({ error: "Notification title and message are required." }, 400);
+    }
+
+    if (rawUrl && !isSafeHttpOrRelativeUrl(rawUrl)) {
+      return json({ error: "Destination URL must start with /, http://, or https://." }, 400);
+    }
+
+    if (rawImage && !isSafeHttpOrRelativeUrl(rawImage)) {
+      return json({ error: "Image URL must start with /, http://, or https://." }, 400);
+    }
+
+    if (audience === "selected" && targetVisitorIds.length === 0) {
+      return json({ error: "Select at least one customer for targeted notification." }, 400);
+    }
+
+    // Count matching subscribed customers
+    const sessRows = await env.DB.prepare(`
+      SELECT id, data FROM documents WHERE collection = 'customerSessions' LIMIT 500
+    `).all();
+
+    let targetedSubscribers = 0;
+    for (const r of sessRows.results || []) {
+      let s;
+      try {
+        s = { visitorId: r.id, ...JSON.parse(r.data) };
+      } catch {
+        continue;
+      }
+      if (s.pushEnabled && visitorMatchesAudience(s, audience, targetVisitorIds)) {
+        targetedSubscribers += 1;
+      }
+    }
+
+    const notifId = id();
+    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const campaign = {
+      title,
+      message,
+      url: rawUrl || "/",
+      imageUrl: rawImage || "",
+      audience,
+      targetVisitorIds,
+      targetedSubscribers,
+      createdBy: admin.email || admin.username || "Admin",
+      createdAt: nowMs
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('notifications', ?, ?, ?, ?)
+    `)
+      .bind(notifId, JSON.stringify(campaign), nowIso, nowIso)
+      .run();
+
+    return json({ ok: true, id: notifId, campaign: { id: notifId, ...campaign } }, 201);
+  }
+
+  return json({ error: "Method not allowed." }, 405);
+}
