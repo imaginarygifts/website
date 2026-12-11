@@ -20,15 +20,27 @@
 
   <!-- HEADER -->
   <div class="page-header">
-    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
-      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-        <line x1="3" y1="6" x2="21" y2="6"></line>
-        <line x1="3" y1="12" x2="21" y2="12"></line>
-        <line x1="3" y1="18" x2="21" y2="18"></line>
-      </svg>
-    </button>
-    <h1>Orders</h1>
+    <div class="page-header-left">
+      <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="3" y1="6" x2="21" y2="6"></line>
+          <line x1="3" y1="12" x2="21" y2="12"></line>
+          <line x1="3" y1="18" x2="21" y2="18"></line>
+        </svg>
+      </button>
+      <h1>Orders</h1>
+    </div>
+    <div class="page-header-actions">
+      <button type="button" id="syncShiprocketBtn" class="header-secondary-btn">
+        Sync Shiprocket
+      </button>
+      <button type="button" id="openPlaceOrderBtn" class="header-primary-btn">
+        + Place Order
+      </button>
+    </div>
   </div>
+
+  <div id="shiprocketNoticeBar" class="shiprocket-notice-bar hidden" role="status"></div>
   
   <!-- FILTER SECTION -->
   <div class="filters">
@@ -76,6 +88,8 @@
       <select id="paymentStatusFilter">
   <option value="">All Payment Status</option>
   <option value="paid">Paid</option>
+  <option value="partial">Partially Paid</option>
+  <option value="unpaid">Unpaid</option>
   <option value="pending">Pending</option>
   <option value="due">Balance Due</option>
   <option value="failed">Failed</option>
@@ -88,6 +102,7 @@
   <option value="cod">COD</option>
   <option value="advance">Advance</option>
   <option value="whatsapp">WhatsApp</option>
+  <option value="cash">Cash</option>
 </select>
 
       <select id="categoryFilter">
@@ -167,6 +182,136 @@ Custom Message
 
 </div>
 
+</div>
+
+<!-- PLACE ORDER MODAL (ADMIN ORDER ON BEHALF OF CUSTOMER) -->
+<div id="placeOrderModal" class="order-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="placeOrderModalTitle">
+  <div class="order-modal-card">
+    <div class="order-modal-header">
+      <div>
+        <h2 id="placeOrderModalTitle">Place Order for Customer</h2>
+        <p>Create an order on behalf of a customer, record payment status, and sync to Shiprocket.</p>
+      </div>
+      <button type="button" id="closePlaceOrderBtn" class="order-modal-close" aria-label="Close">&times;</button>
+    </div>
+
+    <form id="placeOrderForm" class="order-modal-body" novalidate>
+      <div class="om-section">
+        <div class="om-section-title">Customer Details</div>
+        <div class="om-grid-2">
+          <div class="om-field">
+            <label for="poCustomerName">Customer Name *</label>
+            <input type="text" id="poCustomerName" required placeholder="Full name" />
+          </div>
+          <div class="om-field">
+            <label for="poCustomerPhone">Phone Number *</label>
+            <input type="tel" id="poCustomerPhone" required placeholder="10-digit mobile number" maxlength="15" />
+          </div>
+        </div>
+        <div class="om-grid-2">
+          <div class="om-field">
+            <label for="poCustomerEmail">Email (Optional)</label>
+            <input type="email" id="poCustomerEmail" placeholder="customer@email.com" />
+          </div>
+          <div class="om-field">
+            <label for="poCustomerPincode">Pincode (6 Digits) *</label>
+            <input type="text" id="poCustomerPincode" required placeholder="400001" inputmode="numeric" maxlength="6" />
+          </div>
+        </div>
+        <div class="om-field">
+          <label for="poCustomerAddress">Full Address *</label>
+          <input type="text" id="poCustomerAddress" required placeholder="House / Flat, Street, Landmark" />
+        </div>
+        <div class="om-grid-2">
+          <div class="om-field">
+            <label for="poCustomerCity">City *</label>
+            <input type="text" id="poCustomerCity" required placeholder="City" />
+          </div>
+          <div class="om-field">
+            <label for="poCustomerState">State *</label>
+            <input type="text" id="poCustomerState" required placeholder="State" />
+          </div>
+        </div>
+      </div>
+
+      <div class="om-section">
+        <div class="om-section-head">
+          <div class="om-section-title">Order Items</div>
+          <button type="button" id="poAddItemBtn" class="om-small-btn">+ Add Item</button>
+        </div>
+        <div id="poItemsContainer" class="om-items-list"></div>
+      </div>
+
+      <div class="om-section">
+        <div class="om-section-title">Pricing &amp; Payment</div>
+        <div class="om-grid-3">
+          <div class="om-field">
+            <label for="poShippingCharge">Shipping (₹)</label>
+            <input type="number" id="poShippingCharge" min="0" step="1" value="0" />
+          </div>
+          <div class="om-field">
+            <label for="poDiscountAmount">Discount (₹)</label>
+            <input type="number" id="poDiscountAmount" min="0" step="1" value="0" />
+          </div>
+          <div class="om-field">
+            <label>Final Order Total</label>
+            <div id="poFinalTotalDisplay" class="om-total-display">₹0</div>
+          </div>
+        </div>
+
+        <div class="om-grid-2">
+          <div class="om-field">
+            <label for="poPaymentStatus">Payment Status *</label>
+            <select id="poPaymentStatus">
+              <option value="paid">Paid (Full Amount)</option>
+              <option value="partial">Partially Paid</option>
+              <option value="unpaid">Unpaid</option>
+            </select>
+          </div>
+          <div class="om-field">
+            <label for="poPaymentMode">Payment Mode</label>
+            <select id="poPaymentMode">
+              <option value="online">Online / UPI</option>
+              <option value="cod">COD</option>
+              <option value="advance">Advance</option>
+              <option value="whatsapp">WhatsApp</option>
+              <option value="cash">Cash</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="poPartialWrap" class="om-partial-box hidden">
+          <div class="om-grid-2">
+            <div class="om-field">
+              <label for="poPaidAmount">Paid Amount (₹) *</label>
+              <input type="number" id="poPaidAmount" min="0" step="1" placeholder="Enter received amount" />
+            </div>
+            <div class="om-field">
+              <label>Balance Due (₹)</label>
+              <div id="poBalanceDisplay" class="om-balance-display">₹0</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="om-field">
+          <label for="poOrderNotes">Order Notes / Customization Details (Optional)</label>
+          <input type="text" id="poOrderNotes" placeholder="Custom text, gift note, delivery instruction..." />
+        </div>
+
+        <label class="om-checkbox-row">
+          <input type="checkbox" id="poSyncShiprocket" checked />
+          <span>Sync this order to Shiprocket automatically</span>
+        </label>
+      </div>
+
+      <div id="poErrorMsg" class="om-error-msg hidden"></div>
+
+      <div class="order-modal-footer">
+        <button type="button" id="cancelPlaceOrderBtn" class="header-secondary-btn">Cancel</button>
+        <button type="submit" id="submitPlaceOrderBtn" class="header-primary-btn">Place Order</button>
+      </div>
+    </form>
+  </div>
 </div>
 
 </body>

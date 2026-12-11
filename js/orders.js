@@ -2,6 +2,7 @@ import { db } from "./cloudflare-api.js";
 import {
   collection,
   getDocs,
+  getDoc,
   query,
   orderBy,
   doc,
@@ -62,15 +63,20 @@ bulkType.addEventListener("change", () => {
   }
 
   if (bulkType.value === "paymentStatus") {
-    ["pending", "paid", "failed", "refund"]
-      .forEach(v => {
-        const label = v.charAt(0).toUpperCase() + v.slice(1);
-        bulkValue.innerHTML += `<option value="${v}">${label}</option>`;
-      });
+    [
+      { value: "paid", label: "Paid" },
+      { value: "partial", label: "Partially Paid" },
+      { value: "unpaid", label: "Unpaid" },
+      { value: "pending", label: "Pending" },
+      { value: "failed", label: "Failed" },
+      { value: "refund", label: "Refund" }
+    ].forEach(item => {
+      bulkValue.innerHTML += `<option value="${item.value}">${item.label}</option>`;
+    });
   }
 
   if (bulkType.value === "paymentMode") {
-    ["online", "cod", "whatsapp", "advance"]
+    ["online", "cod", "whatsapp", "advance", "cash"]
       .forEach(v => {
         const label = v === "cod" ? "COD" : v.charAt(0).toUpperCase() + v.slice(1);
         bulkValue.innerHTML += `<option value="${v}">${label}</option>`;
@@ -580,6 +586,39 @@ function renderOrders() {
       : (products[0]?.label || o.productName || "");
     const thumb = o.productImage || o.items?.[0]?.productImage || "../img/no-image.png";
 
+    const totalAmt = getOrderTotal(o);
+    const balanceAmt = getOrderBalance(o);
+    const paidAmt = Math.max(0, totalAmt - balanceAmt);
+    const paymentStatusLabel =
+      paymentStatus === "partial"
+        ? "Partially Paid"
+        : paymentStatus === "unpaid"
+          ? "Unpaid"
+          : paymentStatus;
+
+    const sr = o.shiprocket || null;
+    const isTerminal = status === "delivered" || status === "cancelled" || status === "returned";
+    let srRowHtml = "";
+    if (sr?.orderId || sr?.shipmentId) {
+      const srChipClass = sr.awbCode || status === "shipped" || status === "in-transit" || status === "delivered"
+        ? "order-sr-chip is-shipped"
+        : "order-sr-chip";
+      const srText = sr.awbCode
+        ? `Shiprocket AWB: ${sr.awbCode}${sr.courierName ? ` (${sr.courierName})` : ""}`
+        : `Shiprocket #${sr.orderId || sr.shipmentId}${sr.status ? ` · ${sr.status}` : " · Ready to ship"}`;
+      srRowHtml = `<div class="order-sr-row"><span class="${srChipClass}">${escapeHtml(srText)}</span></div>`;
+    } else if (!isTerminal) {
+      const errChip = sr?.lastError
+        ? `<span class="order-sr-chip is-error" title="${escapeHtml(sr.lastError)}">Sync Error</span>`
+        : "";
+      srRowHtml = `
+        <div class="order-sr-row">
+          <button type="button" class="order-sr-push-btn" data-sr-push="${escapeHtml(o.id)}">Push to Shiprocket</button>
+          ${errChip}
+        </div>
+      `;
+    }
+
     card.innerHTML = `
       <input type="checkbox" class="order-check" data-id="${escapeHtml(o.id)}">
       <div class="order-left">
@@ -591,19 +630,31 @@ function renderOrders() {
         <div class="order-product">${escapeHtml(productTitle)}</div>
         <div class="order-customer">${escapeHtml(o.customer?.name || "")} • ${escapeHtml(o.customer?.phone || "")}</div>
         <div class="order-date muted">${escapeHtml(formatDateTime(getOrderTimestamp(o)))}</div>
+        ${srRowHtml}
       </div>
 
       <div class="order-right">
         <div class="status ${escapeHtml(status)}">${escapeHtml(status)}</div>
         <div class="payment ${escapeHtml(paymentMode)}">${escapeHtml(paymentMode)}</div>
-        <div class="payment-status ${escapeHtml(paymentStatus)}">${escapeHtml(paymentStatus)}</div>
-        <div class="order-price">₹${getOrderTotal(o)}</div>
+        <div class="payment-status ${escapeHtml(paymentStatus)}">${escapeHtml(paymentStatusLabel)}</div>
+        <div class="order-price">₹${totalAmt}</div>
+        ${paymentStatus === "partial" || (balanceAmt > 0 && paidAmt > 0)
+          ? `<div class="order-balance-note">Paid ₹${paidAmt} · Due ₹${balanceAmt}</div>`
+          : ""}
       </div>
     `;
 
     const checkbox = card.querySelector(".order-check");
     checkbox.addEventListener("click", e => e.stopPropagation());
     checkbox.addEventListener("change", toggleWhatsappBtn);
+
+    const pushBtn = card.querySelector("[data-sr-push]");
+    if (pushBtn) {
+      pushBtn.addEventListener("click", async e => {
+        e.stopPropagation();
+        await pushSingleOrderToShiprocket(o.id, pushBtn);
+      });
+    }
 
     card.onclick = () => location.href = `order-view.html?id=${encodeURIComponent(o.id)}`;
 
@@ -844,3 +895,522 @@ window.sendWhatsApp = window.sendWhatsappMessage;
 ].forEach(el => el.addEventListener("change", applyFilters));
 
 searchInput.addEventListener("input", applyFilters);
+
+/* ============================================================================
+   SHIPROCKET ORDER PUSH & AUTO-DETECT SHIPMENT STATUS
+============================================================================ */
+
+const shiprocketNoticeBar = document.getElementById("shiprocketNoticeBar");
+const syncShiprocketBtn = document.getElementById("syncShiprocketBtn");
+
+function showShiprocketNotice(text, type = "info") {
+  if (!shiprocketNoticeBar) return;
+  if (!text) {
+    shiprocketNoticeBar.classList.add("hidden");
+    shiprocketNoticeBar.textContent = "";
+    return;
+  }
+  shiprocketNoticeBar.textContent = text;
+  shiprocketNoticeBar.className = `shiprocket-notice-bar${type === "success" ? " is-success" : type === "error" ? " is-error" : ""}`;
+}
+
+async function pushSingleOrderToShiprocket(orderId, btnEl) {
+  if (btnEl) {
+    btnEl.disabled = true;
+    btnEl.textContent = "Syncing...";
+  }
+  try {
+    const resp = await fetch("/api/shiprocket/orders/sync", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({ orderId })
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.ok) {
+      throw new Error(data?.error || "Could not sync order to Shiprocket.");
+    }
+    showShiprocketNotice(
+      `Order synced to Shiprocket (ID #${data.shiprocket?.orderId || data.order?.shiprocket?.orderId || ""}). Open Shiprocket to enter box dimensions and select courier.`,
+      "success"
+    );
+    await loadOrders();
+  } catch (err) {
+    showShiprocketNotice(err?.message || "Shiprocket sync failed.", "error");
+    if (btnEl) {
+      btnEl.disabled = false;
+      btnEl.textContent = "Push to Shiprocket";
+    }
+  }
+}
+
+async function refreshShiprocketStatuses({ manual = false } = {}) {
+  const hasSyncedOpenOrders = allOrders.some(o => {
+    const st = getOrderStatus(o);
+    return (o.shiprocket?.orderId || o.shiprocket?.shipmentId) &&
+      st !== "delivered" && st !== "cancelled" && st !== "returned";
+  });
+
+  if (!manual && !hasSyncedOpenOrders) return;
+
+  if (!manual) {
+    const lastCheck = Number(sessionStorage.getItem("sr_last_auto_refresh") || 0);
+    if (Date.now() - lastCheck < 90 * 1000) return;
+    sessionStorage.setItem("sr_last_auto_refresh", String(Date.now()));
+  }
+
+  if (syncShiprocketBtn && manual) {
+    syncShiprocketBtn.disabled = true;
+    syncShiprocketBtn.textContent = "Checking...";
+  }
+
+  try {
+    const resp = await fetch("/api/shiprocket/orders/refresh", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({})
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data) {
+      if (manual) showShiprocketNotice(data?.error || "Failed to check Shiprocket shipment statuses.", "error");
+      return;
+    }
+
+    if (data.configured === false) {
+      if (manual) {
+        showShiprocketNotice("Connect your Shiprocket account in Admin Settings first to sync shipment statuses.", "info");
+      }
+      return;
+    }
+
+    if (data.updated > 0) {
+      await loadOrders();
+      showShiprocketNotice(
+        `Shiprocket auto-updated ${data.updated} order${data.updated === 1 ? "" : "s"} with latest shipping status.`,
+        "success"
+      );
+    } else if (manual) {
+      showShiprocketNotice(
+        data.checked > 0
+          ? `Checked ${data.checked} Shiprocket shipment${data.checked === 1 ? "" : "s"} — all order statuses are up to date.`
+          : "No active Shiprocket shipments found to refresh.",
+        "info"
+      );
+    }
+  } catch (err) {
+    if (manual) {
+      showShiprocketNotice(err?.message || "Could not reach Shiprocket right now.", "error");
+    }
+  } finally {
+    if (syncShiprocketBtn && manual) {
+      syncShiprocketBtn.disabled = false;
+      syncShiprocketBtn.textContent = "Sync Shiprocket";
+    }
+  }
+}
+
+syncShiprocketBtn?.addEventListener("click", () => {
+  refreshShiprocketStatuses({ manual: true });
+});
+
+// Auto-detect shipped orders from Shiprocket in background after orders load
+refreshShiprocketStatuses({ manual: false });
+
+/* ============================================================================
+   ADMIN "PLACE ORDER" MODAL (ON BEHALF OF CUSTOMER)
+============================================================================ */
+
+const openPlaceOrderBtn = document.getElementById("openPlaceOrderBtn");
+const closePlaceOrderBtn = document.getElementById("closePlaceOrderBtn");
+const cancelPlaceOrderBtn = document.getElementById("cancelPlaceOrderBtn");
+const placeOrderModal = document.getElementById("placeOrderModal");
+const placeOrderForm = document.getElementById("placeOrderForm");
+const poItemsContainer = document.getElementById("poItemsContainer");
+const poAddItemBtn = document.getElementById("poAddItemBtn");
+const poShippingCharge = document.getElementById("poShippingCharge");
+const poDiscountAmount = document.getElementById("poDiscountAmount");
+const poFinalTotalDisplay = document.getElementById("poFinalTotalDisplay");
+const poPaymentStatus = document.getElementById("poPaymentStatus");
+const poPaymentMode = document.getElementById("poPaymentMode");
+const poPartialWrap = document.getElementById("poPartialWrap");
+const poPaidAmount = document.getElementById("poPaidAmount");
+const poBalanceDisplay = document.getElementById("poBalanceDisplay");
+const poSyncShiprocket = document.getElementById("poSyncShiprocket");
+const poErrorMsg = document.getElementById("poErrorMsg");
+const submitPlaceOrderBtn = document.getElementById("submitPlaceOrderBtn");
+
+let cachedOrderPrefix = "IG";
+
+async function loadOrderPrefix() {
+  try {
+    const snap = await getDoc(doc(db, "settings", "general"));
+    if (snap.exists() && snap.data()?.orderPrefix) {
+      cachedOrderPrefix = String(snap.data().orderPrefix).trim() || "IG";
+    }
+  } catch {
+    // default IG
+  }
+}
+loadOrderPrefix();
+
+function getProductListSorted() {
+  return Object.entries(productById)
+    .map(([id, data]) => {
+      const price = Number(data?.salePrice || data?.basePrice || data?.price || 0) || 0;
+      const image = data?.image || (Array.isArray(data?.images) ? data.images[0] : "") || "";
+      return {
+        id,
+        name: String(data?.name || "Unnamed Product").trim(),
+        price,
+        image,
+        categoryId: data?.categoryId || "",
+        tags: Array.isArray(data?.tags) ? data.tags : []
+      };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+function showPlaceOrderError(msg) {
+  if (!poErrorMsg) return;
+  if (!msg) {
+    poErrorMsg.classList.add("hidden");
+    poErrorMsg.textContent = "";
+    return;
+  }
+  poErrorMsg.textContent = msg;
+  poErrorMsg.classList.remove("hidden");
+}
+
+function computePlaceOrderTotals() {
+  const rows = [...(poItemsContainer?.querySelectorAll(".om-item-row") || [])];
+  let subtotal = 0;
+  rows.forEach(row => {
+    const price = Math.max(0, Number(row.querySelector(".po-item-price")?.value || 0) || 0);
+    const qty = Math.max(1, Number(row.querySelector(".po-item-qty")?.value || 1) || 1);
+    subtotal += price * qty;
+  });
+
+  const shipping = Math.max(0, Number(poShippingCharge?.value || 0) || 0);
+  const discount = Math.max(0, Number(poDiscountAmount?.value || 0) || 0);
+  const finalTotal = Math.max(0, Math.round((subtotal + shipping - discount) * 100) / 100);
+
+  if (poFinalTotalDisplay) poFinalTotalDisplay.textContent = `₹${finalTotal}`;
+
+  const status = poPaymentStatus?.value || "paid";
+  if (poPartialWrap) {
+    poPartialWrap.classList.toggle("hidden", status !== "partial");
+  }
+
+  let paid = 0;
+  if (status === "paid") {
+    paid = finalTotal;
+  } else if (status === "partial") {
+    paid = Math.max(0, Math.min(finalTotal, Number(poPaidAmount?.value || 0) || 0));
+  } else {
+    paid = 0;
+  }
+
+  const balance = Math.max(0, Math.round((finalTotal - paid) * 100) / 100);
+  if (poBalanceDisplay) poBalanceDisplay.textContent = `₹${balance}`;
+
+  return { subtotal, shipping, discount, finalTotal, paid, balance };
+}
+
+function addPlaceOrderItemRow() {
+  if (!poItemsContainer) return;
+  const products = getProductListSorted();
+  const row = document.createElement("div");
+  row.className = "om-item-row";
+
+  const select = document.createElement("select");
+  select.className = "po-item-product";
+  const customOpt = document.createElement("option");
+  customOpt.value = "";
+  customOpt.textContent = "Custom Item / Select Product";
+  select.appendChild(customOpt);
+
+  products.forEach(p => {
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = `${p.name} (₹${p.price})`;
+    select.appendChild(opt);
+  });
+
+  const nameInput = document.createElement("input");
+  nameInput.type = "text";
+  nameInput.className = "po-item-name";
+  nameInput.placeholder = "Item name *";
+  nameInput.required = true;
+
+  const priceInput = document.createElement("input");
+  priceInput.type = "number";
+  priceInput.className = "po-item-price";
+  priceInput.placeholder = "Price ₹";
+  priceInput.min = "1";
+  priceInput.step = "1";
+  priceInput.required = true;
+
+  const qtyInput = document.createElement("input");
+  qtyInput.type = "number";
+  qtyInput.className = "po-item-qty";
+  qtyInput.min = "1";
+  qtyInput.step = "1";
+  qtyInput.value = "1";
+  qtyInput.required = true;
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "om-remove-item-btn";
+  removeBtn.title = "Remove item";
+  removeBtn.textContent = "×";
+
+  select.addEventListener("change", () => {
+    const picked = products.find(p => p.id === select.value);
+    if (picked) {
+      nameInput.value = picked.name;
+      priceInput.value = String(picked.price || 1);
+      row.dataset.image = picked.image || "";
+      row.dataset.categoryId = picked.categoryId || "";
+      row.dataset.tags = JSON.stringify(picked.tags || []);
+    } else {
+      row.dataset.image = "";
+      row.dataset.categoryId = "";
+      row.dataset.tags = "[]";
+    }
+    computePlaceOrderTotals();
+  });
+
+  priceInput.addEventListener("input", computePlaceOrderTotals);
+  qtyInput.addEventListener("input", computePlaceOrderTotals);
+  removeBtn.addEventListener("click", () => {
+    if (poItemsContainer.querySelectorAll(".om-item-row").length <= 1) return;
+    row.remove();
+    computePlaceOrderTotals();
+  });
+
+  row.append(select, nameInput, priceInput, qtyInput, removeBtn);
+  poItemsContainer.appendChild(row);
+  computePlaceOrderTotals();
+}
+
+function openPlaceOrderModal() {
+  if (!placeOrderModal) return;
+  placeOrderForm?.reset();
+  showPlaceOrderError("");
+  if (poItemsContainer) {
+    poItemsContainer.innerHTML = "";
+    addPlaceOrderItemRow();
+  }
+  if (poPaymentStatus) poPaymentStatus.value = "paid";
+  if (poSyncShiprocket) poSyncShiprocket.checked = true;
+  computePlaceOrderTotals();
+  placeOrderModal.classList.remove("hidden");
+  document.getElementById("poCustomerName")?.focus();
+}
+
+function closePlaceOrderModal() {
+  placeOrderModal?.classList.add("hidden");
+}
+
+openPlaceOrderBtn?.addEventListener("click", openPlaceOrderModal);
+closePlaceOrderBtn?.addEventListener("click", closePlaceOrderModal);
+cancelPlaceOrderBtn?.addEventListener("click", closePlaceOrderModal);
+placeOrderModal?.addEventListener("click", e => {
+  if (e.target === placeOrderModal) closePlaceOrderModal();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && placeOrderModal && !placeOrderModal.classList.contains("hidden")) {
+    closePlaceOrderModal();
+  }
+});
+
+poAddItemBtn?.addEventListener("click", addPlaceOrderItemRow);
+poShippingCharge?.addEventListener("input", computePlaceOrderTotals);
+poDiscountAmount?.addEventListener("input", computePlaceOrderTotals);
+poPaymentStatus?.addEventListener("change", () => {
+  if (poPaymentStatus.value === "unpaid" && poPaymentMode && poPaymentMode.value === "online") {
+    poPaymentMode.value = "cod";
+  }
+  computePlaceOrderTotals();
+});
+poPaidAmount?.addEventListener("input", computePlaceOrderTotals);
+
+placeOrderForm?.addEventListener("submit", async e => {
+  e.preventDefault();
+  showPlaceOrderError("");
+
+  const customerName = (document.getElementById("poCustomerName")?.value || "").trim();
+  const customerPhone = (document.getElementById("poCustomerPhone")?.value || "").replace(/\D/g, "");
+  const customerEmail = (document.getElementById("poCustomerEmail")?.value || "").trim();
+  const customerAddress = (document.getElementById("poCustomerAddress")?.value || "").trim();
+  const customerCity = (document.getElementById("poCustomerCity")?.value || "").trim();
+  const customerState = (document.getElementById("poCustomerState")?.value || "").trim();
+  const customerPincode = (document.getElementById("poCustomerPincode")?.value || "").replace(/\D/g, "");
+  const orderNotes = (document.getElementById("poOrderNotes")?.value || "").trim();
+
+  if (!customerName) return showPlaceOrderError("Please enter the customer's full name.");
+  if (customerPhone.length < 10) return showPlaceOrderError("Please enter a valid 10-digit customer phone number.");
+  if (!/^\d{6}$/.test(customerPincode)) return showPlaceOrderError("Please enter a valid 6-digit delivery pincode.");
+  if (!customerAddress || !customerCity || !customerState) {
+    return showPlaceOrderError("Please fill in the customer's full address, city, and state.");
+  }
+
+  const rows = [...(poItemsContainer?.querySelectorAll(".om-item-row") || [])];
+  const items = [];
+  for (const row of rows) {
+    const productId = row.querySelector(".po-item-product")?.value || "";
+    const productName = (row.querySelector(".po-item-name")?.value || "").trim();
+    const price = Number(row.querySelector(".po-item-price")?.value || 0);
+    const quantity = Math.max(1, Math.round(Number(row.querySelector(".po-item-qty")?.value || 1) || 1));
+    if (!productName || !Number.isFinite(price) || price <= 0) {
+      return showPlaceOrderError("Each order item must have a name and a valid price greater than 0.");
+    }
+    let parsedTags = [];
+    try {
+      parsedTags = JSON.parse(row.dataset.tags || "[]");
+    } catch {
+      parsedTags = [];
+    }
+    items.push({
+      productId: productId || `custom-${items.length + 1}`,
+      productName,
+      productImage: row.dataset.image || "",
+      categoryId: row.dataset.categoryId || "",
+      tags: parsedTags,
+      price,
+      quantity
+    });
+  }
+
+  if (!items.length) return showPlaceOrderError("Please add at least one product item.");
+
+  const totals = computePlaceOrderTotals();
+  if (totals.finalTotal <= 0) {
+    return showPlaceOrderError("Final order total must be greater than ₹0.");
+  }
+
+  const paymentStatus = poPaymentStatus?.value || "paid";
+  const paymentMode = poPaymentMode?.value || "online";
+  let paidAmount = totals.finalTotal;
+
+  if (paymentStatus === "unpaid") {
+    paidAmount = 0;
+  } else if (paymentStatus === "partial") {
+    const entered = Number(poPaidAmount?.value);
+    if (!Number.isFinite(entered) || entered <= 0 || entered >= totals.finalTotal) {
+      return showPlaceOrderError(
+        `For a partially paid order, enter a paid amount greater than ₹0 and less than ₹${totals.finalTotal}.`
+      );
+    }
+    paidAmount = Math.round(entered * 100) / 100;
+  }
+
+  const balanceAmount = Math.max(0, Math.round((totals.finalTotal - paidAmount) * 100) / 100);
+  const firstItem = items[0];
+  const wantShiprocketSync = Boolean(poSyncShiprocket?.checked);
+
+  if (submitPlaceOrderBtn) {
+    submitPlaceOrderBtn.disabled = true;
+    submitPlaceOrderBtn.textContent = "Placing Order...";
+  }
+
+  try {
+    const resp = await fetch("/api/orders/create", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({
+        orderPrefix: cachedOrderPrefix,
+        source: "admin",
+        orderStatus: "pending",
+        productId: firstItem.productId,
+        productName: firstItem.productName,
+        productImage: firstItem.productImage,
+        categoryId: firstItem.categoryId,
+        tags: firstItem.tags,
+        items,
+        customer: {
+          name: customerName,
+          phone: customerPhone.slice(-10),
+          email: customerEmail,
+          address: customerAddress,
+          city: customerCity,
+          state: customerState,
+          pincode: customerPincode
+        },
+        pricing: {
+          subtotal: totals.subtotal,
+          shipping: totals.shipping,
+          discount: totals.discount,
+          finalAmount: totals.finalTotal
+        },
+        finalAmount: totals.finalTotal,
+        payment: {
+          mode: paymentMode,
+          status: paymentStatus,
+          paidAmount,
+          balanceAmount
+        },
+        notes: orderNotes,
+        syncShiprocket: wantShiprocketSync
+      })
+    });
+
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.id) {
+      throw new Error(data?.error || "Failed to place order.");
+    }
+
+    let srSummary = "";
+    // If Shiprocket sync was requested and the order wasn't already synced during createOrder (e.g., remote Worker not yet redeployed), trigger sync now
+    if (wantShiprocketSync && !data.order?.shiprocket?.orderId) {
+      try {
+        const srResp = await fetch("/api/shiprocket/orders/sync", {
+          method: "POST",
+          credentials: "include",
+          headers: {
+            "Content-Type": "application/json",
+            "X-Requested-With": "XMLHttpRequest"
+          },
+          body: JSON.stringify({ orderId: data.id })
+        });
+        const srData = await srResp.json().catch(() => null);
+        if (srResp.ok && srData?.ok) {
+          srSummary = ` Synced to Shiprocket (#${srData.shiprocket?.orderId || srData.order?.shiprocket?.orderId || ""}).`;
+        } else if (srData?.error) {
+          srSummary = ` (Shiprocket: ${srData.error})`;
+        }
+      } catch {
+        // non-fatal
+      }
+    } else if (data.order?.shiprocket?.orderId) {
+      srSummary = ` Synced to Shiprocket (#${data.order.shiprocket.orderId}).`;
+    }
+
+    closePlaceOrderModal();
+    activeRange = "today";
+    syncRangeButtons();
+    await loadOrders();
+    showShiprocketNotice(
+      `Order ${data.orderNumber} placed successfully for ${customerName}!${srSummary}`,
+      "success"
+    );
+  } catch (err) {
+    showPlaceOrderError(err?.message || "Could not place order. Please try again.");
+  } finally {
+    if (submitPlaceOrderBtn) {
+      submitPlaceOrderBtn.disabled = false;
+      submitPlaceOrderBtn.textContent = "Place Order";
+    }
+  }
+});

@@ -1211,8 +1211,51 @@ button{
 
     letter-spacing:.5px;
 
+    cursor:pointer;
+
     box-shadow:
         0 5px 15px rgba(214,41,118,.22);
+
+    transition:
+        transform .18s cubic-bezier(0.16, 1, 0.3, 1),
+        opacity .18s ease,
+        background .2s ease;
+
+}
+
+.product-button:hover:not(:disabled){
+
+    transform:translateY(-1px);
+
+    opacity:.95;
+
+}
+
+.product-button:active:not(:disabled){
+
+    transform:scale(0.98);
+
+}
+
+.product-button.is-added{
+
+    background:#15803d;
+
+    box-shadow:
+        0 5px 15px rgba(21,128,61,.28);
+
+}
+
+.product-button.is-out-of-stock,
+.product-button:disabled{
+
+    background:#3f3f46;
+
+    color:rgba(255,255,255,.7);
+
+    cursor:not-allowed;
+
+    box-shadow:none;
 
 }
 

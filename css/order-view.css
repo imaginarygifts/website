@@ -300,3 +300,125 @@ input:disabled {
     font-size: 15px;
   }
 }
+
+.hidden {
+  display: none !important;
+}
+
+.ov-notice {
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 13.5px;
+  font-weight: 500;
+  background: rgba(124, 92, 255, 0.14);
+  border: 1px solid rgba(124, 92, 255, 0.35);
+  color: #e4ddff;
+}
+
+.ov-notice.is-success {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #a7f3d0;
+}
+
+.ov-notice.is-error {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fecaca;
+}
+
+.order-items-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.shiprocket-view-card {
+  border-color: rgba(124, 92, 255, 0.28);
+}
+
+.sr-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+
+.sr-card-head h3 {
+  margin: 0;
+}
+
+.sr-card-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.secondary-btn {
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.06);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.secondary-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
+}
+
+.secondary-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.sr-info-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  font-size: 13.5px;
+}
+
+.sr-info-item {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #0f1320;
+  border: 1px solid #232838;
+}
+
+.sr-info-label {
+  font-size: 11px;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.sr-info-value {
+  font-weight: 600;
+  color: #f8fafc;
+  word-break: break-word;
+}
+
+.sr-info-value a {
+  color: #38bdf8;
+  text-decoration: underline;
+}
+
+.sr-empty-note {
+  grid-column: 1 / -1;
+  color: #94a3b8;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+@media (max-width: 600px) {
+  .sr-info-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -497,14 +497,33 @@ async function createOrder(request, env) {
           console.warn("Order analytics update skipped:", analyticsError);
         }
 
+        let responseOrder = {
+          ...finalOrder,
+          id: orderId
+        };
+
+        if (payload.syncShiprocket !== false) {
+          try {
+            const srConfig = await loadShiprocketConfig(env);
+            if (srConfig.enabled && srConfig.autoSyncOrders && srConfig.email && srConfig.password) {
+              const synced = await pushOrderToShiprocket(env, orderId, finalOrder, srConfig);
+              if (synced?.order) {
+                responseOrder = {
+                  ...synced.order,
+                  id: orderId
+                };
+              }
+            }
+          } catch (srErr) {
+            console.warn("Shiprocket auto-sync skipped:", srErr?.message || srErr);
+          }
+        }
+
         return json({
           success: true,
           id: orderId,
           orderNumber,
-          order: {
-            ...finalOrder,
-            id: orderId
-          }
+          order: responseOrder
         }, 201);
       }
     } catch (error) {
@@ -1349,11 +1368,18 @@ export default {
         "x-content-type-options": "nosniff"
       });
 
-      if (object.httpMetadata?.contentType) {
-        headers.set(
-          "content-type",
-          object.httpMetadata.contentType
-        );
+      const storedCt = String(object.httpMetadata?.contentType || "").trim();
+      const inferredCt = inferImageMimeFromUrl(key);
+      if (storedCt && storedCt.toLowerCase() !== "application/octet-stream") {
+        headers.set("content-type", storedCt);
+      } else if (inferredCt) {
+        headers.set("content-type", inferredCt);
+      } else if (storedCt) {
+        headers.set("content-type", storedCt);
+      }
+
+      if (typeof object.size === "number" && object.size >= 0) {
+        headers.set("content-length", String(object.size));
       }
 
       if (object.httpMetadata?.cacheControl) {
@@ -1417,6 +1443,18 @@ export default {
 
     if (url.pathname === "/api/ai/chat/meta" || url.pathname === "/api/ai/chat") {
       return handleStorefrontAiChat(request, env, url);
+    }
+
+    /* WHATSAPP / SOCIAL OG IMAGE PROXY (FIXES OCTET-STREAM FIREBASE IMAGES) */
+
+    if (url.pathname === "/api/og-image") {
+      return handleOgImageProxy(request, url);
+    }
+
+    /* SHIPROCKET SHIPPING INTEGRATION API */
+
+    if (url.pathname.startsWith("/api/shiprocket/")) {
+      return handleShiprocketApi(request, env, url);
     }
 
     /* R2 UPLOADS */
@@ -2465,8 +2503,153 @@ function getEffectiveOrigin(url, seoSettings) {
   return url.origin;
 }
 
-function buildSeoHeadBlock(meta, includeBaseHref = false) {
+const OG_IMAGE_ALLOWED_HOSTS = new Set([
+  "firebasestorage.googleapis.com",
+  "storage.googleapis.com",
+  "lh3.googleusercontent.com",
+  "res.cloudinary.com",
+  "cdn.shopify.com",
+  "images.unsplash.com",
+  "i.ytimg.com"
+]);
+
+function inferImageMimeFromUrl(rawUrl) {
+  const clean = String(rawUrl || "").split("?")[0].split("#")[0].toLowerCase();
+  if (/\.png$/i.test(clean)) return "image/png";
+  if (/\.jpe?g$/i.test(clean)) return "image/jpeg";
+  if (/\.webp$/i.test(clean)) return "image/webp";
+  if (/\.gif$/i.test(clean)) return "image/gif";
+  if (/\.avif$/i.test(clean)) return "image/avif";
+  return "";
+}
+
+function detectImageMimeFromBytes(bytes, fallbackUrl) {
+  if (bytes && bytes.length >= 12) {
+    if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+      return "image/jpeg";
+    }
+    if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+      return "image/png";
+    }
+    if (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    ) {
+      return "image/webp";
+    }
+    if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
+      return "image/gif";
+    }
+  }
+  return inferImageMimeFromUrl(fallbackUrl);
+}
+
+function toWhatsAppSafeOgImage(rawImageUrl, origin) {
+  const abs = toSafeAbsoluteUrl(rawImageUrl, origin);
+  if (!abs) return { url: "", mime: "" };
+  try {
+    const parsed = new URL(abs);
+    const mime = inferImageMimeFromUrl(parsed.pathname) || "image/jpeg";
+    // Proxy Firebase / GCS images via same-origin endpoint so WhatsApp receives a valid image/* Content-Type
+    if (
+      parsed.hostname === "firebasestorage.googleapis.com" ||
+      parsed.hostname === "storage.googleapis.com"
+    ) {
+      return {
+        url: `${origin}/api/og-image?url=${encodeURIComponent(abs)}`,
+        mime
+      };
+    }
+    return { url: abs, mime };
+  } catch {
+    return { url: abs, mime: "image/jpeg" };
+  }
+}
+
+async function handleOgImageProxy(request, url) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response("Method not allowed.", { status: 405 });
+  }
+  const rawTarget = String(url.searchParams.get("url") || "").trim();
+  if (!rawTarget || rawTarget.length > 1500) {
+    return new Response("Missing image url.", { status: 400 });
+  }
+
+  let target;
+  try {
+    target = new URL(rawTarget);
+  } catch {
+    return new Response("Invalid image url.", { status: 400 });
+  }
+
+  if (target.protocol !== "https:" || !OG_IMAGE_ALLOWED_HOSTS.has(target.hostname.toLowerCase())) {
+    return new Response("Image host not allowed.", { status: 403 });
+  }
+
+  try {
+    const upstream = await fetch(target.toString(), {
+      method: "GET",
+      redirect: "follow",
+      headers: {
+        accept: "image/jpeg,image/png,image/webp,image/*;q=0.8"
+      }
+    });
+
+    if (!upstream.ok) {
+      return new Response("Image unavailable.", { status: 502 });
+    }
+
+    const buf = await upstream.arrayBuffer();
+    if (!buf.byteLength || buf.byteLength > 5 * 1024 * 1024) {
+      return new Response("Image size out of range.", { status: 413 });
+    }
+
+    const bytes = new Uint8Array(buf);
+    const upstreamCt = String(upstream.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+    const detectedMime =
+      detectImageMimeFromBytes(bytes, target.pathname) ||
+      (upstreamCt.startsWith("image/") ? upstreamCt : "");
+
+    if (!detectedMime) {
+      return new Response("Unsupported media type.", { status: 415 });
+    }
+
+    return new Response(request.method === "HEAD" ? null : buf, {
+      status: 200,
+      headers: {
+        "content-type": detectedMime,
+        "content-length": String(buf.byteLength),
+        "cache-control": "public, max-age=86400",
+        "x-content-type-options": "nosniff"
+      }
+    });
+  } catch {
+    return new Response("Failed to fetch image.", { status: 502 });
+  }
+}
+
+function buildSeoHtmlResponse(request, html) {
+  const byteLength = new TextEncoder().encode(html).byteLength;
+  return new Response(request.method === "HEAD" ? null : html, {
+    status: 200,
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "content-length": String(byteLength),
+      "cache-control": "public, max-age=60"
+    }
+  });
+}
+
+function buildSeoHeadBlock(meta, includeBaseHref = false, origin = "") {
   const lines = [];
+  lines.push(`    <meta charset="UTF-8">`);
+  lines.push(`    <meta name="viewport" content="width=device-width, initial-scale=1.0">`);
   if (includeBaseHref) {
     lines.push(`    <base href="/">`);
   }
@@ -2487,9 +2670,17 @@ function buildSeoHeadBlock(meta, includeBaseHref = false) {
   if (meta.canonicalUrl) {
     lines.push(`    <meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}">`);
   }
-  if (meta.image) {
-    lines.push(`    <meta property="og:image" content="${escapeHtmlAttr(meta.image)}">`);
-    lines.push(`    <meta property="og:image:secure_url" content="${escapeHtmlAttr(meta.image)}">`);
+  const ogImg = meta.image
+    ? origin
+      ? toWhatsAppSafeOgImage(meta.image, origin)
+      : { url: meta.image, mime: inferImageMimeFromUrl(meta.image) || "image/jpeg" }
+    : { url: "", mime: "" };
+  if (ogImg.url) {
+    lines.push(`    <meta property="og:image" content="${escapeHtmlAttr(ogImg.url)}">`);
+    lines.push(`    <meta property="og:image:secure_url" content="${escapeHtmlAttr(ogImg.url)}">`);
+    if (ogImg.mime) {
+      lines.push(`    <meta property="og:image:type" content="${escapeHtmlAttr(ogImg.mime)}">`);
+    }
     lines.push(`    <meta property="og:image:alt" content="${escapeHtmlAttr(meta.imageAlt || meta.title)}">`);
   }
   if (meta.productPrice !== undefined && meta.productPrice !== null && meta.productPrice > 0) {
@@ -2500,8 +2691,8 @@ function buildSeoHeadBlock(meta, includeBaseHref = false) {
   lines.push(`    <meta name="twitter:card" content="summary_large_image">`);
   lines.push(`    <meta name="twitter:title" content="${escapeHtmlAttr(meta.ogTitle || meta.title)}">`);
   lines.push(`    <meta name="twitter:description" content="${escapeHtmlAttr(meta.ogDescription || meta.description)}">`);
-  if (meta.image) {
-    lines.push(`    <meta name="twitter:image" content="${escapeHtmlAttr(meta.image)}">`);
+  if (ogImg.url) {
+    lines.push(`    <meta name="twitter:image" content="${escapeHtmlAttr(ogImg.url)}">`);
   }
   if (meta.jsonLd) {
     lines.push(`    <script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`);
@@ -2509,10 +2700,12 @@ function buildSeoHeadBlock(meta, includeBaseHref = false) {
   return lines.join("\n");
 }
 
-function injectSeoIntoHtml(html, meta, includeBaseHref = false) {
+function injectSeoIntoHtml(html, meta, includeBaseHref = false, origin = "") {
   let cleaned = html;
 
-  // Strip existing SEO tags inside <head> so crawlers never see duplicate empty tags
+  // Strip existing charset, viewport, and SEO tags inside <head> so charset is always first and zero duplicates remain
+  cleaned = cleaned.replace(/<meta\b[^>]*charset=[^>]*>/gi, "");
+  cleaned = cleaned.replace(/<meta\b[^>]*name=["']viewport["'][^>]*>/gi, "");
   cleaned = cleaned.replace(/<title[\s\S]*?<\/title>/i, "");
   cleaned = cleaned.replace(/<base\b[^>]*>/gi, "");
   cleaned = cleaned.replace(/<link\b[^>]*rel=["']canonical["'][^>]*>/gi, "");
@@ -2521,7 +2714,7 @@ function injectSeoIntoHtml(html, meta, includeBaseHref = false) {
     ""
   );
 
-  const seoBlock = buildSeoHeadBlock(meta, includeBaseHref);
+  const seoBlock = buildSeoHeadBlock(meta, includeBaseHref, origin);
   if (/<head[^>]*>/i.test(cleaned)) {
     return cleaned.replace(/<head([^>]*)>/i, `<head$1>\n${seoBlock}\n`);
   }
@@ -2678,11 +2871,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
         siteName,
         ogType: "website"
       };
-      const rendered = injectSeoIntoHtml(html, fallbackMeta, Boolean(productSlugMatch));
-      return new Response(request.method === "HEAD" ? null : rendered, {
-        status: 200,
-        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-      });
+      const rendered = injectSeoIntoHtml(html, fallbackMeta, Boolean(productSlugMatch), origin);
+      return buildSeoHtmlResponse(request, rendered);
     }
 
     // Resolve category, subcategory, and tag names for automatic keywords & rich snippets
@@ -2812,11 +3002,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       jsonLd: productJsonLd
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, Boolean(productSlugMatch));
-    return new Response(request.method === "HEAD" ? null : rendered, {
-      status: 200,
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-    });
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(productSlugMatch), origin);
+    return buildSeoHtmlResponse(request, rendered);
   }
 
   /* ---- 2. SHOP & CATEGORY SLUG PAGES (/shop, /category/:slug, /category/:slug/:subSlug) ---- */
@@ -2925,11 +3112,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       }
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, Boolean(catSubMatch || catOnlyMatch));
-    return new Response(request.method === "HEAD" ? null : rendered, {
-      status: 200,
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-    });
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(catSubMatch || catOnlyMatch), origin);
+    return buildSeoHtmlResponse(request, rendered);
   }
 
   /* ---- 3. HOMEPAGE (/, /index, /index.html) ---- */
@@ -2978,11 +3162,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       }
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, false);
-    return new Response(request.method === "HEAD" ? null : rendered, {
-      status: 200,
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-    });
+    const rendered = injectSeoIntoHtml(html, meta, false, origin);
+    return buildSeoHtmlResponse(request, rendered);
   }
 
   /* ---- 4. BLOG PAGE (/blog, /blog.html, /blog/:slug) ---- */
@@ -3071,11 +3252,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
           }
         };
 
-        const rendered = injectSeoIntoHtml(html, meta, Boolean(blogSlugMatch));
-        return new Response(request.method === "HEAD" ? null : rendered, {
-          status: 200,
-          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-        });
+        const rendered = injectSeoIntoHtml(html, meta, Boolean(blogSlugMatch), origin);
+        return buildSeoHtmlResponse(request, rendered);
       }
     }
 
@@ -3092,11 +3270,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       ogType: "website"
     };
 
-    const rendered = injectSeoIntoHtml(html, blogIndexMeta, Boolean(blogSlugMatch));
-    return new Response(request.method === "HEAD" ? null : rendered, {
-      status: 200,
-      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
-    });
+    const rendered = injectSeoIntoHtml(html, blogIndexMeta, Boolean(blogSlugMatch), origin);
+    return buildSeoHtmlResponse(request, rendered);
   }
 
   return null;
@@ -3765,4 +3940,1088 @@ async function handleStorefrontAiChat(request, env, url) {
   } catch {
     return json({ error: "Could not parse assistant response. Please try again." }, 502);
   }
+}
+
+/* ============================================================================
+   SHIPROCKET SHIPPING INTEGRATION (PRIVATE CONFIG, SERVICEABILITY, ORDER SYNC,
+   AUTO-DETECT SHIPMENT STATUS & WEBHOOK)
+============================================================================ */
+
+const SHIPROCKET_API_BASE = "https://apiv2.shiprocket.in/v1/external";
+const SHIPROCKET_COLLECTION = "privateIntegrations";
+const SHIPROCKET_CONFIG_ID = "shiprocket";
+const SHIPROCKET_TOKEN_ID = "shiprocket_token";
+
+function shiprocketOriginAllowed(request, url) {
+  const xrw = request.headers.get("x-requested-with");
+  const origin = request.headers.get("origin");
+  if (xrw) return true;
+  if (!origin) return true;
+  return origin === url.origin;
+}
+
+function timingSafeEqualString(a, b) {
+  const sa = String(a || "");
+  const sb = String(b || "");
+  const len = Math.max(sa.length, sb.length);
+  let diff = sa.length ^ sb.length;
+  for (let i = 0; i < len; i++) {
+    diff |= (sa.charCodeAt(i) || 0) ^ (sb.charCodeAt(i) || 0);
+  }
+  return diff === 0;
+}
+
+function defaultShiprocketConfig(env) {
+  return {
+    enabled: false,
+    autoSyncOrders: true,
+    email: String(env?.SHIPROCKET_EMAIL || "").trim(),
+    password: String(env?.SHIPROCKET_PASSWORD || "").trim(),
+    pickupLocation: "Primary",
+    pickupPincode: "",
+    defaultWeight: 0.5,
+    defaultLength: 15,
+    defaultBreadth: 12,
+    defaultHeight: 10,
+    webhookSecret: String(env?.SHIPROCKET_WEBHOOK_SECRET || "").trim(),
+    updatedAt: ""
+  };
+}
+
+async function loadShiprocketConfig(env) {
+  const defaults = defaultShiprocketConfig(env);
+  if (!env?.DB) return defaults;
+
+  const row = await env.DB.prepare(
+    "SELECT data FROM documents WHERE collection = ? AND id = ?"
+  )
+    .bind(SHIPROCKET_COLLECTION, SHIPROCKET_CONFIG_ID)
+    .first();
+
+  if (!row?.data) return defaults;
+
+  try {
+    const stored = JSON.parse(row.data);
+    return {
+      enabled: Boolean(stored.enabled),
+      autoSyncOrders: stored.autoSyncOrders !== false,
+      email: String(stored.email || defaults.email || "").trim(),
+      password: String(stored.password || defaults.password || ""),
+      pickupLocation: String(stored.pickupLocation || "Primary").trim() || "Primary",
+      pickupPincode: String(stored.pickupPincode || "").replace(/\D/g, "").slice(0, 6),
+      defaultWeight: Math.max(0.05, Number(stored.defaultWeight) || 0.5),
+      defaultLength: Math.max(1, Number(stored.defaultLength) || 15),
+      defaultBreadth: Math.max(1, Number(stored.defaultBreadth) || 12),
+      defaultHeight: Math.max(1, Number(stored.defaultHeight) || 10),
+      webhookSecret: String(stored.webhookSecret || defaults.webhookSecret || "").trim(),
+      updatedAt: String(stored.updatedAt || "")
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+async function savePrivateDoc(env, docId, payload) {
+  const now = new Date().toISOString();
+  const body = JSON.stringify(payload);
+  await env.DB.prepare(`
+    INSERT INTO documents (collection, id, data, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(collection, id) DO UPDATE SET
+      data = excluded.data,
+      updated_at = excluded.updated_at
+  `)
+    .bind(SHIPROCKET_COLLECTION, docId, body, now, now)
+    .run();
+}
+
+async function clearShiprocketTokenCache(env) {
+  if (!env?.DB) return;
+  try {
+    await env.DB.prepare("DELETE FROM documents WHERE collection = ? AND id = ?")
+      .bind(SHIPROCKET_COLLECTION, SHIPROCKET_TOKEN_ID)
+      .run();
+  } catch {
+    // ignore
+  }
+}
+
+async function loginShiprocket(email, password) {
+  const cleanEmail = String(email || "").trim();
+  const cleanPassword = String(password || "");
+  if (!cleanEmail || !cleanPassword) {
+    throw new Error("Shiprocket API email and password are required.");
+  }
+
+  const resp = await fetch(`${SHIPROCKET_API_BASE}/auth/login`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      "accept": "application/json"
+    },
+    body: JSON.stringify({
+      email: cleanEmail,
+      password: cleanPassword
+    })
+  });
+
+  const data = await resp.json().catch(() => null);
+  if (!resp.ok || !data?.token) {
+    const msg =
+      data?.message ||
+      data?.error ||
+      `Shiprocket authentication failed (${resp.status}).`;
+    throw new Error(msg);
+  }
+
+  return String(data.token);
+}
+
+async function getShiprocketToken(env, config, forceRefresh = false) {
+  if (!forceRefresh && env?.DB) {
+    const cachedRow = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = ? AND id = ?"
+    )
+      .bind(SHIPROCKET_COLLECTION, SHIPROCKET_TOKEN_ID)
+      .first();
+
+    if (cachedRow?.data) {
+      try {
+        const cached = JSON.parse(cachedRow.data);
+        if (
+          cached?.token &&
+          cached?.email === config.email &&
+          cached?.expiresAt &&
+          Date.parse(cached.expiresAt) > Date.now() + 60 * 60 * 1000
+        ) {
+          return String(cached.token);
+        }
+      } catch {
+        // ignore invalid cache
+      }
+    }
+  }
+
+  const token = await loginShiprocket(config.email, config.password);
+  if (env?.DB) {
+    const expiresAt = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString();
+    await savePrivateDoc(env, SHIPROCKET_TOKEN_ID, {
+      token,
+      email: config.email,
+      expiresAt,
+      cachedAt: new Date().toISOString()
+    });
+  }
+  return token;
+}
+
+async function shiprocketRequest(env, config, endpointPath, options = {}) {
+  const { method = "GET", body = undefined, retryAuth = true } = options;
+  let token = await getShiprocketToken(env, config, false);
+
+  const doCall = async (bearer) => {
+    const init = {
+      method,
+      headers: {
+        "authorization": `Bearer ${bearer}`,
+        "accept": "application/json"
+      }
+    };
+    if (body !== undefined) {
+      init.headers["content-type"] = "application/json";
+      init.body = JSON.stringify(body);
+    }
+    const resp = await fetch(`${SHIPROCKET_API_BASE}${endpointPath}`, init);
+    const data = await resp.json().catch(() => null);
+    return { resp, data };
+  };
+
+  let result = await doCall(token);
+  if (result.resp.status === 401 && retryAuth) {
+    await clearShiprocketTokenCache(env);
+    token = await getShiprocketToken(env, config, true);
+    result = await doCall(token);
+  }
+  return result;
+}
+
+function formatShiprocketDate(isoDate) {
+  const d = isoDate ? new Date(isoDate) : new Date();
+  const valid = Number.isNaN(d.getTime()) ? new Date() : d;
+  // Convert to IST (+05:30) for Shiprocket order_date
+  const ist = new Date(valid.getTime() + 330 * 60 * 1000);
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${ist.getUTCFullYear()}-${pad(ist.getUTCMonth() + 1)}-${pad(ist.getUTCDate())} ${pad(ist.getUTCHours())}:${pad(ist.getUTCMinutes())}`;
+}
+
+function splitFullName(fullName) {
+  const cleaned = String(fullName || "Customer").trim().replace(/\s+/g, " ");
+  const parts = cleaned.split(" ");
+  if (parts.length === 1) {
+    return { first: parts[0].slice(0, 60), last: "." };
+  }
+  return {
+    first: parts[0].slice(0, 60),
+    last: parts.slice(1).join(" ").slice(0, 60)
+  };
+}
+
+function cleanIndianPhone(rawPhone) {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits || "9999999999";
+}
+
+function buildShiprocketOrderPayload(orderId, order, config) {
+  const customer = order?.customer || {};
+  const pricing = order?.pricing || {};
+  const payment = order?.payment || {};
+  const { first, last } = splitFullName(customer.name || "Customer");
+
+  const billingAddress = String(customer.address || "").trim() || "Address not provided";
+  const billingCity = String(customer.city || "").trim() || "Mumbai";
+  const billingState = String(customer.state || "").trim() || "Maharashtra";
+  const billingPincode = String(customer.pincode || "").replace(/\D/g, "").slice(0, 6);
+  const billingPhone = cleanIndianPhone(customer.phone);
+  const billingEmail = String(customer.email || "").trim() || `order-${billingPhone}@customer.local`;
+
+  const rawItems = Array.isArray(order?.items) && order.items.length
+    ? order.items
+    : [{
+        productId: order?.productId || orderId,
+        productName: order?.productName || "Store Order Item",
+        quantity: Number(order?.quantity) || 1,
+        price: Number(pricing.finalAmount ?? order?.finalAmount ?? 1) || 1
+      }];
+
+  const orderItems = rawItems.map((item, idx) => {
+    const qty = Math.max(1, Math.round(Number(item.quantity ?? item.qty ?? 1) || 1));
+    const unitPrice = Math.max(1, Number(item.price ?? item.unitPrice ?? item.salePrice ?? 1) || 1);
+    const skuBase = String(item.sku || item.productId || `ITEM-${idx + 1}`)
+      .replace(/[^A-Za-z0-9_-]/g, "")
+      .slice(0, 40) || `ITEM-${idx + 1}`;
+    return {
+      name: String(item.productName || item.name || `Item ${idx + 1}`).trim().slice(0, 180),
+      sku: `${skuBase}-${idx + 1}`.slice(0, 48),
+      units: qty,
+      selling_price: Math.round(unitPrice * 100) / 100
+    };
+  });
+
+  const itemsSubtotal = Math.round(
+    orderItems.reduce((sum, it) => sum + it.selling_price * it.units, 0) * 100
+  ) / 100;
+
+  const shippingCharges = Math.max(0, Number(pricing.shipping || 0) || 0);
+  const baseDiscount = Math.max(0, Number(pricing.discount || 0) || 0);
+  const finalTotal = Math.max(
+    1,
+    Number(pricing.finalAmount ?? order?.finalAmount ?? (itemsSubtotal + shippingCharges - baseDiscount)) || itemsSubtotal
+  );
+
+  const payStatus = String(payment.status || "").toLowerCase();
+  const paidAmount = Math.max(0, Number(payment.paidAmount || 0) || 0);
+  const balanceAmount =
+    payment.balanceAmount !== undefined && payment.balanceAmount !== null
+      ? Math.max(0, Number(payment.balanceAmount) || 0)
+      : Math.max(0, finalTotal - paidAmount);
+
+  let paymentMethod = "COD";
+  let totalDiscount = baseDiscount;
+  let comment = String(order?.notes || "").trim();
+
+  if (payStatus === "paid" || (payStatus === "partial" && balanceAmount <= 0)) {
+    paymentMethod = "Prepaid";
+  } else if (payStatus === "partial" && paidAmount > 0) {
+    paymentMethod = "COD";
+    totalDiscount = Math.min(itemsSubtotal, Math.round((baseDiscount + paidAmount) * 100) / 100);
+    const partialNote = `Partially paid: INR ${paidAmount} received, INR ${balanceAmount} balance COD`;
+    comment = comment ? `${comment} | ${partialNote}` : partialNote;
+  } else {
+    paymentMethod = "COD";
+  }
+
+  return {
+    order_id: String(order?.orderNumber || orderId).slice(0, 50),
+    order_date: formatShiprocketDate(order?.createdAt),
+    pickup_location: config.pickupLocation || "Primary",
+    channel_id: "",
+    comment: comment.slice(0, 240),
+    billing_customer_name: first,
+    billing_last_name: last,
+    billing_address: billingAddress.slice(0, 190),
+    billing_address_2: "",
+    billing_city: billingCity.slice(0, 60),
+    billing_pincode: billingPincode || config.pickupPincode || "400001",
+    billing_state: billingState.slice(0, 60),
+    billing_country: "India",
+    billing_email: billingEmail.slice(0, 100),
+    billing_phone: billingPhone,
+    shipping_is_billing: true,
+    order_items: orderItems,
+    payment_method: paymentMethod,
+    shipping_charges: shippingCharges,
+    giftwrap_charges: 0,
+    transaction_charges: 0,
+    total_discount: totalDiscount,
+    sub_total: itemsSubtotal,
+    length: Number(config.defaultLength) || 15,
+    breadth: Number(config.defaultBreadth) || 12,
+    height: Number(config.defaultHeight) || 10,
+    weight: Number(config.defaultWeight) || 0.5
+  };
+}
+
+function mapShiprocketStatusToOrderStatus(srStatusRaw, awbCode, currentOrderStatus) {
+  const statusUpper = String(srStatusRaw || "").trim().toUpperCase();
+  const hasAwb = Boolean(String(awbCode || "").trim());
+
+  if (statusUpper.includes("DELIVERED") && !statusUpper.includes("UNDELIVERED") && !statusUpper.includes("RTO")) {
+    return "delivered";
+  }
+  if (statusUpper.includes("RTO") || statusUpper.includes("RETURN")) {
+    return "returned";
+  }
+  if (statusUpper.includes("CANCEL")) {
+    return "cancelled";
+  }
+  if (
+    statusUpper.includes("IN TRANSIT") ||
+    statusUpper.includes("IN-TRANSIT") ||
+    statusUpper.includes("OUT FOR DELIVERY") ||
+    statusUpper.includes("REACHED AT DESTINATION")
+  ) {
+    return "in-transit";
+  }
+  if (
+    hasAwb ||
+    statusUpper.includes("SHIPPED") ||
+    statusUpper.includes("PICKED UP") ||
+    statusUpper.includes("PICKUP SCHEDULED") ||
+    statusUpper.includes("OUT FOR PICKUP") ||
+    statusUpper.includes("MANIFEST") ||
+    statusUpper.includes("READY TO SHIP") ||
+    statusUpper.includes("AWB ASSIGNED")
+  ) {
+    return "shipped";
+  }
+
+  return currentOrderStatus || "confirmed";
+}
+
+async function updateOrderDocInDb(env, orderId, updatedOrder) {
+  const now = new Date().toISOString();
+  const toSave = {
+    ...updatedOrder,
+    updatedAt: now
+  };
+  delete toSave.id;
+
+  await env.DB.prepare(`
+    UPDATE documents
+    SET data = ?, updated_at = ?
+    WHERE collection = 'orders' AND id = ?
+  `)
+    .bind(JSON.stringify(toSave), now, orderId)
+    .run();
+
+  return { id: orderId, ...toSave };
+}
+
+async function pushOrderToShiprocket(env, orderId, order, providedConfig = null) {
+  const config = providedConfig || await loadShiprocketConfig(env);
+  if (!config.email || !config.password) {
+    throw new Error("Shiprocket API credentials are not configured in Admin Settings.");
+  }
+
+  const pincode = String(order?.customer?.pincode || "").replace(/\D/g, "");
+  if (!/^\d{6}$/.test(pincode)) {
+    throw new Error("Customer order requires a valid 6-digit pincode before syncing to Shiprocket.");
+  }
+
+  const payload = buildShiprocketOrderPayload(orderId, order, config);
+  const { resp, data } = await shiprocketRequest(env, config, "/orders/create/adhoc", {
+    method: "POST",
+    body: payload
+  });
+
+  if (!resp.ok || (!data?.order_id && !data?.shipment_id)) {
+    const errMsg =
+      data?.message ||
+      (data?.errors ? Object.values(data.errors).flat().join(" ") : "") ||
+      `Shiprocket rejected the order (${resp.status}).`;
+
+    const failedOrder = await updateOrderDocInDb(env, orderId, {
+      ...order,
+      shiprocket: {
+        ...(order.shiprocket || {}),
+        lastCheckedAt: new Date().toISOString(),
+        lastError: String(errMsg).slice(0, 300)
+      }
+    });
+    return { ok: false, error: errMsg, order: failedOrder };
+  }
+
+  const awbCode = String(data.awb_code || "").trim();
+  const courierName = String(data.courier_name || "").trim();
+  const srStatus = String(data.status || "NEW").trim();
+  const nextOrderStatus = mapShiprocketStatusToOrderStatus(srStatus, awbCode, order.orderStatus);
+  const now = new Date().toISOString();
+
+  const updated = await updateOrderDocInDb(env, orderId, {
+    ...order,
+    orderStatus: nextOrderStatus,
+    shiprocket: {
+      ...(order.shiprocket || {}),
+      orderId: data.order_id || null,
+      shipmentId: data.shipment_id || null,
+      channelOrderId: payload.order_id,
+      awbCode: awbCode || order.shiprocket?.awbCode || "",
+      courierName: courierName || order.shiprocket?.courierName || "",
+      status: srStatus,
+      statusCode: data.status_code ?? null,
+      trackingUrl: awbCode ? `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}` : (order.shiprocket?.trackingUrl || ""),
+      syncedAt: now,
+      lastCheckedAt: now,
+      lastError: ""
+    }
+  });
+
+  return { ok: true, order: updated, shiprocket: updated.shiprocket };
+}
+
+async function fetchShiprocketShipmentSnapshot(env, config, srOrderId, shipmentId) {
+  let orderShowData = null;
+  if (srOrderId) {
+    const res = await shiprocketRequest(
+      env,
+      config,
+      `/orders/show/${encodeURIComponent(String(srOrderId))}`,
+      { method: "GET" }
+    );
+    if (res.resp.ok && res.data?.data) {
+      orderShowData = res.data.data;
+    }
+  }
+
+  const shipmentsObj = orderShowData?.shipments;
+  const primaryShipment = Array.isArray(shipmentsObj)
+    ? shipmentsObj[0]
+    : (shipmentsObj && typeof shipmentsObj === "object" ? shipmentsObj : null);
+
+  let awbCode = String(primaryShipment?.awb || orderShowData?.awb_code || "").trim();
+  let courierName = String(primaryShipment?.courier || orderShowData?.courier_name || "").trim();
+  let srStatus = String(orderShowData?.status || primaryShipment?.status || "").trim();
+  let etd = String(primaryShipment?.etd || orderShowData?.etd || "").trim();
+  let trackUrl = String(primaryShipment?.track_url || "").trim();
+  const resolvedShipmentId = primaryShipment?.id || shipmentId || null;
+
+  // Fallback / enrichment via shipment tracking API if shipmentId exists
+  if (resolvedShipmentId && (!awbCode || !trackUrl || !srStatus)) {
+    try {
+      const trackRes = await shiprocketRequest(
+        env,
+        config,
+        `/courier/track/shipment/${encodeURIComponent(String(resolvedShipmentId))}`,
+        { method: "GET" }
+      );
+      const trackData = trackRes.data?.tracking_data;
+      const trackItem = Array.isArray(trackData?.shipment_track) ? trackData.shipment_track[0] : null;
+      if (trackItem) {
+        awbCode = awbCode || String(trackItem.awb_code || "").trim();
+        courierName = courierName || String(trackItem.courier_name || "").trim();
+        srStatus = String(trackItem.current_status || srStatus || "").trim();
+        etd = etd || String(trackItem.edd || trackData?.etd || "").trim();
+      }
+      if (trackData?.track_url) {
+        trackUrl = String(trackData.track_url).trim();
+      }
+    } catch {
+      // keep orderShowData
+    }
+  }
+
+  if (!trackUrl && awbCode) {
+    trackUrl = `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}`;
+  }
+
+  return {
+    found: Boolean(orderShowData || awbCode || srStatus),
+    shipmentId: resolvedShipmentId,
+    awbCode,
+    courierName,
+    srStatus,
+    etd,
+    trackUrl
+  };
+}
+
+async function refreshSingleOrderShiprocketStatus(env, config, orderId, order) {
+  const sr = order?.shiprocket;
+  if (!sr?.orderId && !sr?.shipmentId) {
+    return { orderId, updated: false, skipped: true, order };
+  }
+
+  const snap = await fetchShiprocketShipmentSnapshot(env, config, sr.orderId, sr.shipmentId);
+  if (!snap.found) {
+    return { orderId, updated: false, order };
+  }
+
+  const nextOrderStatus = mapShiprocketStatusToOrderStatus(
+    snap.srStatus,
+    snap.awbCode,
+    order.orderStatus
+  );
+
+  const now = new Date().toISOString();
+  const changed =
+    nextOrderStatus !== order.orderStatus ||
+    snap.awbCode !== (sr.awbCode || "") ||
+    snap.courierName !== (sr.courierName || "") ||
+    snap.srStatus !== (sr.status || "") ||
+    snap.trackUrl !== (sr.trackingUrl || "") ||
+    snap.etd !== (sr.etd || "");
+
+  const updatedOrder = await updateOrderDocInDb(env, orderId, {
+    ...order,
+    orderStatus: nextOrderStatus,
+    shiprocket: {
+      ...sr,
+      shipmentId: snap.shipmentId || sr.shipmentId || null,
+      awbCode: snap.awbCode || sr.awbCode || "",
+      courierName: snap.courierName || sr.courierName || "",
+      status: snap.srStatus || sr.status || "",
+      etd: snap.etd || sr.etd || "",
+      trackingUrl: snap.trackUrl || sr.trackingUrl || "",
+      lastCheckedAt: now,
+      lastError: ""
+    }
+  });
+
+  return {
+    orderId,
+    updated: changed,
+    previousStatus: order.orderStatus || "",
+    orderStatus: nextOrderStatus,
+    order: updatedOrder
+  };
+}
+
+async function handleShiprocketApi(request, env, url) {
+  if (!env.DB) {
+    return json({ error: "Database is not configured." }, 503);
+  }
+
+  const path = url.pathname;
+
+  /* 1. PUBLIC PINCODE DELIVERY TIME CHECKER */
+  if (path === "/api/shiprocket/serviceability") {
+    if (request.method !== "GET") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const deliveryPincode = String(url.searchParams.get("pincode") || "").replace(/\D/g, "");
+    if (!/^\d{6}$/.test(deliveryPincode)) {
+      return json({ error: "Please enter a valid 6-digit Indian pincode." }, 400);
+    }
+
+    const config = await loadShiprocketConfig(env);
+    if (!config.enabled || !config.email || !config.password) {
+      return json({
+        configured: false,
+        serviceable: false,
+        pincode: deliveryPincode,
+        message: "Delivery time check is not configured yet. Connect Shiprocket in Admin Settings."
+      });
+    }
+
+    if (!/^\d{6}$/.test(config.pickupPincode)) {
+      return json({
+        configured: false,
+        serviceable: false,
+        pincode: deliveryPincode,
+        message: "Pickup pincode is not configured yet in Admin Settings."
+      });
+    }
+
+    const reqWeight = Number(url.searchParams.get("weight"));
+    const weight = Number.isFinite(reqWeight) && reqWeight >= 0.05 && reqWeight <= 50
+      ? reqWeight
+      : config.defaultWeight;
+
+    try {
+      const qs = new URLSearchParams({
+        pickup_postcode: config.pickupPincode,
+        delivery_postcode: deliveryPincode,
+        weight: String(weight),
+        cod: "0"
+      });
+
+      const { resp, data } = await shiprocketRequest(
+        env,
+        config,
+        `/courier/serviceability/?${qs.toString()}`,
+        { method: "GET" }
+      );
+
+      if (!resp.ok) {
+        return json({
+          configured: true,
+          serviceable: false,
+          pincode: deliveryPincode,
+          message: data?.message || "Could not check delivery availability right now."
+        }, 502);
+      }
+
+      const couriers = Array.isArray(data?.data?.available_courier_companies)
+        ? data.data.available_courier_companies
+        : [];
+
+      if (!couriers.length) {
+        return json({
+          configured: true,
+          serviceable: false,
+          pincode: deliveryPincode,
+          message: "Sorry, delivery is currently not serviceable at this pincode."
+        });
+      }
+
+      const parsedCouriers = couriers
+        .map((c) => {
+          const days = Number(c.estimated_delivery_days);
+          return {
+            name: String(c.courier_name || "Standard Courier").trim(),
+            days: Number.isFinite(days) && days > 0 ? Math.round(days) : null,
+            etd: String(c.etd || "").trim(),
+            cod: Number(c.cod) === 1,
+            rate: Number(c.rate) || 0,
+            city: String(c.city || "").trim(),
+            state: String(c.state || "").trim(),
+            isRecommended: Number(c.courier_company_id) === Number(data?.data?.recommended_courier_company_id)
+          };
+        })
+        .sort((a, b) => {
+          if (a.days !== null && b.days !== null && a.days !== b.days) return a.days - b.days;
+          if (a.isRecommended !== b.isRecommended) return a.isRecommended ? -1 : 1;
+          return a.rate - b.rate;
+        });
+
+      const fastest = parsedCouriers[0];
+      const codAvailable = parsedCouriers.some((c) => c.cod);
+      const validDays = parsedCouriers.map((c) => c.days).filter((d) => d !== null);
+      const minDays = validDays.length ? Math.min(...validDays) : null;
+      const maxDays = validDays.length
+        ? Math.min(Math.max(...validDays), (minDays || 3) + 2)
+        : null;
+
+      return new Response(JSON.stringify({
+        configured: true,
+        serviceable: true,
+        pincode: deliveryPincode,
+        city: fastest.city || "",
+        state: fastest.state || "",
+        codAvailable,
+        estimatedDaysMin: minDays,
+        estimatedDaysMax: maxDays,
+        estimatedDeliveryDate: fastest.etd || "",
+        fastestCourier: fastest.name,
+        couriers: parsedCouriers.slice(0, 3)
+      }), {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=300"
+        }
+      });
+    } catch (err) {
+      return json({
+        configured: true,
+        serviceable: false,
+        pincode: deliveryPincode,
+        message: err?.message || "Unable to reach Shiprocket right now."
+      }, 502);
+    }
+  }
+
+  /* 2. SHIPROCKET REAL-TIME WEBHOOK */
+  if (path === "/api/shiprocket/webhook") {
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const config = await loadShiprocketConfig(env);
+    if (config.webhookSecret) {
+      const providedSecret =
+        request.headers.get("x-api-key") ||
+        request.headers.get("x-shiprocket-token") ||
+        (request.headers.get("authorization") || "").replace(/^Bearer\s+/i, "").trim();
+
+      if (!providedSecret || !timingSafeEqualString(providedSecret, config.webhookSecret)) {
+        return json({ error: "Unauthorized webhook request." }, 401);
+      }
+    }
+
+    const payload = await readBody(request);
+    if (!payload || typeof payload !== "object") {
+      return json({ error: "Invalid webhook payload." }, 400);
+    }
+
+    const srOrderId = String(payload.sr_order_id || payload.order_id || "").trim();
+    const channelOrderId = String(payload.channel_order_id || payload.order_id || "").trim();
+    const shipmentId = String(payload.shipment_id || "").trim();
+    const awbCode = String(payload.awb || payload.awb_code || "").trim();
+    const courierName = String(payload.courier_name || "").trim();
+    const srStatus = String(payload.current_status || payload.shipment_status || payload.status || "").trim();
+    const etd = String(payload.etd || "").trim();
+
+    const rows = await env.DB.prepare(
+      "SELECT id, data FROM documents WHERE collection = 'orders' ORDER BY created_at DESC LIMIT 500"
+    ).all();
+
+    let matchedRow = null;
+    let matchedOrder = null;
+
+    for (const row of rows.results || []) {
+      try {
+        const doc = JSON.parse(row.data);
+        const docSrOrderId = String(doc?.shiprocket?.orderId || "");
+        const docSrShipId = String(doc?.shiprocket?.shipmentId || "");
+        const docOrderNum = String(doc?.orderNumber || "");
+
+        if (
+          (srOrderId && docSrOrderId && docSrOrderId === srOrderId) ||
+          (shipmentId && docSrShipId && docSrShipId === shipmentId) ||
+          (channelOrderId && docOrderNum && docOrderNum === channelOrderId)
+        ) {
+          matchedRow = row;
+          matchedOrder = doc;
+          break;
+        }
+      } catch {
+        // skip
+      }
+    }
+
+    if (!matchedRow || !matchedOrder) {
+      return json({ ok: true, matched: false });
+    }
+
+    const nextOrderStatus = mapShiprocketStatusToOrderStatus(
+      srStatus,
+      awbCode || matchedOrder.shiprocket?.awbCode,
+      matchedOrder.orderStatus
+    );
+
+    const now = new Date().toISOString();
+    const resolvedAwb = awbCode || matchedOrder.shiprocket?.awbCode || "";
+    const trackingUrl = resolvedAwb
+      ? `https://shiprocket.co/tracking/${encodeURIComponent(resolvedAwb)}`
+      : (matchedOrder.shiprocket?.trackingUrl || "");
+
+    await updateOrderDocInDb(env, matchedRow.id, {
+      ...matchedOrder,
+      orderStatus: nextOrderStatus,
+      shiprocket: {
+        ...(matchedOrder.shiprocket || {}),
+        orderId: matchedOrder.shiprocket?.orderId || srOrderId || null,
+        shipmentId: matchedOrder.shiprocket?.shipmentId || shipmentId || null,
+        awbCode: resolvedAwb,
+        courierName: courierName || matchedOrder.shiprocket?.courierName || "",
+        status: srStatus || matchedOrder.shiprocket?.status || "",
+        etd: etd || matchedOrder.shiprocket?.etd || "",
+        trackingUrl,
+        lastCheckedAt: now,
+        lastWebhookAt: now,
+        lastError: ""
+      }
+    });
+
+    return json({ ok: true, matched: true, orderId: matchedRow.id, orderStatus: nextOrderStatus });
+  }
+
+  /* 3. ADMIN-ONLY SHIPROCKET ENDPOINTS */
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ error: "Admin authentication required." }, 401);
+  }
+
+  if (request.method !== "GET" && !shiprocketOriginAllowed(request, url)) {
+    return json({ error: "Cross-origin request blocked." }, 403);
+  }
+
+  /* 3A. GET / POST /api/shiprocket/settings */
+  if (path === "/api/shiprocket/settings") {
+    if (request.method === "GET") {
+      const cfg = await loadShiprocketConfig(env);
+      return json({
+        enabled: cfg.enabled,
+        autoSyncOrders: cfg.autoSyncOrders,
+        email: cfg.email,
+        hasPassword: Boolean(cfg.password),
+        pickupLocation: cfg.pickupLocation,
+        pickupPincode: cfg.pickupPincode,
+        defaultWeight: cfg.defaultWeight,
+        defaultLength: cfg.defaultLength,
+        defaultBreadth: cfg.defaultBreadth,
+        defaultHeight: cfg.defaultHeight,
+        hasWebhookSecret: Boolean(cfg.webhookSecret),
+        webhookUrl: `${url.origin}/api/shiprocket/webhook`,
+        updatedAt: cfg.updatedAt
+      });
+    }
+
+    if (request.method === "POST") {
+      const body = await readBody(request);
+      const existing = await loadShiprocketConfig(env);
+
+      const email = body.email !== undefined ? String(body.email || "").trim() : existing.email;
+      const incomingPassword = typeof body.password === "string" ? body.password : "";
+      const password = body.clearPassword
+        ? ""
+        : (incomingPassword.trim() ? incomingPassword : existing.password);
+
+      const incomingSecret = typeof body.webhookSecret === "string" ? body.webhookSecret : "";
+      const webhookSecret = body.clearWebhookSecret
+        ? ""
+        : (incomingSecret.trim() ? incomingSecret.trim() : existing.webhookSecret);
+
+      const pickupLocation =
+        body.pickupLocation !== undefined
+          ? (String(body.pickupLocation || "").trim() || "Primary")
+          : existing.pickupLocation;
+
+      const pickupPincode =
+        body.pickupPincode !== undefined
+          ? String(body.pickupPincode || "").replace(/\D/g, "").slice(0, 6)
+          : existing.pickupPincode;
+
+      const defaultWeight = Math.max(0.05, Math.min(50, Number(body.defaultWeight ?? existing.defaultWeight) || 0.5));
+      const defaultLength = Math.max(1, Math.min(200, Number(body.defaultLength ?? existing.defaultLength) || 15));
+      const defaultBreadth = Math.max(1, Math.min(200, Number(body.defaultBreadth ?? existing.defaultBreadth) || 12));
+      const defaultHeight = Math.max(1, Math.min(200, Number(body.defaultHeight ?? existing.defaultHeight) || 10));
+
+      const nextConfig = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : existing.enabled,
+        autoSyncOrders: body.autoSyncOrders !== undefined ? Boolean(body.autoSyncOrders) : existing.autoSyncOrders,
+        email,
+        password,
+        pickupLocation,
+        pickupPincode,
+        defaultWeight,
+        defaultLength,
+        defaultBreadth,
+        defaultHeight,
+        webhookSecret,
+        updatedAt: new Date().toISOString()
+      };
+
+      if (body.action === "test") {
+        try {
+          const token = await loginShiprocket(nextConfig.email, nextConfig.password);
+          let pickupLocations = [];
+          try {
+            const pickResp = await fetch(`${SHIPROCKET_API_BASE}/settings/company/pickup`, {
+              method: "GET",
+              headers: {
+                "authorization": `Bearer ${token}`,
+                "accept": "application/json"
+              }
+            });
+            const pickData = await pickResp.json().catch(() => null);
+            const list = Array.isArray(pickData?.data?.shipping_address)
+              ? pickData.data.shipping_address
+              : [];
+            pickupLocations = list.map((loc) => ({
+              name: String(loc.pickup_location || "").trim(),
+              pincode: String(loc.pin_code || "").trim(),
+              city: String(loc.city || "").trim(),
+              state: String(loc.state || "").trim()
+            })).filter((l) => l.name);
+          } catch {
+            // non-fatal
+          }
+
+          return json({
+            ok: true,
+            connected: true,
+            message: pickupLocations.length
+              ? `Connected to Shiprocket! Found ${pickupLocations.length} pickup location(s).`
+              : "Connected to Shiprocket API successfully!",
+            pickupLocations
+          });
+        } catch (err) {
+          return json({
+            ok: false,
+            connected: false,
+            error: err?.message || "Shiprocket connection test failed."
+          }, 400);
+        }
+      }
+
+      if (nextConfig.pickupPincode && !/^\d{6}$/.test(nextConfig.pickupPincode)) {
+        return json({ error: "Pickup pincode must be a valid 6-digit Indian pincode." }, 400);
+      }
+
+      await savePrivateDoc(env, SHIPROCKET_CONFIG_ID, nextConfig);
+      if (email !== existing.email || incomingPassword.trim()) {
+        await clearShiprocketTokenCache(env);
+      }
+
+      return json({
+        ok: true,
+        enabled: nextConfig.enabled,
+        autoSyncOrders: nextConfig.autoSyncOrders,
+        email: nextConfig.email,
+        hasPassword: Boolean(nextConfig.password),
+        pickupLocation: nextConfig.pickupLocation,
+        pickupPincode: nextConfig.pickupPincode,
+        defaultWeight: nextConfig.defaultWeight,
+        defaultLength: nextConfig.defaultLength,
+        defaultBreadth: nextConfig.defaultBreadth,
+        defaultHeight: nextConfig.defaultHeight,
+        hasWebhookSecret: Boolean(nextConfig.webhookSecret),
+        webhookUrl: `${url.origin}/api/shiprocket/webhook`,
+        updatedAt: nextConfig.updatedAt
+      });
+    }
+
+    return json({ error: "Method not allowed." }, 405);
+  }
+
+  /* 3B. POST /api/shiprocket/orders/sync */
+  if (path === "/api/shiprocket/orders/sync") {
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const body = await readBody(request);
+    const orderId = safeId(body.orderId, 120);
+    if (!orderId) {
+      return json({ error: "Valid orderId is required." }, 400);
+    }
+
+    const row = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = 'orders' AND id = ?"
+    )
+      .bind(orderId)
+      .first();
+
+    if (!row?.data) {
+      return json({ error: "Order not found." }, 404);
+    }
+
+    let order;
+    try {
+      order = JSON.parse(row.data);
+    } catch {
+      return json({ error: "Invalid order record." }, 500);
+    }
+
+    if (order?.shiprocket?.orderId && !body.force) {
+      return json({
+        ok: true,
+        alreadySynced: true,
+        order: { id: orderId, ...order }
+      });
+    }
+
+    try {
+      const result = await pushOrderToShiprocket(env, orderId, order);
+      if (!result.ok) {
+        return json({ ok: false, error: result.error, order: result.order }, 400);
+      }
+      return json({ ok: true, order: result.order, shiprocket: result.shiprocket });
+    } catch (err) {
+      return json({ ok: false, error: err?.message || "Failed to sync order to Shiprocket." }, 400);
+    }
+  }
+
+  /* 3C. POST /api/shiprocket/orders/refresh */
+  if (path === "/api/shiprocket/orders/refresh") {
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const config = await loadShiprocketConfig(env);
+    if (!config.enabled || !config.email || !config.password) {
+      return json({
+        ok: true,
+        configured: false,
+        checked: 0,
+        updated: 0,
+        results: []
+      });
+    }
+
+    const body = await readBody(request);
+    const singleOrderId = safeId(body.orderId, 120);
+    const targets = [];
+
+    if (singleOrderId) {
+      const row = await env.DB.prepare(
+        "SELECT id, data FROM documents WHERE collection = 'orders' AND id = ?"
+      )
+        .bind(singleOrderId)
+        .first();
+      if (row?.data) {
+        try {
+          targets.push({ id: row.id, order: JSON.parse(row.data) });
+        } catch {
+          // ignore
+        }
+      }
+    } else {
+      const rows = await env.DB.prepare(
+        "SELECT id, data FROM documents WHERE collection = 'orders' ORDER BY created_at DESC LIMIT 120"
+      ).all();
+
+      const terminal = new Set(["delivered", "cancelled", "returned"]);
+      for (const row of rows.results || []) {
+        try {
+          const doc = JSON.parse(row.data);
+          if (
+            (doc?.shiprocket?.orderId || doc?.shiprocket?.shipmentId) &&
+            !terminal.has(String(doc.orderStatus || "").toLowerCase())
+          ) {
+            targets.push({ id: row.id, order: doc });
+          }
+        } catch {
+          // ignore
+        }
+        if (targets.length >= 20) break;
+      }
+    }
+
+    const results = [];
+    let updatedCount = 0;
+
+    for (const target of targets) {
+      try {
+        const res = await refreshSingleOrderShiprocketStatus(
+          env,
+          config,
+          target.id,
+          target.order
+        );
+        if (res.updated) updatedCount++;
+        results.push(res);
+      } catch (err) {
+        results.push({
+          orderId: target.id,
+          updated: false,
+          error: err?.message || "Refresh failed"
+        });
+      }
+    }
+
+    return json({
+      ok: true,
+      configured: true,
+      checked: targets.length,
+      updated: updatedCount,
+      results
+    });
+  }
+
+  return json({ error: "Not found." }, 404);
 }

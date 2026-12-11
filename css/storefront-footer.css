@@ -1,0 +1,244 @@
+/* ============================================================================
+   STOREFRONT FOOTER (SITE SETTINGS SYNCED — DARK & LIGHT THEMES)
+   ============================================================================ */
+
+.site-footer {
+  --sf-bg: #0c0c0f;
+  --sf-surface: #141418;
+  --sf-border: rgba(255, 255, 255, 0.09);
+  --sf-text: #f4f4f6;
+  --sf-muted: #a1a1aa;
+  --sf-link: #d4d4d8;
+  --sf-link-hover: #ffffff;
+  --sf-accent: #f59e0b;
+
+  width: 100%;
+  background: var(--sf-bg);
+  color: var(--sf-text);
+  border-top: 1px solid var(--sf-border);
+  margin-top: 56px;
+  font-family: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+html[data-theme="light"] .site-footer {
+  --sf-bg: #f6f4f0;
+  --sf-surface: #ffffff;
+  --sf-border: rgba(24, 24, 27, 0.1);
+  --sf-text: #18181b;
+  --sf-muted: #52525b;
+  --sf-link: #3f3f46;
+  --sf-link-hover: #09090b;
+  --sf-accent: #b45309;
+}
+
+.site-footer-inner {
+  max-width: 1220px;
+  margin: 0 auto;
+  padding: 52px 24px 32px;
+}
+
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(260px, 1.45fr) repeat(3, minmax(150px, 1fr));
+  gap: 36px 40px;
+  align-items: start;
+}
+
+/* BRAND COLUMN */
+
+.sf-brand {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sf-logo-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  text-decoration: none;
+  color: var(--sf-text);
+  width: fit-content;
+}
+
+.sf-logo-img {
+  display: block;
+  max-height: 44px;
+  max-width: 190px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.sf-brand-name {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--sf-text);
+  line-height: 1.25;
+}
+
+.sf-brand-desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--sf-muted);
+  max-width: 38ch;
+}
+
+.sf-brand-note {
+  margin: 2px 0 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--sf-link);
+}
+
+/* LINK & CONTACT COLUMNS */
+
+.sf-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sf-col-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--sf-text);
+}
+
+.sf-link-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sf-link-list a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--sf-link);
+  text-decoration: none;
+  font-size: 14px;
+  line-height: 1.45;
+  transition: color 0.16s ease;
+}
+
+.sf-link-list a:hover {
+  color: var(--sf-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.sf-contact-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.sf-contact-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sf-contact-label {
+  font-size: 12px;
+  color: var(--sf-muted);
+}
+
+.sf-contact-value {
+  color: var(--sf-link);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
+  word-break: break-word;
+  transition: color 0.16s ease;
+}
+
+.sf-contact-value:hover {
+  color: var(--sf-link-hover);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+/* BOTTOM COPYRIGHT BAR */
+
+.site-footer-bottom {
+  margin-top: 40px;
+  padding-top: 22px;
+  border-top: 1px solid var(--sf-border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  font-size: 13px;
+  color: var(--sf-muted);
+}
+
+.sf-copyright {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sf-credit {
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sf-credit a {
+  color: var(--sf-text);
+  font-weight: 600;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+
+.sf-credit a:hover {
+  color: var(--sf-accent);
+  border-bottom-color: var(--sf-accent);
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 960px) {
+  .site-footer-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 28px;
+  }
+
+  .sf-brand {
+    grid-column: 1 / -1;
+  }
+
+  .sf-brand-desc {
+    max-width: 60ch;
+  }
+}
+
+@media (max-width: 640px) {
+  .site-footer-inner {
+    padding: 40px 18px 92px;
+  }
+
+  .site-footer-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+
+  .site-footer-bottom {
+    margin-top: 30px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+}

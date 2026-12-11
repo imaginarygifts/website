@@ -782,6 +782,150 @@
         </form>
 
         <!-- =========================================
+             SHIPROCKET SHIPPING INTEGRATION (PRIVATE)
+        ========================================== -->
+
+        <div class="settings-card shiprocket-card" id="shiprocketSettingsCard">
+
+            <div class="settings-card-header shiprocket-card-head">
+                <div>
+                    <h2>Shiprocket Shipping Integration</h2>
+                    <p>
+                        Connect your Shiprocket API account to show live pincode delivery times on product pages, auto-sync orders to Shiprocket, and auto-update order status to Shipped once dispatched.
+                    </p>
+                </div>
+                <span class="shiprocket-status-badge" id="shiprocketStatusBadge">Not Connected</span>
+            </div>
+
+            <div class="shiprocket-toggles">
+                <label class="shiprocket-toggle-row">
+                    <input type="checkbox" id="shiprocketEnabled">
+                    <span>
+                        <strong>Enable Shiprocket Integration</strong>
+                        <small>Enables pincode delivery estimates on product pages and Shiprocket order syncing.</small>
+                    </span>
+                </label>
+
+                <label class="shiprocket-toggle-row">
+                    <input type="checkbox" id="shiprocketAutoSync" checked>
+                    <span>
+                        <strong>Auto-Sync New Orders to Shiprocket</strong>
+                        <small>Automatically creates orders in Shiprocket when placed so you only enter final box dimensions and select a courier.</small>
+                    </span>
+                </label>
+            </div>
+
+            <div class="shiprocket-grid-2">
+                <div class="form-group">
+                    <label for="shiprocketEmail">Shiprocket API User Email</label>
+                    <input
+                        type="email"
+                        id="shiprocketEmail"
+                        placeholder="api-user@yourdomain.com"
+                        autocomplete="off"
+                    >
+                    <small>Create an API user in Shiprocket &rarr; Settings &rarr; API &rarr; Configure.</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="shiprocketPassword">
+                        Shiprocket API Password
+                        <span class="shiprocket-saved-hint" id="shiprocketPasswordHint"></span>
+                    </label>
+                    <input
+                        type="password"
+                        id="shiprocketPassword"
+                        placeholder="Enter API user password"
+                        autocomplete="new-password"
+                    >
+                    <small>Stored privately on the server. Leave blank to keep your saved password.</small>
+                </div>
+            </div>
+
+            <div class="shiprocket-grid-2">
+                <div class="form-group">
+                    <label for="shiprocketPickupLocation">Pickup Location Name</label>
+                    <input
+                        type="text"
+                        id="shiprocketPickupLocation"
+                        placeholder="Primary"
+                    >
+                    <small>Exact pickup address nickname configured in Shiprocket (usually <strong>Primary</strong>).</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="shiprocketPickupPincode">Pickup Pincode (6 Digits)</label>
+                    <input
+                        type="text"
+                        id="shiprocketPickupPincode"
+                        placeholder="400001"
+                        inputmode="numeric"
+                        maxlength="6"
+                    >
+                    <small>Your warehouse/dispatch pincode used to calculate customer delivery times.</small>
+                </div>
+            </div>
+
+            <div id="shiprocketPickupSuggestions" class="shiprocket-pickup-suggestions hidden"></div>
+
+            <div class="shiprocket-grid-4">
+                <div class="form-group">
+                    <label for="shiprocketWeight">Default Weight (kg)</label>
+                    <input type="number" id="shiprocketWeight" step="0.05" min="0.05" max="50" value="0.5">
+                </div>
+                <div class="form-group">
+                    <label for="shiprocketLength">Length (cm)</label>
+                    <input type="number" id="shiprocketLength" step="1" min="1" max="200" value="15">
+                </div>
+                <div class="form-group">
+                    <label for="shiprocketBreadth">Breadth (cm)</label>
+                    <input type="number" id="shiprocketBreadth" step="1" min="1" max="200" value="12">
+                </div>
+                <div class="form-group">
+                    <label for="shiprocketHeight">Height (cm)</label>
+                    <input type="number" id="shiprocketHeight" step="1" min="1" max="200" value="10">
+                </div>
+            </div>
+
+            <div class="shiprocket-webhook-box">
+                <div class="form-group">
+                    <label for="shiprocketWebhookUrl">Instant Shipment Status Webhook URL (Optional)</label>
+                    <div class="shiprocket-copy-row">
+                        <input type="text" id="shiprocketWebhookUrl" readonly>
+                        <button type="button" id="copyShiprocketWebhookBtn" class="shiprocket-btn-secondary">Copy</button>
+                    </div>
+                    <small>Add this URL in Shiprocket &rarr; Settings &rarr; Webhooks for instant status updates (orders also auto-refresh when opened in Admin Orders).</small>
+                </div>
+
+                <div class="form-group">
+                    <label for="shiprocketWebhookSecret">
+                        Webhook Secret Token (Optional)
+                        <span class="shiprocket-saved-hint" id="shiprocketWebhookHint"></span>
+                    </label>
+                    <input
+                        type="password"
+                        id="shiprocketWebhookSecret"
+                        placeholder="Optional token matching Shiprocket x-api-key header"
+                        autocomplete="new-password"
+                    >
+                    <small>Leave blank to keep existing token, or set the same token in Shiprocket Webhook settings.</small>
+                </div>
+            </div>
+
+            <div class="shiprocket-actions">
+                <button type="button" id="testShiprocketBtn" class="shiprocket-btn-secondary">
+                    Test Connection
+                </button>
+                <button type="button" id="saveShiprocketBtn" class="shiprocket-btn-primary">
+                    Save Shiprocket Settings
+                </button>
+            </div>
+
+            <div id="shiprocketMessage" class="settings-message"></div>
+
+        </div>
+
+        <!-- =========================================
              DANGER ZONE — DELETE ALL PRODUCTS
         ========================================== -->
 

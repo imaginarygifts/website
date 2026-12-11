@@ -738,6 +738,38 @@
                 class="product-details"
             ></section>
 
+            <!-- PINCODE DELIVERY TIME CHECKER (SHIPROCKET) -->
+            <section
+                id="pincodeDeliveryCard"
+                class="pincode-delivery-card"
+                aria-label="Check delivery time by pincode"
+            >
+                <div class="pincode-card-head">
+                    <i class="fa-solid fa-truck-fast" aria-hidden="true"></i>
+                    <span>Check Delivery Time</span>
+                </div>
+                <form id="pincodeCheckForm" class="pincode-form" novalidate>
+                    <input
+                        type="text"
+                        id="pincodeInput"
+                        class="pincode-input"
+                        inputmode="numeric"
+                        maxlength="6"
+                        placeholder="Enter 6-digit delivery pincode"
+                        aria-label="Delivery pincode"
+                        autocomplete="postal-code"
+                    />
+                    <button
+                        type="submit"
+                        id="pincodeCheckBtn"
+                        class="pincode-check-btn"
+                    >
+                        Check
+                    </button>
+                </form>
+                <div id="pincodeResult" class="pincode-result hidden" role="status" aria-live="polite"></div>
+            </section>
+
             <!-- PRODUCT ACTION BAR (INLINE ON DESKTOP, STICKY BOTTOM ON MOBILE) -->
             <div class="sticky-order">
 

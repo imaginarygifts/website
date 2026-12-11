@@ -42,6 +42,7 @@ import {
 } from "./seo-utils.js";
 import "./storefront-tracker.js";
 import "./storefront-chat.js";
+import { renderStorefrontFooter } from "./storefront-footer.js";
 
 
 /*==================================================
@@ -596,6 +597,13 @@ function applySiteSettings(settings) {
     ==============================================*/
 
     applyFrontendTheme(settings.frontendTheme);
+
+
+    /*==============================================
+        STOREFRONT FOOTER
+    ==============================================*/
+
+    renderStorefrontFooter(settings);
 
 }
 

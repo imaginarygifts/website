@@ -1068,9 +1068,244 @@ document.addEventListener("keydown", event => {
 
 
 /*==================================================
+    SHIPROCKET SETTINGS (PRIVATE SERVER ENDPOINT)
+==================================================*/
+
+const shiprocketEnabledInput = document.getElementById("shiprocketEnabled");
+const shiprocketAutoSyncInput = document.getElementById("shiprocketAutoSync");
+const shiprocketEmailInput = document.getElementById("shiprocketEmail");
+const shiprocketPasswordInput = document.getElementById("shiprocketPassword");
+const shiprocketPasswordHint = document.getElementById("shiprocketPasswordHint");
+const shiprocketPickupLocationInput = document.getElementById("shiprocketPickupLocation");
+const shiprocketPickupPincodeInput = document.getElementById("shiprocketPickupPincode");
+const shiprocketPickupSuggestions = document.getElementById("shiprocketPickupSuggestions");
+const shiprocketWeightInput = document.getElementById("shiprocketWeight");
+const shiprocketLengthInput = document.getElementById("shiprocketLength");
+const shiprocketBreadthInput = document.getElementById("shiprocketBreadth");
+const shiprocketHeightInput = document.getElementById("shiprocketHeight");
+const shiprocketWebhookUrlInput = document.getElementById("shiprocketWebhookUrl");
+const shiprocketWebhookSecretInput = document.getElementById("shiprocketWebhookSecret");
+const shiprocketWebhookHint = document.getElementById("shiprocketWebhookHint");
+const shiprocketStatusBadge = document.getElementById("shiprocketStatusBadge");
+const copyShiprocketWebhookBtn = document.getElementById("copyShiprocketWebhookBtn");
+const testShiprocketBtn = document.getElementById("testShiprocketBtn");
+const saveShiprocketBtn = document.getElementById("saveShiprocketBtn");
+const shiprocketMessageEl = document.getElementById("shiprocketMessage");
+
+function showShiprocketMessage(text, type = "info") {
+    if (!shiprocketMessageEl) return;
+    shiprocketMessageEl.textContent = text;
+    shiprocketMessageEl.className = `settings-message ${type}`;
+}
+
+function updateShiprocketStatusUi(cfg) {
+    if (!shiprocketStatusBadge) return;
+    const isConnected = Boolean(cfg?.enabled && cfg?.email && cfg?.hasPassword);
+    shiprocketStatusBadge.textContent = isConnected ? "Connected" : "Not Connected";
+    shiprocketStatusBadge.classList.toggle("is-active", isConnected);
+
+    if (shiprocketPasswordHint) {
+        shiprocketPasswordHint.textContent = cfg?.hasPassword ? "(Saved)" : "";
+    }
+    if (shiprocketWebhookHint) {
+        shiprocketWebhookHint.textContent = cfg?.hasWebhookSecret ? "(Token Saved)" : "";
+    }
+}
+
+function collectShiprocketFormPayload(extra = {}) {
+    return {
+        enabled: Boolean(shiprocketEnabledInput?.checked),
+        autoSyncOrders: Boolean(shiprocketAutoSyncInput?.checked),
+        email: (shiprocketEmailInput?.value || "").trim(),
+        password: shiprocketPasswordInput?.value || "",
+        pickupLocation: (shiprocketPickupLocationInput?.value || "").trim() || "Primary",
+        pickupPincode: (shiprocketPickupPincodeInput?.value || "").replace(/\D/g, "").slice(0, 6),
+        defaultWeight: Number(shiprocketWeightInput?.value || 0.5) || 0.5,
+        defaultLength: Number(shiprocketLengthInput?.value || 15) || 15,
+        defaultBreadth: Number(shiprocketBreadthInput?.value || 12) || 12,
+        defaultHeight: Number(shiprocketHeightInput?.value || 10) || 10,
+        webhookSecret: (shiprocketWebhookSecretInput?.value || "").trim(),
+        ...extra
+    };
+}
+
+function renderPickupLocationSuggestions(locations) {
+    if (!shiprocketPickupSuggestions) return;
+    shiprocketPickupSuggestions.innerHTML = "";
+    if (!Array.isArray(locations) || !locations.length) {
+        shiprocketPickupSuggestions.classList.add("hidden");
+        return;
+    }
+
+    const label = document.createElement("div");
+    label.textContent = "Detected Shiprocket Pickup Locations (click to fill):";
+    const list = document.createElement("div");
+    list.className = "shiprocket-pickup-list";
+
+    locations.forEach(loc => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "shiprocket-pickup-btn";
+        const detail = [loc.name, loc.pincode ? `(${loc.pincode})` : "", loc.city]
+            .filter(Boolean)
+            .join(" ");
+        btn.textContent = detail;
+        btn.addEventListener("click", () => {
+            if (shiprocketPickupLocationInput && loc.name) {
+                shiprocketPickupLocationInput.value = loc.name;
+            }
+            if (shiprocketPickupPincodeInput && loc.pincode) {
+                shiprocketPickupPincodeInput.value = String(loc.pincode).replace(/\D/g, "").slice(0, 6);
+            }
+            showShiprocketMessage(
+                `Selected pickup location "${loc.name}". Click Save Shiprocket Settings to apply.`,
+                "info"
+            );
+        });
+        list.appendChild(btn);
+    });
+
+    shiprocketPickupSuggestions.appendChild(label);
+    shiprocketPickupSuggestions.appendChild(list);
+    shiprocketPickupSuggestions.classList.remove("hidden");
+}
+
+async function loadShiprocketSettings() {
+    if (!shiprocketEmailInput) return;
+    try {
+        const resp = await fetch("/api/shiprocket/settings", {
+            method: "GET",
+            credentials: "include",
+            headers: { "X-Requested-With": "XMLHttpRequest" }
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data) return;
+
+        if (shiprocketEnabledInput) shiprocketEnabledInput.checked = Boolean(data.enabled);
+        if (shiprocketAutoSyncInput) shiprocketAutoSyncInput.checked = data.autoSyncOrders !== false;
+        if (shiprocketEmailInput) shiprocketEmailInput.value = data.email || "";
+        if (shiprocketPasswordInput) shiprocketPasswordInput.value = "";
+        if (shiprocketPickupLocationInput) shiprocketPickupLocationInput.value = data.pickupLocation || "Primary";
+        if (shiprocketPickupPincodeInput) shiprocketPickupPincodeInput.value = data.pickupPincode || "";
+        if (shiprocketWeightInput) shiprocketWeightInput.value = String(data.defaultWeight ?? 0.5);
+        if (shiprocketLengthInput) shiprocketLengthInput.value = String(data.defaultLength ?? 15);
+        if (shiprocketBreadthInput) shiprocketBreadthInput.value = String(data.defaultBreadth ?? 12);
+        if (shiprocketHeightInput) shiprocketHeightInput.value = String(data.defaultHeight ?? 10);
+        if (shiprocketWebhookUrlInput) {
+            shiprocketWebhookUrlInput.value = data.webhookUrl || `${window.location.origin}/api/shiprocket/webhook`;
+        }
+        if (shiprocketWebhookSecretInput) shiprocketWebhookSecretInput.value = "";
+
+        updateShiprocketStatusUi(data);
+    } catch (err) {
+        console.warn("Could not load Shiprocket settings:", err);
+    }
+}
+
+saveShiprocketBtn?.addEventListener("click", async () => {
+    const payload = collectShiprocketFormPayload();
+    if (payload.pickupPincode && !/^\d{6}$/.test(payload.pickupPincode)) {
+        showShiprocketMessage("Pickup pincode must be 6 digits.", "error");
+        return;
+    }
+
+    saveShiprocketBtn.disabled = true;
+    saveShiprocketBtn.textContent = "Saving...";
+    showShiprocketMessage("Saving Shiprocket settings...", "info");
+
+    try {
+        const resp = await fetch("/api/shiprocket/settings", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Requested-With": "XMLHttpRequest"
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) {
+            throw new Error(data?.error || "Failed to save Shiprocket settings.");
+        }
+
+        if (shiprocketPasswordInput) shiprocketPasswordInput.value = "";
+        if (shiprocketWebhookSecretInput) shiprocketWebhookSecretInput.value = "";
+        updateShiprocketStatusUi(data);
+        showShiprocketMessage("Shiprocket settings saved securely!", "success");
+    } catch (err) {
+        showShiprocketMessage(err?.message || "Failed to save Shiprocket settings.", "error");
+    } finally {
+        saveShiprocketBtn.disabled = false;
+        saveShiprocketBtn.textContent = "Save Shiprocket Settings";
+    }
+});
+
+testShiprocketBtn?.addEventListener("click", async () => {
+    const payload = collectShiprocketFormPayload({ action: "test" });
+    if (!payload.email) {
+        showShiprocketMessage("Please enter your Shiprocket API user email first.", "error");
+        return;
+    }
+
+    testShiprocketBtn.disabled = true;
+    testShiprocketBtn.textContent = "Testing...";
+    showShiprocketMessage("Connecting to Shiprocket API...", "info");
+
+    try {
+        const resp = await fetch("/api/shiprocket/settings", {
+            method: "POST",
+            credentials: "include",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Requested-With": "XMLHttpRequest"
+            },
+            body: JSON.stringify(payload)
+        });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) {
+            throw new Error(data?.error || "Connection test failed.");
+        }
+
+        showShiprocketMessage(data.message || "Connected to Shiprocket!", "success");
+        if (Array.isArray(data.pickupLocations) && data.pickupLocations.length) {
+            renderPickupLocationSuggestions(data.pickupLocations);
+            if (!shiprocketPickupPincodeInput?.value && data.pickupLocations[0]?.pincode) {
+                shiprocketPickupPincodeInput.value = String(data.pickupLocations[0].pincode).replace(/\D/g, "").slice(0, 6);
+            }
+            if ((!shiprocketPickupLocationInput?.value || shiprocketPickupLocationInput.value === "Primary") && data.pickupLocations[0]?.name) {
+                shiprocketPickupLocationInput.value = data.pickupLocations[0].name;
+            }
+        }
+    } catch (err) {
+        showShiprocketMessage(err?.message || "Shiprocket connection test failed.", "error");
+    } finally {
+        testShiprocketBtn.disabled = false;
+        testShiprocketBtn.textContent = "Test Connection";
+    }
+});
+
+copyShiprocketWebhookBtn?.addEventListener("click", async () => {
+    const urlValue = shiprocketWebhookUrlInput?.value || "";
+    if (!urlValue) return;
+    try {
+        await navigator.clipboard.writeText(urlValue);
+        copyShiprocketWebhookBtn.textContent = "Copied!";
+        setTimeout(() => {
+            copyShiprocketWebhookBtn.textContent = "Copy";
+        }, 1600);
+    } catch {
+        shiprocketWebhookUrlInput?.select();
+    }
+});
+
+loadShiprocketSettings();
+
+
+/*==================================================
     EXPORT
 ==================================================*/
 
 export {
     loadSettings
 };
+

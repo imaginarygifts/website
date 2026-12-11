@@ -94,6 +94,9 @@ interface WorkerEnv {
   BUCKET: R2BucketBinding;
   ASSETS: { fetch(request: Request): Promise<Response> };
   SETUP_KEY?: string;
+  SHIPROCKET_EMAIL?: string;
+  SHIPROCKET_PASSWORD?: string;
+  SHIPROCKET_WEBHOOK_SECRET?: string;
 }
 
 /* ============================================================================
@@ -674,6 +677,9 @@ const envBindings: WorkerEnv = {
     : createLocalR2(),
   ASSETS: createAssetsBinding(),
   SETUP_KEY: process.env.SETUP_KEY,
+  SHIPROCKET_EMAIL: process.env.SHIPROCKET_EMAIL,
+  SHIPROCKET_PASSWORD: process.env.SHIPROCKET_PASSWORD,
+  SHIPROCKET_WEBHOOK_SECRET: process.env.SHIPROCKET_WEBHOOK_SECRET,
 };
 
 /* ============================================================================
@@ -813,7 +819,94 @@ async function shouldFallbackBlogProxy(
     return upstream.status === 404 || upstream.status === 403;
   }
 
+  if (req.path.startsWith('/api/shiprocket/')) {
+    return upstream.status === 404 || upstream.status === 405;
+  }
+
   return false;
+}
+
+async function hydrateRemoteOrdersIntoLocalDb(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  dbBinding: D1DatabaseBinding,
+  singleOrderId?: string
+): Promise<void> {
+  if (!incomingCookieHeader) return;
+  try {
+    const endpoint = singleOrderId
+      ? `${workerBaseUrl}/api/data/orders/${encodeURIComponent(singleOrderId)}`
+      : `${workerBaseUrl}/api/data/orders?orderBy=createdAt&orderDirection=desc&limit=100`;
+
+    const resp = await fetch(endpoint, {
+      method: 'GET',
+      headers: {
+        cookie: incomingCookieHeader,
+        'x-requested-with': 'XMLHttpRequest',
+      },
+    });
+    if (!resp.ok) return;
+    const data = (await resp.json().catch(() => null)) as
+      | { items?: Array<Record<string, unknown>>; id?: string }
+      | null;
+    if (!data) return;
+
+    const list: Array<Record<string, unknown>> = singleOrderId
+      ? (data.id ? [data as Record<string, unknown>] : [])
+      : Array.isArray(data.items)
+        ? data.items
+        : [];
+
+    for (const item of list) {
+      const docId = String(item.id || '').trim();
+      if (!docId) continue;
+      const copy = { ...item };
+      delete copy.id;
+      const createdAt = String(copy.createdAt || new Date().toISOString());
+      const updatedAt = String(copy.updatedAt || createdAt);
+      await dbBinding
+        .prepare(
+          `INSERT INTO documents (collection, id, data, created_at, updated_at)
+           VALUES ('orders', ?, ?, ?, ?)
+           ON CONFLICT(collection, id) DO UPDATE SET
+             data = excluded.data,
+             updated_at = excluded.updated_at`
+        )
+        .bind(docId, JSON.stringify(copy), createdAt, updatedAt)
+        .run();
+    }
+  } catch (err) {
+    console.warn('Could not hydrate remote orders for Shiprocket fallback:', err);
+  }
+}
+
+async function persistUpdatedOrderToRemoteWorker(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  order: Record<string, unknown>
+): Promise<void> {
+  if (!incomingCookieHeader) return;
+  const docId = String(order.id || '').trim();
+  if (!docId) return;
+  const copy = { ...order };
+  delete copy.id;
+  try {
+    await fetch(`${workerBaseUrl}/api/data/orders/${encodeURIComponent(docId)}`, {
+      method: 'PATCH',
+      headers: {
+        cookie: incomingCookieHeader,
+        'content-type': 'application/json',
+        'x-requested-with': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        orderStatus: copy.orderStatus,
+        shiprocket: copy.shiprocket,
+        updatedAt: copy.updatedAt,
+      }),
+    });
+  } catch (err) {
+    console.warn('Could not sync Shiprocket update back to remote Worker:', err);
+  }
 }
 
 async function syncRemoteAdminSessionToLocalDb(
@@ -1060,8 +1153,10 @@ app.use(async (req, res) => {
     }
 
     // Optional: proxy /api/* and /media/* directly to an existing deployed Cloudflare Worker
+    // (keep /api/og-image local so WhatsApp OG image proxy works immediately before Worker redeploy)
     if (
       cfWorkerUrl &&
+      req.path !== '/api/og-image' &&
       (req.path.startsWith('/api/') || req.path.startsWith('/media/'))
     ) {
       const targetUrl = `${cfWorkerUrl}${req.originalUrl}`;
@@ -1083,12 +1178,69 @@ app.use(async (req, res) => {
         return;
       }
 
-      // Remote Cloudflare Worker does not have blog endpoints deployed yet;
+      // Remote Cloudflare Worker does not have blog or Shiprocket endpoints deployed yet;
       // verify any admin session against the remote Worker and serve via local Worker.
       const cookieHeader = headers.get('cookie') || '';
       if (cookieHeader) {
         await syncRemoteAdminSessionToLocalDb(cfWorkerUrl, cookieHeader, envBindings.DB);
       }
+
+      if (
+        req.path === '/api/shiprocket/orders/sync' ||
+        req.path === '/api/shiprocket/orders/refresh'
+      ) {
+        let parsedBody: { orderId?: string } = {};
+        try {
+          if (Buffer.isBuffer(requestBody)) {
+            parsedBody = JSON.parse(requestBody.toString('utf-8') || '{}') as { orderId?: string };
+          }
+        } catch {
+          parsedBody = {};
+        }
+        await hydrateRemoteOrdersIntoLocalDb(
+          cfWorkerUrl,
+          cookieHeader,
+          envBindings.DB,
+          parsedBody.orderId
+        );
+
+        const localReq = new Request(fullUrl, {
+          method: req.method,
+          headers,
+          body: requestBody,
+        });
+        const localRes = await worker.fetch(localReq, envBindings);
+
+        if (localRes.ok) {
+          const payload = (await localRes.clone().json().catch(() => null)) as {
+            order?: Record<string, unknown>;
+            results?: Array<{ updated?: boolean; order?: Record<string, unknown> }>;
+          } | null;
+
+          if (payload?.order && typeof payload.order === 'object') {
+            await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, payload.order);
+          } else if (Array.isArray(payload?.results)) {
+            for (const item of payload.results) {
+              if (item?.updated && item.order) {
+                await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, item.order);
+              }
+            }
+          }
+        }
+
+        await sendWebResponse(res, localRes, isHttps);
+        return;
+      }
+    }
+
+    // When proxying APIs to a live Cloudflare Worker, hydrate public catalog & SEO docs
+    // (cached 60s) so server-side OG/WhatsApp meta tags on preview URLs match live store data.
+    if (
+      cfWorkerUrl &&
+      (req.method === 'GET' || req.method === 'HEAD') &&
+      isStorefrontSeoRoute(req.path)
+    ) {
+      await syncPublicSeoCatalogToLocalDb();
     }
 
     const webRequest = new Request(fullUrl, {
@@ -1106,6 +1258,79 @@ app.use(async (req, res) => {
     }
   }
 });
+
+let seoSyncExpiresAt = 0;
+let seoSyncInFlight: Promise<void> | null = null;
+
+function isStorefrontSeoRoute(pathname: string): boolean {
+  const p = (pathname.replace(/\/+$/, '') || '/').toLowerCase();
+  if (p === '/' || p === '/index' || p === '/index.html') return true;
+  if (p === '/shop' || p === '/shop.html') return true;
+  if (p === '/product' || p === '/product.html' || p.startsWith('/product/')) return true;
+  if (p.startsWith('/category/')) return true;
+  if (p === '/blog' || p === '/blog.html' || p.startsWith('/blog/')) return true;
+  return false;
+}
+
+async function syncPublicSeoCatalogToLocalDb(): Promise<void> {
+  if (!cfWorkerUrl) return;
+  const now = Date.now();
+  if (now < seoSyncExpiresAt) return;
+  if (seoSyncInFlight) return seoSyncInFlight;
+
+  seoSyncInFlight = (async () => {
+    try {
+      const [gen, seo, cats, tgs, prods] = await Promise.all([
+        fetchJsonSafe<Record<string, unknown> | null>(`${cfWorkerUrl}/api/data/settings/general`, null),
+        fetchJsonSafe<Record<string, unknown> | null>(`${cfWorkerUrl}/api/data/settings/seo`, null),
+        fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/categories?limit=500`, []),
+        fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/tags?limit=500`, []),
+        fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/products?limit=500`, []),
+      ]);
+
+      const nowIso = new Date().toISOString();
+      const upsert = async (col: string, id: string, doc: Record<string, unknown>) => {
+        if (!id) return;
+        await envBindings.DB.prepare(
+          `INSERT INTO documents (collection, id, data, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(collection, id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
+        )
+          .bind(col, id, JSON.stringify(doc), nowIso, nowIso)
+          .run();
+      };
+
+      if (gen && typeof gen === 'object') await upsert('settings', 'general', gen);
+      if (seo && typeof seo === 'object') await upsert('settings', 'seo', seo);
+      if (Array.isArray(cats)) {
+        for (const c of cats) {
+          const cid = String(c?.id || '').trim();
+          if (cid) await upsert('categories', cid, c);
+        }
+      }
+      if (Array.isArray(tgs)) {
+        for (const t of tgs) {
+          const tid = String(t?.id || '').trim();
+          if (tid) await upsert('tags', tid, t);
+        }
+      }
+      if (Array.isArray(prods)) {
+        for (const p of prods) {
+          const pid = String(p?.id || '').trim();
+          if (pid) await upsert('products', pid, p);
+        }
+      }
+
+      seoSyncExpiresAt = Date.now() + 60_000;
+    } catch {
+      seoSyncExpiresAt = Date.now() + 10_000;
+    } finally {
+      seoSyncInFlight = null;
+    }
+  })();
+
+  return seoSyncInFlight;
+}
 
 // Keep stream reference used only if needed by future extensions
 void Readable;

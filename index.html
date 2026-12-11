@@ -15,12 +15,12 @@
          DEFAULT SEO
     ================================================== -->
 
-    <title>Imaginary Gifts Storefront</title>
+    <title>Custom Name Plates &amp; Personalized Gifts</title>
 
     <meta
         id="siteMetaDescription"
         name="description"
-        content="E-commerce storefront and admin panel backed by Cloudflare Workers, D1, and R2."
+        content="Shop personalized gifts, custom name plates, photo frames, mugs, and engraved keepsakes crafted to order."
     >
 
 
@@ -31,13 +31,13 @@
     <meta
         id="ogTitle"
         property="og:title"
-        content="Imaginary Gifts Storefront"
+        content="Custom Name Plates &amp; Personalized Gifts"
     >
 
     <meta
         id="ogDescription"
         property="og:description"
-        content="E-commerce storefront and admin panel backed by Cloudflare Workers, D1, and R2."
+        content="Shop personalized gifts, custom name plates, photo frames, mugs, and engraved keepsakes crafted to order."
     >
 
     <meta
@@ -78,6 +78,16 @@
     <link
         rel="stylesheet"
         href="css/topbar.css"
+    >
+
+    <link
+        rel="stylesheet"
+        href="css/cart-sidebar.css"
+    >
+
+    <link
+        rel="stylesheet"
+        href="css/storefront-footer.css"
     >
 
     <link
@@ -176,6 +186,22 @@
         aria-label="Search"
     >
         <i class="fa-solid fa-magnifying-glass"></i>
+    </button>
+
+
+    <!-- CART BUTTON -->
+
+    <button
+        type="button"
+        class="topbar-button cart-button"
+        id="cartButton"
+        aria-label="Shopping Cart"
+    >
+        <i class="fa-solid fa-cart-shopping"></i>
+        <span
+            id="cartCount"
+            class="cart-count"
+        >0</span>
     </button>
 
 </header>
@@ -573,6 +599,16 @@
 
     </button>
 
+    <!-- ==================================================
+         SITE FOOTER (SYNCED WITH SITE SETTINGS)
+    ================================================== -->
+
+    <footer
+        id="siteFooter"
+        class="site-footer"
+        aria-label="Site Footer"
+    ></footer>
+
 
 
     <!-- ==================================================
@@ -945,6 +981,20 @@
     <script
         type="module"
         src="js/site-settings.js"
+    ></script>
+
+
+
+    <!-- CART SIDEBAR & CART SYSTEM -->
+
+    <script
+        type="module"
+        src="js/cart-sidebar.js"
+    ></script>
+
+    <script
+        type="module"
+        src="js/cart.js"
     ></script>
 
 

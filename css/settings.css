@@ -1301,3 +1301,219 @@ body{
         flex-direction: column-reverse;
     }
 }
+
+/*==================================================
+    SHIPROCKET INTEGRATION CARD
+==================================================*/
+
+.shiprocket-card {
+    border-color: rgba(124, 92, 255, 0.28);
+}
+
+.shiprocket-card-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+}
+
+.shiprocket-status-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    color: #bdbdc7;
+    white-space: nowrap;
+}
+
+.shiprocket-status-badge.is-active {
+    background: rgba(16, 185, 129, 0.14);
+    border-color: rgba(16, 185, 129, 0.35);
+    color: #34d399;
+}
+
+.shiprocket-toggles {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 20px;
+}
+
+.shiprocket-toggle-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #101015;
+    border: 1px solid #2b2b34;
+    cursor: pointer;
+}
+
+.shiprocket-toggle-row input[type="checkbox"] {
+    width: 17px;
+    height: 17px;
+    margin-top: 2px;
+    accent-color: #7c5cff;
+    flex-shrink: 0;
+}
+
+.shiprocket-toggle-row strong {
+    display: block;
+    font-size: 13.5px;
+    color: #ffffff;
+    margin-bottom: 3px;
+}
+
+.shiprocket-toggle-row small {
+    display: block;
+    font-size: 12px;
+    color: #8f8f9d;
+    line-height: 1.45;
+}
+
+.shiprocket-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.shiprocket-grid-4 {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+    margin-bottom: 18px;
+}
+
+.shiprocket-grid-2 .form-group,
+.shiprocket-grid-4 .form-group {
+    margin-bottom: 0;
+}
+
+.shiprocket-saved-hint {
+    font-weight: 500;
+    font-size: 12px;
+    color: #34d399;
+    margin-left: 6px;
+}
+
+.shiprocket-pickup-suggestions {
+    margin: -4px 0 18px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: rgba(124, 92, 255, 0.08);
+    border: 1px solid rgba(124, 92, 255, 0.28);
+    font-size: 12.5px;
+    color: #d4d4e3;
+}
+
+.shiprocket-pickup-suggestions.hidden {
+    display: none;
+}
+
+.shiprocket-pickup-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 8px;
+}
+
+.shiprocket-pickup-btn {
+    padding: 6px 10px;
+    border-radius: 7px;
+    border: 1px solid rgba(124, 92, 255, 0.45);
+    background: #171722;
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.shiprocket-pickup-btn:hover {
+    background: rgba(124, 92, 255, 0.25);
+}
+
+.shiprocket-webhook-box {
+    padding: 14px;
+    border-radius: 10px;
+    background: #121218;
+    border: 1px solid #282832;
+    margin-bottom: 20px;
+}
+
+.shiprocket-copy-row {
+    display: flex;
+    gap: 8px;
+}
+
+.shiprocket-copy-row input {
+    flex: 1;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 13px;
+    color: #cbd5e1;
+}
+
+.shiprocket-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.shiprocket-btn-primary,
+.shiprocket-btn-secondary {
+    padding: 11px 18px;
+    border-radius: 9px;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: opacity 0.16s ease, background 0.16s ease;
+}
+
+.shiprocket-btn-primary {
+    border: none;
+    background: linear-gradient(135deg, #7c5cff, #5b3df5);
+    color: #ffffff;
+}
+
+.shiprocket-btn-primary:hover:not(:disabled) {
+    opacity: 0.92;
+}
+
+.shiprocket-btn-secondary {
+    border: 1px solid #3a3a48;
+    background: #20202a;
+    color: #e4e4ec;
+}
+
+.shiprocket-btn-secondary:hover:not(:disabled) {
+    background: #2a2a38;
+}
+
+.shiprocket-btn-primary:disabled,
+.shiprocket-btn-secondary:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+    .shiprocket-toggles,
+    .shiprocket-grid-2 {
+        grid-template-columns: 1fr;
+    }
+
+    .shiprocket-grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .shiprocket-actions {
+        flex-direction: column;
+    }
+}

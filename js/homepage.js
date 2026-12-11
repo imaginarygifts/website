@@ -18,6 +18,9 @@ import {
     getDoc
 } from "./cloudflare-api.js";
 import { buildProductUrl } from "./seo-utils.js";
+import { addToCart } from "./cart.js";
+
+const homepageProductLookup = new Map();
 
 
 /*==================================================
@@ -39,12 +42,111 @@ document.addEventListener(
     "DOMContentLoaded",
     async () => {
 
+        setupHomepageAddToCart();
+
         await loadHomepageNote();
 
         await loadHomepage();
 
     }
 );
+
+function buildDefaultCartConfiguration(product) {
+    const config = {
+        color: null,
+        size: null,
+        options: {},
+        optionValues: {},
+        customOptionPrices: [],
+        imageLinks: {}
+    };
+
+    const sizes = Array.isArray(product?.variants?.sizes)
+        ? product.variants.sizes
+        : Array.isArray(product?.sizes)
+            ? product.sizes
+            : [];
+
+    if (sizes.length > 0) {
+        const firstRequired = sizes.find((s) => s && s.required) || sizes[0];
+        if (typeof firstRequired === "string") {
+            config.size = { name: firstRequired, price: 0 };
+        } else if (firstRequired && typeof firstRequired === "object") {
+            config.size = {
+                name: firstRequired.name || firstRequired.label || "",
+                price: Number(firstRequired.price || 0) || 0,
+                shippingMode: firstRequired.shippingMode || "common",
+                shippingAmount: firstRequired.shippingAmount ?? null
+            };
+        }
+    }
+
+    const colors = Array.isArray(product?.variants?.colors)
+        ? product.variants.colors
+        : Array.isArray(product?.colors)
+            ? product.colors
+            : [];
+
+    if (colors.length > 0) {
+        const firstColor = colors[0];
+        if (typeof firstColor === "string") {
+            config.color = { name: firstColor };
+        } else if (firstColor && typeof firstColor === "object") {
+            config.color = {
+                name: firstColor.name || firstColor.label || "",
+                hex: firstColor.hex || firstColor.value || ""
+            };
+        }
+    }
+
+    return config;
+}
+
+function setupHomepageAddToCart() {
+    if (!homepage || homepage.dataset.cartHandlerBound === "true") return;
+    homepage.dataset.cartHandlerBound = "true";
+
+    homepage.addEventListener("click", (event) => {
+        const btn = event.target.closest(".product-add-cart-btn");
+        if (!btn) return;
+
+        event.preventDefault();
+        event.stopPropagation();
+
+        if (btn.disabled) return;
+
+        const productId = btn.dataset.productId || "";
+        const product = homepageProductLookup.get(productId);
+        if (!product) return;
+
+        const config = buildDefaultCartConfiguration(product);
+        const added = addToCart(product, config, 1);
+
+        if (added) {
+            try {
+                if (typeof window.igTrackAddToCart === "function") {
+                    window.igTrackAddToCart(product);
+                }
+            } catch {}
+
+            const originalText = btn.dataset.originalLabel || "ADD TO CART";
+            btn.dataset.originalLabel = originalText;
+            btn.classList.add("is-added");
+            btn.textContent = "ADDED TO CART ✓";
+
+            window.setTimeout(() => {
+                btn.classList.remove("is-added");
+                btn.textContent = originalText;
+            }, 1400);
+
+            if (typeof window.openCartSidebar === "function") {
+                window.openCartSidebar();
+            } else if (typeof window.openCart === "function") {
+                window.openCart();
+            }
+        }
+    });
+}
 
 
 
@@ -1757,6 +1859,16 @@ function createProductCard(
         product.bestSeller === true;
 
 
+    if (product && product.id) {
+        homepageProductLookup.set(String(product.id), product);
+    }
+
+    const isOutOfStock =
+        product?.inStock === false ||
+        product?.stockStatus === false ||
+        product?.stockStatus === "false";
+
+
     return `
 
         <a
@@ -1925,19 +2037,17 @@ function createProductCard(
                 }
 
 
-                <div class="product-button">
+                <button
+                    type="button"
+                    class="product-button product-add-cart-btn${isOutOfStock ? " is-out-of-stock" : ""}"
+                    data-product-id="${escapeAttribute(String(product.id || ""))}"
+                    aria-label="${isOutOfStock ? "Out of stock" : `Add ${escapeAttribute(name)} to cart`}"
+                    ${isOutOfStock ? "disabled" : ""}
+                >
 
-                    ${
-                        product.customOptions ||
-                        product.options ||
-                        product.variants
-                        ?
-                        "SELECT OPTIONS"
-                        :
-                        "ADD TO CART"
-                    }
+                    ${isOutOfStock ? "OUT OF STOCK" : "ADD TO CART"}
 
-                </div>
+                </button>
 
             </div>
 

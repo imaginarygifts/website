@@ -5289,11 +5289,134 @@ function() {
 
 
 /* ==================================================
+   PINCODE DELIVERY TIME CHECKER (SHIPROCKET)
+================================================== */
+
+function initPincodeDeliveryChecker() {
+    const form = document.getElementById("pincodeCheckForm");
+    const input = document.getElementById("pincodeInput");
+    const btn = document.getElementById("pincodeCheckBtn");
+    const resultEl = document.getElementById("pincodeResult");
+    if (!form || !input || !btn || !resultEl) return;
+
+    const showResult = (type, titleText, detailLines = []) => {
+        resultEl.innerHTML = "";
+        resultEl.className = `pincode-result${type === "ok" ? " is-ok" : type === "error" ? " is-error" : ""}`;
+
+        const titleDiv = document.createElement("div");
+        titleDiv.className = "pincode-result-title";
+        titleDiv.textContent = titleText;
+        resultEl.appendChild(titleDiv);
+
+        if (detailLines.length) {
+            const metaDiv = document.createElement("div");
+            metaDiv.className = "pincode-result-meta";
+            detailLines.forEach(line => {
+                const span = document.createElement("span");
+                span.textContent = line;
+                metaDiv.appendChild(span);
+            });
+            resultEl.appendChild(metaDiv);
+        }
+    };
+
+    const runCheck = async (rawPin) => {
+        const pin = String(rawPin || "").replace(/\D/g, "").slice(0, 6);
+        input.value = pin;
+
+        if (!/^\d{6}$/.test(pin)) {
+            showResult("error", "Please enter a valid 6-digit pincode.");
+            return;
+        }
+
+        btn.disabled = true;
+        btn.textContent = "Checking...";
+        showResult("info", `Checking delivery time for ${pin}...`);
+
+        try {
+            const resp = await fetch(`/api/shiprocket/serviceability?pincode=${encodeURIComponent(pin)}`, {
+                method: "GET",
+                headers: { "Accept": "application/json" }
+            });
+            const data = await resp.json().catch(() => null);
+
+            if (!resp.ok) {
+                showResult("error", data?.error || data?.message || "Could not check delivery time right now.");
+                return;
+            }
+
+            if (!data?.configured) {
+                showResult("info", data?.message || "Delivery time estimate is not available right now.");
+                return;
+            }
+
+            if (!data.serviceable) {
+                showResult("error", data?.message || `Sorry, delivery is not currently available for pincode ${pin}.`);
+                return;
+            }
+
+            try {
+                localStorage.setItem("lastDeliveryPincode", pin);
+            } catch {
+                // ignore storage errors
+            }
+
+            let etaTitle = "Delivery available to your pincode";
+            if (data.estimatedDeliveryDate) {
+                const daysSuffix =
+                    data.estimatedDaysMin && data.estimatedDaysMax && data.estimatedDaysMax > data.estimatedDaysMin
+                        ? ` (${data.estimatedDaysMin}–${data.estimatedDaysMax} days)`
+                        : data.estimatedDaysMin
+                            ? ` (${data.estimatedDaysMin} day${data.estimatedDaysMin === 1 ? "" : "s"})`
+                            : "";
+                etaTitle = `Estimated delivery by ${data.estimatedDeliveryDate}${daysSuffix}`;
+            } else if (data.estimatedDaysMin) {
+                etaTitle =
+                    data.estimatedDaysMax && data.estimatedDaysMax > data.estimatedDaysMin
+                        ? `Estimated delivery in ${data.estimatedDaysMin}–${data.estimatedDaysMax} days`
+                        : `Estimated delivery in ${data.estimatedDaysMin} day${data.estimatedDaysMin === 1 ? "" : "s"}`;
+            }
+
+            const details = [];
+            const place = [data.city, data.state].filter(Boolean).join(", ");
+            details.push(place ? `Delivering to ${place} (${pin})` : `Pincode ${pin} serviceable`);
+            details.push(data.codAvailable ? "Cash on Delivery available" : "Prepaid delivery available");
+
+            showResult("ok", etaTitle, details);
+        } catch {
+            showResult("error", "Unable to check delivery availability right now. Please try again.");
+        } finally {
+            btn.disabled = false;
+            btn.textContent = "Check";
+        }
+    };
+
+    input.addEventListener("input", () => {
+        input.value = input.value.replace(/\D/g, "").slice(0, 6);
+    });
+
+    form.addEventListener("submit", e => {
+        e.preventDefault();
+        runCheck(input.value);
+    });
+
+    try {
+        const savedPin = localStorage.getItem("lastDeliveryPincode") || "";
+        if (/^\d{6}$/.test(savedPin)) {
+            input.value = savedPin;
+        }
+    } catch {
+        // ignore
+    }
+}
+
+/* ==================================================
    START PRODUCT LOAD
 ================================================== */
 
 loadProduct();
 loadProductNote();
+initPincodeDeliveryChecker();
 
 
 /* ==================================================
@@ -5307,3 +5430,4 @@ export {
     loadSiteSettings
 
 };
+
