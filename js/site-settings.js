@@ -36,6 +36,10 @@ import {
     doc,
     getDoc
 } from "./cloudflare-api.js";
+import {
+    mergeUniqueKeywords,
+    toAbsoluteUrl
+} from "./seo-utils.js";
 import "./storefront-tracker.js";
 
 
@@ -136,27 +140,35 @@ async function loadSiteSettings() {
                 CLOUDFLARE D1
             ==================================*/
 
-            const settingsRef = doc(
-                db,
-                "settings",
-                "general"
-            );
+            const [generalResult, seoResult] =
+                await Promise.allSettled([
+                    getDoc(doc(db, "settings", "general")),
+                    getDoc(doc(db, "settings", "seo"))
+                ]);
 
-            const snapshot = await getDoc(
-                settingsRef
-            );
+            const snapshot =
+                generalResult.status === "fulfilled"
+                    ? generalResult.value
+                    : null;
+
+            const seoData =
+                seoResult.status === "fulfilled" && seoResult.value.exists()
+                    ? seoResult.value.data() || {}
+                    : {};
 
             /*==================================
                 SETTINGS EXIST
             ==================================*/
 
-            if (snapshot.exists()) {
+            if (snapshot && snapshot.exists()) {
 
                 siteSettings = {
 
                     ...DEFAULT_SETTINGS,
 
-                    ...snapshot.data()
+                    ...snapshot.data(),
+
+                    seo: seoData
 
                 };
 
@@ -167,7 +179,8 @@ async function loadSiteSettings() {
                 );
 
                 siteSettings = {
-                    ...DEFAULT_SETTINGS
+                    ...DEFAULT_SETTINGS,
+                    seo: seoData
                 };
 
             }
@@ -463,135 +476,96 @@ function applySiteSettings(settings) {
 
 
     /*==============================================
-        WEBSITE TITLE
+        SEO & SOCIAL META TAGS (HOMEPAGE / SHOP / GLOBAL)
     ==============================================*/
+
+    const upsertMeta = (attr, key, content) => {
+        if (!content) return;
+        let el = document.querySelector(`meta[${attr}="${key}"]`);
+        if (!el) {
+            el = document.createElement("meta");
+            el.setAttribute(attr, key);
+            document.head.appendChild(el);
+        }
+        el.setAttribute("content", content);
+    };
+
+    const seo = settings.seo || {};
+    const pathLower = String(window.location.pathname || "/").toLowerCase();
+    const isProductPage = pathLower.startsWith("/product");
+    const isShopOrCatPage = pathLower.startsWith("/shop") || pathLower.startsWith("/category");
+    const isHomePage = pathLower === "/" || pathLower === "/index.html" || pathLower === "/index";
 
     const pageUsesCustomTitle =
-        document.documentElement.dataset
-            .customPageTitle === "true";
-
-    if (
-        !pageUsesCustomTitle &&
-        settings.siteTitle
-    ) {
-
-        document.title =
-            settings.siteTitle;
-
-    }
-
-
-    /*==============================================
-        META DESCRIPTION
-    ==============================================*/
-
-    const metaDescription =
-        document.querySelector(
-            'meta[name="description"]'
-        );
+        document.documentElement.dataset.customPageTitle === "true" || isProductPage;
 
     const pageUsesCustomDescription =
-        document.documentElement.dataset
-            .customMetaDescription === "true";
+        document.documentElement.dataset.customMetaDescription === "true" || isProductPage;
 
-    if (
-        metaDescription &&
-        !pageUsesCustomDescription &&
-        settings.metaDescription
-    ) {
+    const brandName = seo.siteName || settings.companyName || "Imaginary Gifts";
 
-        metaDescription.setAttribute(
-            "content",
-            settings.metaDescription
-        );
+    const resolvedTitle = isShopOrCatPage
+        ? (seo.shopTitle || settings.siteTitle || `Shop | ${brandName}`)
+        : (seo.homeTitle || settings.siteTitle || brandName);
 
+    const resolvedDesc = isShopOrCatPage
+        ? (seo.shopDescription || settings.metaDescription || "")
+        : (seo.homeDescription || settings.metaDescription || "");
+
+    const canonicalOrigin =
+        String(seo.canonicalBaseUrl || "").trim().replace(/\/+$/, "") ||
+        window.location.origin;
+
+    const resolvedImage = toAbsoluteUrl(
+        (isShopOrCatPage ? seo.shopOgImage : seo.homeOgImage) ||
+        seo.defaultOgImage ||
+        settings.logoUrl ||
+        "",
+        canonicalOrigin
+    );
+
+    const resolvedKeywords = mergeUniqueKeywords(
+        isShopOrCatPage ? seo.shopKeywords : seo.homeKeywords,
+        seo.globalKeywords,
+        settings.metaKeywords
+    );
+
+    if (!pageUsesCustomTitle && resolvedTitle) {
+        document.title = resolvedTitle;
+        upsertMeta("property", "og:title", resolvedTitle);
+        upsertMeta("name", "twitter:title", resolvedTitle);
     }
 
-
-    /*==============================================
-        OPEN GRAPH TITLE
-    ==============================================*/
-
-    const ogTitle =
-        document.querySelector(
-            'meta[property="og:title"]'
-        );
-
-    if (
-        ogTitle &&
-        !pageUsesCustomTitle &&
-        settings.siteTitle
-    ) {
-
-        ogTitle.setAttribute(
-            "content",
-            settings.siteTitle
-        );
-
+    if (!pageUsesCustomDescription && resolvedDesc) {
+        upsertMeta("name", "description", resolvedDesc);
+        upsertMeta("property", "og:description", resolvedDesc);
+        upsertMeta("name", "twitter:description", resolvedDesc);
     }
 
-
-    /*==============================================
-        OPEN GRAPH DESCRIPTION
-    ==============================================*/
-
-    const ogDescription =
-        document.querySelector(
-            'meta[property="og:description"]'
-        );
-
-    if (
-        ogDescription &&
-        !pageUsesCustomDescription &&
-        settings.metaDescription
-    ) {
-
-        ogDescription.setAttribute(
-            "content",
-            settings.metaDescription
-        );
-
+    if (!isProductPage && resolvedKeywords.length && !document.documentElement.dataset.customPageTitle) {
+        upsertMeta("name", "keywords", resolvedKeywords.join(", "));
     }
 
+    upsertMeta("property", "og:site_name", brandName);
+    upsertMeta("name", "twitter:card", "summary_large_image");
 
-    /*==============================================
-        OPEN GRAPH IMAGE
-    ==============================================*/
-
-    const ogImage =
-        document.querySelector(
-            'meta[property="og:image"]'
-        );
-
-    if (
-        ogImage &&
-        settings.logoUrl
-    ) {
-
-        ogImage.setAttribute(
-            "content",
-            settings.logoUrl
-        );
-
-    }
-
-
-    /*==============================================
-        OPEN GRAPH URL
-    ==============================================*/
-
-    const ogUrl =
-        document.querySelector(
-            'meta[property="og:url"]'
-        );
-
-    if (ogUrl) {
-
-        ogUrl.setAttribute(
-            "content",
-            window.location.href
-        );
-
+    if (!isProductPage) {
+        upsertMeta("property", "og:type", "website");
+        upsertMeta("property", "og:url", window.location.href);
+        if (resolvedImage) {
+            upsertMeta("property", "og:image", resolvedImage);
+            upsertMeta("property", "og:image:secure_url", resolvedImage);
+            upsertMeta("name", "twitter:image", resolvedImage);
+        }
+        if (isHomePage) {
+            let canonical = document.querySelector('link[rel="canonical"]');
+            if (!canonical) {
+                canonical = document.createElement("link");
+                canonical.rel = "canonical";
+                document.head.appendChild(canonical);
+            }
+            canonical.href = window.location.origin + "/";
+        }
     }
 
 

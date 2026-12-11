@@ -1,7 +1,13 @@
 window.sharePage = async function () {
-  const url = window.location.href;
-  const title = document.title || "Check this out";
-  const text = "Have a look at this product 👇";
+  const canonicalHref = document.querySelector('link[rel="canonical"]')?.href || "";
+  const url = canonicalHref || window.location.href;
+  const meta = window.__activeProductMeta || null;
+  const title = document.title || meta?.name || "Check this out";
+  const text = meta?.name
+    ? (meta.price > 0
+        ? `Check out ${meta.name} (₹${Number(meta.price).toLocaleString("en-IN")}) 👇`
+        : `Have a look at ${meta.name} 👇`)
+    : "Have a look at this 👇";
 
   // ✅ Modern browsers (Mobile)
   if (navigator.share) {

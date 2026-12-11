@@ -1398,6 +1398,25 @@ export default {
       );
     }
 
+    /* SITEMAP & ROBOTS */
+
+    if (url.pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleRobotsTxt(url);
+    }
+
+    if (url.pathname === "/sitemap.xml" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleSitemapXml(env, url);
+    }
+
+    /* SERVER-SIDE SEO & SLUG ROUTING (HOMEPAGE, SHOP, CATEGORY, PRODUCT) */
+
+    if (request.method === "GET" || request.method === "HEAD") {
+      const seoResponse = await handleSeoAndSlugRoutes(request, env, url);
+      if (seoResponse) {
+        return seoResponse;
+      }
+    }
+
     return env.ASSETS.fetch(request);
   }
 };
@@ -1884,4 +1903,723 @@ async function handleNotifications(request, env, url) {
   }
 
   return json({ error: "Method not allowed." }, 405);
+}
+
+/* ============================================================================
+   SERVER-SIDE SEO, OPEN GRAPH (WHATSAPP / SOCIAL CARDS) & CLEAN SLUG ROUTING
+============================================================================ */
+
+function seoSlugify(text) {
+  return String(text || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 96);
+}
+
+function escapeHtmlAttr(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function safeJsonLd(obj) {
+  return JSON.stringify(obj)
+    .replace(/</g, "\\u003c")
+    .replace(/>/g, "\\u003e")
+    .replace(/&/g, "\\u0026")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
+}
+
+function stripHtmlText(value) {
+  return String(value || "")
+    .replace(/<[^>]*>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function truncateMeta(text, maxLen = 160) {
+  const clean = stripHtmlText(text);
+  if (clean.length <= maxLen) return clean;
+  const sliced = clean.slice(0, maxLen - 1);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return (lastSpace > maxLen * 0.6 ? sliced.slice(0, lastSpace) : sliced).trim() + "…";
+}
+
+function toSafeAbsoluteUrl(rawUrl, origin) {
+  const value = String(rawUrl || "").trim();
+  if (!value) return "";
+  if (value.startsWith("/") && !value.startsWith("//")) {
+    return origin.replace(/\/+$/, "") + value;
+  }
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.href;
+    }
+  } catch {}
+  return "";
+}
+
+function mergeSeoKeywords(...sources) {
+  const seen = new Set();
+  const out = [];
+  for (const src of sources) {
+    const list = Array.isArray(src)
+      ? src
+      : typeof src === "string"
+        ? src.split(/[,;\n]+/)
+        : [];
+    for (const item of list) {
+      const cleaned = String(item || "")
+        .replace(/-/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+      if (out.length >= 40) return out.join(", ");
+    }
+  }
+  return out.join(", ");
+}
+
+async function readSingleDoc(env, col, docId) {
+  if (!env.DB) return null;
+  try {
+    const row = await env.DB.prepare(`
+      SELECT id, data FROM documents WHERE collection = ? AND id = ?
+    `)
+      .bind(col, docId)
+      .first();
+    if (!row?.data) return null;
+    return { id: row.id, ...JSON.parse(row.data) };
+  } catch {
+    return null;
+  }
+}
+
+async function readCollectionDocs(env, col, maxRows = 1000) {
+  if (!env.DB) return [];
+  try {
+    const rows = await env.DB.prepare(`
+      SELECT id, data FROM documents WHERE collection = ? LIMIT ?
+    `)
+      .bind(col, maxRows)
+      .all();
+    const out = [];
+    for (const r of rows.results || []) {
+      try {
+        out.push({ id: r.id, ...JSON.parse(r.data) });
+      } catch {}
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+function getEffectiveOrigin(url, seoSettings) {
+  const configured = String(seoSettings?.canonicalBaseUrl || "").trim().replace(/\/+$/, "");
+  if (configured && /^https?:\/\//i.test(configured)) {
+    try {
+      return new URL(configured).origin;
+    } catch {}
+  }
+  return url.origin;
+}
+
+function buildSeoHeadBlock(meta, includeBaseHref = false) {
+  const lines = [];
+  if (includeBaseHref) {
+    lines.push(`    <base href="/">`);
+  }
+  lines.push(`    <title>${escapeHtmlAttr(meta.title)}</title>`);
+  lines.push(`    <meta name="description" content="${escapeHtmlAttr(meta.description)}">`);
+  if (meta.keywords) {
+    lines.push(`    <meta name="keywords" content="${escapeHtmlAttr(meta.keywords)}">`);
+  }
+  if (meta.canonicalUrl) {
+    lines.push(`    <link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}">`);
+  }
+  lines.push(`    <meta property="og:type" content="${escapeHtmlAttr(meta.ogType || "website")}">`);
+  if (meta.siteName) {
+    lines.push(`    <meta property="og:site_name" content="${escapeHtmlAttr(meta.siteName)}">`);
+  }
+  lines.push(`    <meta property="og:title" content="${escapeHtmlAttr(meta.ogTitle || meta.title)}">`);
+  lines.push(`    <meta property="og:description" content="${escapeHtmlAttr(meta.ogDescription || meta.description)}">`);
+  if (meta.canonicalUrl) {
+    lines.push(`    <meta property="og:url" content="${escapeHtmlAttr(meta.canonicalUrl)}">`);
+  }
+  if (meta.image) {
+    lines.push(`    <meta property="og:image" content="${escapeHtmlAttr(meta.image)}">`);
+    lines.push(`    <meta property="og:image:secure_url" content="${escapeHtmlAttr(meta.image)}">`);
+    lines.push(`    <meta property="og:image:alt" content="${escapeHtmlAttr(meta.imageAlt || meta.title)}">`);
+  }
+  if (meta.productPrice !== undefined && meta.productPrice !== null && meta.productPrice > 0) {
+    lines.push(`    <meta property="product:price:amount" content="${escapeHtmlAttr(String(meta.productPrice))}">`);
+    lines.push(`    <meta property="product:price:currency" content="INR">`);
+    lines.push(`    <meta property="product:availability" content="${meta.inStock === false ? "out of stock" : "in stock"}">`);
+  }
+  lines.push(`    <meta name="twitter:card" content="summary_large_image">`);
+  lines.push(`    <meta name="twitter:title" content="${escapeHtmlAttr(meta.ogTitle || meta.title)}">`);
+  lines.push(`    <meta name="twitter:description" content="${escapeHtmlAttr(meta.ogDescription || meta.description)}">`);
+  if (meta.image) {
+    lines.push(`    <meta name="twitter:image" content="${escapeHtmlAttr(meta.image)}">`);
+  }
+  if (meta.jsonLd) {
+    lines.push(`    <script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`);
+  }
+  return lines.join("\n");
+}
+
+function injectSeoIntoHtml(html, meta, includeBaseHref = false) {
+  let cleaned = html;
+
+  // Strip existing SEO tags inside <head> so crawlers never see duplicate empty tags
+  cleaned = cleaned.replace(/<title[\s\S]*?<\/title>/i, "");
+  cleaned = cleaned.replace(/<base\b[^>]*>/gi, "");
+  cleaned = cleaned.replace(/<link\b[^>]*rel=["']canonical["'][^>]*>/gi, "");
+  cleaned = cleaned.replace(
+    /<meta\b[^>]*(?:name|property)=["'](?:description|keywords|og:[^"']+|twitter:[^"']+|product:[^"']+)["'][^>]*>/gi,
+    ""
+  );
+
+  const seoBlock = buildSeoHeadBlock(meta, includeBaseHref);
+  if (/<head[^>]*>/i.test(cleaned)) {
+    return cleaned.replace(/<head([^>]*)>/i, `<head$1>\n${seoBlock}\n`);
+  }
+  return seoBlock + "\n" + cleaned;
+}
+
+async function fetchAssetHtml(env, origin, assetPath) {
+  const assetUrl = new URL(assetPath, origin);
+  const res = await env.ASSETS.fetch(new Request(assetUrl.toString(), { method: "GET" }));
+  if (!res.ok) return null;
+  return await res.text();
+}
+
+function findProductBySlugOrId(products, slugOrId) {
+  const needle = String(slugOrId || "").trim();
+  if (!needle) return null;
+
+  // 1. Exact document ID match
+  const byId = products.find((p) => p.id === needle);
+  if (byId) return byId;
+
+  const normalized = seoSlugify(needle);
+  if (!normalized) return null;
+
+  // 2. Explicit stored slug match
+  const byStoredSlug = products.find((p) => seoSlugify(p.slug || "") === normalized);
+  if (byStoredSlug) return byStoredSlug;
+
+  // 3. Derived name slug match
+  const byNameSlug = products.find((p) => seoSlugify(p.name || p.title || "") === normalized);
+  if (byNameSlug) return byNameSlug;
+
+  return null;
+}
+
+function findCategoryBySlugOrId(categories, slugOrId, parentId = null) {
+  const needle = String(slugOrId || "").trim();
+  if (!needle) return null;
+
+  const pool =
+    parentId !== null
+      ? categories.filter((c) => (parentId === "" ? !c.parentId : c.parentId === parentId))
+      : categories;
+
+  const byId = pool.find((c) => c.id === needle);
+  if (byId) return byId;
+
+  const normalized = seoSlugify(needle);
+  if (!normalized) return null;
+
+  const byStored = pool.find((c) => seoSlugify(c.slug || "") === normalized);
+  if (byStored) return byStored;
+
+  const byName = pool.find((c) => seoSlugify(c.name || c.title || "") === normalized);
+  if (byName) return byName;
+
+  // Fallback across all categories if parent filter missed
+  if (parentId !== null) {
+    return findCategoryBySlugOrId(categories, slugOrId, null);
+  }
+  return null;
+}
+
+async function handleSeoAndSlugRoutes(request, env, url) {
+  const pathname = url.pathname.replace(/\/+$/, "") || "/";
+  const lowerPath = pathname.toLowerCase();
+
+  // Never intercept admin, api, media, or static asset extensions
+  if (
+    lowerPath.startsWith("/admin") ||
+    lowerPath.startsWith("/api") ||
+    lowerPath.startsWith("/media") ||
+    /\.(css|js|mjs|json|png|jpe?g|webp|gif|svg|ico|woff2?|ttf|map|xml|txt)$/i.test(lowerPath)
+  ) {
+    return null;
+  }
+
+  const isHome = lowerPath === "/" || lowerPath === "/index" || lowerPath === "/index.html";
+  const isShop = lowerPath === "/shop" || lowerPath === "/shop.html";
+  const isProductQuery = lowerPath === "/product" || lowerPath === "/product.html";
+  const productSlugMatch = pathname.match(/^\/product\/([^/]+)$/i);
+  const catSubMatch = pathname.match(/^\/category\/([^/]+)\/([^/]+)$/i);
+  const catOnlyMatch = pathname.match(/^\/category\/([^/]+)$/i);
+
+  if (!isHome && !isShop && !isProductQuery && !productSlugMatch && !catSubMatch && !catOnlyMatch) {
+    return null;
+  }
+
+  const [generalSettings, seoSettings] = await Promise.all([
+    readSingleDoc(env, "settings", "general"),
+    readSingleDoc(env, "settings", "seo")
+  ]);
+
+  const origin = getEffectiveOrigin(url, seoSettings);
+  const siteName = String(
+    seoSettings?.siteName || generalSettings?.companyName || "Imaginary Gifts"
+  ).trim();
+  const defaultImage = toSafeAbsoluteUrl(
+    seoSettings?.defaultOgImage || generalSettings?.logoUrl || "",
+    origin
+  );
+  const globalKeywords = String(
+    seoSettings?.globalKeywords || generalSettings?.metaKeywords || ""
+  ).trim();
+
+  /* ---- 1. PRODUCT PAGE (/product/:slug or /product.html?id=...) ---- */
+  if (productSlugMatch || isProductQuery) {
+    const html = await fetchAssetHtml(env, url.origin, "/product.html");
+    if (!html) return null;
+
+    let rawLookup = "";
+    if (productSlugMatch) {
+      try {
+        rawLookup = decodeURIComponent(productSlugMatch[1]);
+      } catch {
+        rawLookup = productSlugMatch[1];
+      }
+    } else {
+      rawLookup =
+        String(url.searchParams.get("id") || url.searchParams.get("slug") || "").trim();
+    }
+
+    let product = null;
+    if (rawLookup) {
+      // Fast direct ID lookup first
+      product = await readSingleDoc(env, "products", rawLookup);
+      if (!product) {
+        const allProducts = await readCollectionDocs(env, "products", 2000);
+        product = findProductBySlugOrId(allProducts, rawLookup);
+      }
+    }
+
+    if (!product) {
+      const fallbackMeta = {
+        title: siteName,
+        description: truncateMeta(
+          seoSettings?.shopDescription || generalSettings?.metaDescription || `Shop custom gifts at ${siteName}.`,
+          160
+        ),
+        keywords: globalKeywords,
+        canonicalUrl: origin + pathname,
+        image: defaultImage,
+        siteName,
+        ogType: "website"
+      };
+      const rendered = injectSeoIntoHtml(html, fallbackMeta, Boolean(productSlugMatch));
+      return new Response(request.method === "HEAD" ? null : rendered, {
+        status: 200,
+        headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+      });
+    }
+
+    // Resolve category, subcategory, and tag names for automatic keywords & rich snippets
+    const [categories, tagsDocs] = await Promise.all([
+      readCollectionDocs(env, "categories", 500),
+      readCollectionDocs(env, "tags", 500)
+    ]);
+
+    const catById = new Map(categories.map((c) => [c.id, c]));
+    const tagBySlug = new Map();
+    for (const t of tagsDocs) {
+      const tName = String(t.name || t.slug || "").trim();
+      if (t.slug) tagBySlug.set(seoSlugify(t.slug), tName);
+      if (t.id) tagBySlug.set(t.id, tName);
+      if (tName) tagBySlug.set(seoSlugify(tName), tName);
+    }
+
+    const catObj = product.categoryId ? catById.get(product.categoryId) : null;
+    const subCatObj = product.subCategoryId ? catById.get(product.subCategoryId) : null;
+    const categoryName = catObj?.name || "";
+    const subCategoryName = subCatObj?.name || "";
+
+    const resolvedTags = (Array.isArray(product.tags) ? product.tags : [])
+      .map((t) => {
+        const key = seoSlugify(t);
+        return tagBySlug.get(t) || tagBySlug.get(key) || String(t || "").replace(/-/g, " ").trim();
+      })
+      .filter(Boolean);
+
+    const productName = String(product.name || siteName).trim();
+    const basePrice = Number(product.basePrice || product.price || 0) || 0;
+    const salePrice = Number(product.salePrice || basePrice || 0) || 0;
+    const displayPrice = salePrice > 0 ? salePrice : basePrice;
+    const discountPct =
+      basePrice > salePrice && salePrice > 0
+        ? Math.round(((basePrice - salePrice) / basePrice) * 100)
+        : 0;
+
+    const rawDesc = Array.isArray(product.description)
+      ? product.description.join(" ")
+      : String(product.description || "");
+    const cleanDesc = stripHtmlText(rawDesc);
+
+    const showPriceInShare = seoSettings?.showPriceInShare !== false;
+    const priceSnippet =
+      showPriceInShare && displayPrice > 0
+        ? discountPct >= 5
+          ? ` — ₹${Math.round(displayPrice).toLocaleString("en-IN")} (${discountPct}% OFF)`
+          : ` — ₹${Math.round(displayPrice).toLocaleString("en-IN")}`
+        : "";
+
+    const shippingNote =
+      product.shipping?.type === "free" ? "Free Shipping" : "";
+    const stockNote = product.inStock === false ? "Out of Stock" : "In Stock";
+    const metaDesc = truncateMeta(
+      cleanDesc || `Buy ${productName}${displayPrice > 0 ? ` for ₹${Math.round(displayPrice)}` : ""} from ${siteName}.`,
+      160
+    );
+    const ogDescPrefix = [stockNote, shippingNote, categoryName].filter(Boolean).join(" · ");
+    const ogDesc = truncateMeta(
+      cleanDesc ? `${ogDescPrefix} — ${cleanDesc}` : `${ogDescPrefix} — Order now from ${siteName}.`,
+      200
+    );
+
+    const productImages = (Array.isArray(product.images) ? product.images : [])
+      .map((img) => toSafeAbsoluteUrl(typeof img === "string" ? img : img?.url || "", origin))
+      .filter(Boolean);
+    const primaryImage = productImages[0] || defaultImage;
+
+    const productSlug = seoSlugify(product.slug || productName);
+    const canonicalUrl = productSlug
+      ? `${origin}/product/${encodeURIComponent(productSlug)}`
+      : `${origin}/product.html?id=${encodeURIComponent(product.id)}`;
+
+    const autoTagCatKeywords = seoSettings?.autoTagCategoryKeywords !== false;
+    const keywords = mergeSeoKeywords(
+      product.seoKeywords,
+      product.metaKeywords,
+      autoTagCatKeywords ? resolvedTags : [],
+      autoTagCatKeywords ? [categoryName, subCategoryName] : [],
+      [productName],
+      globalKeywords
+    );
+
+    const productJsonLd = {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: productName,
+      description: metaDesc,
+      sku: product.id,
+      url: canonicalUrl,
+      ...(productImages.length ? { image: productImages } : primaryImage ? { image: [primaryImage] } : {}),
+      ...(categoryName ? { category: subCategoryName ? `${categoryName} > ${subCategoryName}` : categoryName } : {}),
+      brand: {
+        "@type": "Brand",
+        name: siteName
+      },
+      offers: {
+        "@type": "Offer",
+        url: canonicalUrl,
+        priceCurrency: "INR",
+        price: String(Math.round(displayPrice)),
+        availability:
+          product.inStock === false
+            ? "https://schema.org/OutOfStock"
+            : "https://schema.org/InStock",
+        seller: {
+          "@type": "Organization",
+          name: siteName
+        }
+      }
+    };
+
+    const meta = {
+      title: productName,
+      ogTitle: `${productName}${priceSnippet}`,
+      description: metaDesc,
+      ogDescription: ogDesc,
+      keywords,
+      image: primaryImage,
+      imageAlt: productName,
+      canonicalUrl,
+      siteName,
+      ogType: "product",
+      productPrice: displayPrice > 0 ? Math.round(displayPrice) : null,
+      inStock: product.inStock !== false,
+      jsonLd: productJsonLd
+    };
+
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(productSlugMatch));
+    return new Response(request.method === "HEAD" ? null : rendered, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+    });
+  }
+
+  /* ---- 2. SHOP & CATEGORY SLUG PAGES (/shop, /category/:slug, /category/:slug/:subSlug) ---- */
+  if (isShop || catSubMatch || catOnlyMatch) {
+    const html = await fetchAssetHtml(env, url.origin, "/shop.html");
+    if (!html) return null;
+
+    let catParam = "";
+    let subParam = "";
+    if (catSubMatch) {
+      try {
+        catParam = decodeURIComponent(catSubMatch[1]);
+        subParam = decodeURIComponent(catSubMatch[2]);
+      } catch {
+        catParam = catSubMatch[1];
+        subParam = catSubMatch[2];
+      }
+    } else if (catOnlyMatch) {
+      try {
+        catParam = decodeURIComponent(catOnlyMatch[1]);
+      } catch {
+        catParam = catOnlyMatch[1];
+      }
+    } else {
+      catParam = String(url.searchParams.get("category") || "").trim();
+      subParam = String(url.searchParams.get("sub") || "").trim();
+    }
+
+    const shopTitle = String(
+      seoSettings?.shopTitle || `Shop All Products | ${siteName}`
+    ).trim();
+    const shopDescription = truncateMeta(
+      seoSettings?.shopDescription ||
+        generalSettings?.metaDescription ||
+        `Browse all customized gifts and products at ${siteName}.`,
+      160
+    );
+    const shopImage = toSafeAbsoluteUrl(
+      seoSettings?.shopOgImage || defaultImage,
+      origin
+    );
+    const shopKeywords = String(seoSettings?.shopKeywords || "").trim();
+
+    let pageTitle = shopTitle;
+    let pageDesc = shopDescription;
+    let pageImage = shopImage;
+    let canonicalUrl = `${origin}/shop`;
+    let extraKeywords = [];
+
+    if (catParam && catParam !== "all") {
+      const categories = await readCollectionDocs(env, "categories", 500);
+      const mainCat = findCategoryBySlugOrId(categories, catParam, "");
+      const subCat = subParam
+        ? findCategoryBySlugOrId(categories, subParam, mainCat?.id || null)
+        : null;
+
+      if (mainCat) {
+        const catSlug = seoSlugify(mainCat.slug || mainCat.name);
+        const subSlug = subCat ? seoSlugify(subCat.slug || subCat.name) : "";
+        const label = subCat ? `${subCat.name} — ${mainCat.name}` : mainCat.name;
+
+        pageTitle = `${label} | ${siteName}`;
+        pageDesc = truncateMeta(
+          `Explore ${label} at ${siteName}. ${shopDescription}`,
+          160
+        );
+        extraKeywords = [mainCat.name, subCat?.name || ""].filter(Boolean);
+        canonicalUrl = subSlug
+          ? `${origin}/category/${encodeURIComponent(catSlug)}/${encodeURIComponent(subSlug)}`
+          : `${origin}/category/${encodeURIComponent(catSlug)}`;
+
+        // Pick first product image in this category as rich share preview if available
+        const products = await readCollectionDocs(env, "products", 500);
+        const matchProd = products.find((p) =>
+          subCat
+            ? p.subCategoryId === subCat.id || p.categoryId === subCat.id
+            : p.categoryId === mainCat.id
+        );
+        if (matchProd && Array.isArray(matchProd.images) && matchProd.images[0]) {
+          const catImg = toSafeAbsoluteUrl(matchProd.images[0], origin);
+          if (catImg) pageImage = catImg;
+        }
+      }
+    }
+
+    const keywords = mergeSeoKeywords(extraKeywords, shopKeywords, globalKeywords);
+
+    const meta = {
+      title: pageTitle,
+      ogTitle: pageTitle,
+      description: pageDesc,
+      ogDescription: pageDesc,
+      keywords,
+      image: pageImage,
+      imageAlt: pageTitle,
+      canonicalUrl,
+      siteName,
+      ogType: "website",
+      jsonLd: {
+        "@context": "https://schema.org",
+        "@type": "CollectionPage",
+        name: pageTitle,
+        description: pageDesc,
+        url: canonicalUrl,
+        ...(pageImage ? { image: pageImage } : {})
+      }
+    };
+
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(catSubMatch || catOnlyMatch));
+    return new Response(request.method === "HEAD" ? null : rendered, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+    });
+  }
+
+  /* ---- 3. HOMEPAGE (/, /index, /index.html) ---- */
+  if (isHome) {
+    const html = await fetchAssetHtml(env, url.origin, "/index.html");
+    if (!html) return null;
+
+    const homeTitle = String(
+      seoSettings?.homeTitle ||
+        generalSettings?.siteTitle ||
+        `${siteName} — Customized Gifts`
+    ).trim();
+    const homeDesc = truncateMeta(
+      seoSettings?.homeDescription ||
+        generalSettings?.metaDescription ||
+        `Shop personalized and customized gifts from ${siteName}.`,
+      160
+    );
+    const homeImage = toSafeAbsoluteUrl(
+      seoSettings?.homeOgImage || defaultImage,
+      origin
+    );
+    const homeKeywords = mergeSeoKeywords(
+      seoSettings?.homeKeywords,
+      globalKeywords
+    );
+    const canonicalUrl = `${origin}/`;
+
+    const meta = {
+      title: homeTitle,
+      ogTitle: homeTitle,
+      description: homeDesc,
+      ogDescription: homeDesc,
+      keywords: homeKeywords,
+      image: homeImage,
+      imageAlt: siteName,
+      canonicalUrl,
+      siteName,
+      ogType: "website",
+      jsonLd: {
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        name: siteName,
+        url: canonicalUrl,
+        ...(homeImage ? { logo: homeImage } : {})
+      }
+    };
+
+    const rendered = injectSeoIntoHtml(html, meta, false);
+    return new Response(request.method === "HEAD" ? null : rendered, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+    });
+  }
+
+  return null;
+}
+
+function handleRobotsTxt(url) {
+  const origin = url.origin.replace(/\/+$/, "");
+  const body = `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${origin}/sitemap.xml\n`;
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=3600"
+    }
+  });
+}
+
+async function handleSitemapXml(env, url) {
+  const [seoSettings, products, categories] = await Promise.all([
+    readSingleDoc(env, "settings", "seo"),
+    readCollectionDocs(env, "products", 2000),
+    readCollectionDocs(env, "categories", 500)
+  ]);
+
+  const origin = getEffectiveOrigin(url, seoSettings);
+  const urls = [
+    { loc: `${origin}/`, priority: "1.0" },
+    { loc: `${origin}/shop`, priority: "0.9" }
+  ];
+
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  for (const cat of categories) {
+    const slug = seoSlugify(cat.slug || cat.name);
+    if (!slug) continue;
+    if (cat.parentId && catById.has(cat.parentId)) {
+      const parentSlug = seoSlugify(catById.get(cat.parentId).slug || catById.get(cat.parentId).name);
+      if (parentSlug) {
+        urls.push({
+          loc: `${origin}/category/${encodeURIComponent(parentSlug)}/${encodeURIComponent(slug)}`,
+          priority: "0.7"
+        });
+      }
+    } else {
+      urls.push({
+        loc: `${origin}/category/${encodeURIComponent(slug)}`,
+        priority: "0.8"
+      });
+    }
+  }
+
+  for (const prod of products) {
+    const slug = seoSlugify(prod.slug || prod.name);
+    const loc = slug
+      ? `${origin}/product/${encodeURIComponent(slug)}`
+      : `${origin}/product.html?id=${encodeURIComponent(prod.id)}`;
+    urls.push({ loc, priority: "0.8" });
+  }
+
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    urls
+      .map(
+        (u) =>
+          `  <url><loc>${escapeHtmlAttr(u.loc)}</loc><priority>${u.priority}</priority></url>`
+      )
+      .join("\n") +
+    `\n</urlset>\n`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "content-type": "application/xml; charset=utf-8",
+      "cache-control": "public, max-age=1800"
+    }
+  });
 }

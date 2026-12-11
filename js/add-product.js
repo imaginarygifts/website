@@ -17,6 +17,7 @@ import {
   getDownloadURL,
   listAll
 } from "./cloudflare-api.js";
+import { slugify } from "./seo-utils.js";
 
 
 /*==================================================
@@ -46,6 +47,41 @@ const salePriceInput =
 
 const stockStatus =
   document.getElementById("stockStatus");
+
+const seoSlugInput =
+  document.getElementById("seoSlug");
+
+const seoSlugPreview =
+  document.getElementById("seoSlugPreview");
+
+const seoKeywordsInput =
+  document.getElementById("seoKeywords");
+
+let slugManuallyEdited = false;
+
+function refreshSlugPreview(){
+  if(!seoSlugPreview) return;
+  const activeSlug = slugify(seoSlugInput?.value || nameInput?.value || "");
+  seoSlugPreview.textContent = activeSlug
+    ? `Product URL: /product/${activeSlug}`
+    : "Product URL: /product/product-name";
+}
+
+if(seoSlugInput){
+  seoSlugInput.addEventListener("input", () => {
+    slugManuallyEdited = Boolean(seoSlugInput.value.trim());
+    refreshSlugPreview();
+  });
+}
+
+if(nameInput){
+  nameInput.addEventListener("input", () => {
+    if(!slugManuallyEdited && seoSlugInput){
+      seoSlugInput.value = slugify(nameInput.value);
+    }
+    refreshSlugPreview();
+  });
+}
 
 
 /*==================================================
@@ -4756,6 +4792,15 @@ async () => {
           /* BESTSELLER */
 
           isBestseller,
+
+
+          /* SEO & SLUG */
+
+          slug:
+            slugify(seoSlugInput?.value || name),
+
+          seoKeywords:
+            String(seoKeywordsInput?.value || "").trim(),
 
 
           /* CREATED */

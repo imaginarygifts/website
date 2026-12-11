@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>SEO Settings — Imaginary Gifts Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
+  <style>
+    .wa-preview-shell {
+      background: #0b141a;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 14px;
+    }
+    .wa-bubble {
+      max-width: 380px;
+      background: #005c4b;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-left: auto;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+    }
+    .wa-card-inner {
+      background: rgba(0, 0, 0, 0.24);
+      border-radius: 8px;
+      margin: 6px;
+      overflow: hidden;
+    }
+    .wa-card-img {
+      width: 100%;
+      height: 170px;
+      object-fit: cover;
+      display: block;
+      background: #131822;
+    }
+    .wa-card-img.contain {
+      object-fit: contain;
+      padding: 18px;
+      background: #0f141d;
+    }
+    .wa-card-body {
+      padding: 10px 12px;
+    }
+    .wa-card-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #e9edef;
+      margin: 0 0 4px;
+      line-height: 1.3;
+    }
+    .wa-card-desc {
+      font-size: 12px;
+      color: #b8cdd4;
+      margin: 0 0 6px;
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .wa-card-domain {
+      font-size: 11px;
+      color: #8696a0;
+      font-family: var(--font-mono);
+    }
+    .wa-card-link {
+      padding: 4px 10px 8px;
+      font-size: 12px;
+      color: #53bdeb;
+      word-break: break-all;
+    }
+    .google-snippet {
+      background: #161b26;
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 14px 16px;
+    }
+    .google-url {
+      font-size: 12px;
+      color: #94a3b8;
+      font-family: var(--font-mono);
+      margin-bottom: 4px;
+      word-break: break-all;
+    }
+    .google-title {
+      font-size: 16px;
+      font-weight: 600;
+      color: #8ab4f8;
+      margin: 0 0 4px;
+      line-height: 1.3;
+    }
+    .google-desc {
+      font-size: 12.5px;
+      color: #cbd5e1;
+      margin: 0;
+      line-height: 1.45;
+    }
+    .char-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .char-count {
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+    .toggle-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 10px 12px;
+      border-radius: 8px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      cursor: pointer;
+    }
+    .toggle-row input {
+      margin-top: 3px;
+      accent-color: var(--accent-emerald);
+      width: 16px;
+      height: 16px;
+    }
+    .upload-inline-row {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+    .upload-inline-row .input-field {
+      flex: 1;
+      min-width: 0;
+    }
+  </style>
+</head>
+<body>
+
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">SEO &amp; Social Share Settings</h1>
+      <span class="suite-page-subtitle">Control Google meta tags, WhatsApp link previews, keywords, and clean URL slugs</span>
+    </div>
+  </div>
+
+  <div class="suite-topbar-actions">
+    <a href="../sitemap.xml" target="_blank" rel="noopener" class="btn hide-mobile">View Sitemap</a>
+    <button type="button" id="saveSeoTopBtn" class="btn btn-primary">Save SEO Settings</button>
+  </div>
+</header>
+
+<main class="suite-container">
+  <div id="seoNotice" class="suite-notice hidden"></div>
+
+  <!-- KPI Strip -->
+  <section id="seoKpis" class="kpi-grid cols-4" aria-label="SEO coverage summary">
+    <div class="kpi-card"><span class="kpi-label">Loading SEO status...</span><span class="kpi-value">--</span></div>
+  </section>
+
+  <section class="workspace-grid">
+    <!-- LEFT COLUMN: FORMS -->
+    <form id="seoForm" class="workspace-stack">
+      <!-- 1. Global & Social Share Defaults -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Global Brand &amp; WhatsApp Share Defaults</h2>
+            <p class="panel-subtitle">Used whenever your website link is shared on WhatsApp, Instagram, Facebook, or Google</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="seoSiteName">Website / Brand Name</label>
+              <input type="text" id="seoSiteName" class="input-field full" placeholder="e.g. Imaginary Gifts">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoCanonicalBase">Website Domain URL (optional)</label>
+              <input type="url" id="seoCanonicalBase" class="input-field full" placeholder="e.g. https://imaginarygifts.in">
+              <span class="form-hint">Leave blank to automatically use your current live website domain.</span>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoDefaultOgImage">Default Share Image / Website Logo URL</label>
+              <div class="upload-inline-row">
+                <input type="text" id="seoDefaultOgImage" class="input-field" placeholder="/media/... or https://... (auto-uses Store Logo if blank)">
+                <label class="btn btn-sm" style="cursor:pointer;">
+                  Upload
+                  <input type="file" id="seoDefaultOgUpload" accept="image/*" style="display:none;">
+                </label>
+              </div>
+              <span class="form-hint">Shown in WhatsApp link previews for Homepage &amp; pages without a custom image.</span>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoGlobalKeywords">Global Store Keywords (comma-separated)</label>
+              <textarea id="seoGlobalKeywords" class="textarea-field" style="min-height:70px;" placeholder="customized gifts, personalized gifts india, photo frames, birthday gifts, anniversary gifts"></textarea>
+            </div>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="seoShowPriceInShare" checked>
+              <div>
+                <div class="signal-title">Show Price &amp; Discount in WhatsApp Product Previews</div>
+                <div class="signal-sub">Formats shared product cards like Amazon: "LED Photo Frame — ₹499 (20% OFF)" with product photo &amp; description.</div>
+              </div>
+            </label>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="seoAutoTagCategoryKeywords" checked>
+              <div>
+                <div class="signal-title">Auto-include Product Tags &amp; Categories as SEO Keywords</div>
+                <div class="signal-sub">Every product's tags, category, and subcategory are automatically merged into its meta keywords.</div>
+              </div>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2. Homepage SEO -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Homepage SEO (<span class="mono">/</span>)</h2>
+            <p class="panel-subtitle">Title, description, keywords, and share card when someone shares your main website link</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="form-grid">
+            <div class="form-group">
+              <div class="char-row">
+                <label class="form-label" for="seoHomeTitle">Homepage Meta Title</label>
+                <span class="char-count" id="homeTitleCount">0 / 60</span>
+              </div>
+              <input type="text" id="seoHomeTitle" class="input-field full" maxlength="120" placeholder="Imaginary Gifts — Customized Photo Gifts & Personalized Presents">
+            </div>
+
+            <div class="form-group">
+              <div class="char-row">
+                <label class="form-label" for="seoHomeDescription">Homepage Meta Description</label>
+                <span class="char-count" id="homeDescCount">0 / 160</span>
+              </div>
+              <textarea id="seoHomeDescription" class="textarea-field" maxlength="320" placeholder="Shop handcrafted personalized gifts, LED photo frames, and custom keepsakes with doorstep delivery across India."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoHomeKeywords">Homepage Keywords (comma-separated)</label>
+              <input type="text" id="seoHomeKeywords" class="input-field full" placeholder="custom gifts online, personalized photo gifts, imaginary gifts">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoHomeOgImage">Homepage Share Image URL (optional)</label>
+              <div class="upload-inline-row">
+                <input type="text" id="seoHomeOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
+                <label class="btn btn-sm" style="cursor:pointer;">
+                  Upload
+                  <input type="file" id="seoHomeOgUpload" accept="image/*" style="display:none;">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3. Shop Page SEO -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Shop Page SEO (<span class="mono">/shop</span>)</h2>
+            <p class="panel-subtitle">Controls meta tags for your Shop catalog and base descriptions for /category/slug pages</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="form-grid">
+            <div class="form-group">
+              <div class="char-row">
+                <label class="form-label" for="seoShopTitle">Shop Meta Title</label>
+                <span class="char-count" id="shopTitleCount">0 / 60</span>
+              </div>
+              <input type="text" id="seoShopTitle" class="input-field full" maxlength="120" placeholder="Shop All Customized Gifts | Imaginary Gifts">
+            </div>
+
+            <div class="form-group">
+              <div class="char-row">
+                <label class="form-label" for="seoShopDescription">Shop Meta Description</label>
+                <span class="char-count" id="shopDescCount">0 / 160</span>
+              </div>
+              <textarea id="seoShopDescription" class="textarea-field" maxlength="320" placeholder="Explore our full range of personalized lamps, photo frames, mugs, and gift hampers ranked by customer favorites."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoShopKeywords">Shop Page Keywords (comma-separated)</label>
+              <input type="text" id="seoShopKeywords" class="input-field full" placeholder="buy customized gifts, gift shop online, custom photo lamp, anniversary gifts">
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="seoShopOgImage">Shop Share Image URL (optional)</label>
+              <div class="upload-inline-row">
+                <input type="text" id="seoShopOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
+                <label class="btn btn-sm" style="cursor:pointer;">
+                  Upload
+                  <input type="file" id="seoShopOgUpload" accept="image/*" style="display:none;">
+                </label>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end; gap:10px;">
+        <button type="submit" id="saveSeoBtn" class="btn btn-primary">Save SEO Settings</button>
+      </div>
+    </form>
+
+    <!-- RIGHT COLUMN: LIVE PREVIEWS & SLUG SYNC -->
+    <div class="workspace-stack">
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Live WhatsApp &amp; Google Preview</h2>
+            <p class="panel-subtitle">See how shared links appear before saving</p>
+          </div>
+        </div>
+        <div class="toolbar-row">
+          <div class="segmented-tabs" id="previewTabs">
+            <button type="button" class="seg-btn active" data-preview="home">Homepage</button>
+            <button type="button" class="seg-btn" data-preview="shop">Shop</button>
+            <button type="button" class="seg-btn" data-preview="product">Product Example</button>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div style="font-size:12px; font-weight:600; color:var(--text-secondary); margin-bottom:8px;">WhatsApp Share Card</div>
+          <div class="wa-preview-shell">
+            <div class="wa-bubble">
+              <div class="wa-card-inner">
+                <img id="waPreviewImg" class="wa-card-img" alt="Share preview" style="display:none;">
+                <div class="wa-card-body">
+                  <p class="wa-card-title" id="waPreviewTitle">Imaginary Gifts</p>
+                  <p class="wa-card-desc" id="waPreviewDesc">Shop customized gifts online.</p>
+                  <div class="wa-card-domain" id="waPreviewDomain">imaginarygifts.in</div>
+                </div>
+              </div>
+              <div class="wa-card-link" id="waPreviewUrl">https://imaginarygifts.in/</div>
+            </div>
+          </div>
+
+          <div style="font-size:12px; font-weight:600; color:var(--text-secondary); margin:18px 0 8px;">Google Search Result</div>
+          <div class="google-snippet">
+            <div class="google-url" id="googlePreviewUrl">https://imaginarygifts.in/</div>
+            <p class="google-title" id="googlePreviewTitle">Imaginary Gifts</p>
+            <p class="google-desc" id="googlePreviewDesc">Shop customized gifts online.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Clean URL Slugs Sync</h2>
+            <p class="panel-subtitle">Ensure every product &amp; category has a clean name-based URL slug</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="signal-list" style="margin:-20px -20px 16px;">
+            <div class="signal-row">
+              <div class="signal-left">
+                <span class="signal-title">Product URLs</span>
+                <span class="signal-sub mono">/product/product-name-slug</span>
+              </div>
+              <span class="signal-right" id="productSlugStatus">--</span>
+            </div>
+            <div class="signal-row">
+              <div class="signal-left">
+                <span class="signal-title">Category URLs</span>
+                <span class="signal-sub mono">/category/category-name-slug</span>
+              </div>
+              <span class="signal-right" id="categorySlugStatus">--</span>
+            </div>
+          </div>
+
+          <button type="button" id="syncSlugsBtn" class="btn btn-sky" style="width:100%;">
+            Generate Missing Slugs for All Products &amp; Categories
+          </button>
+          <p class="form-hint" id="slugSyncHint" style="margin:10px 0 0;">
+            Even without syncing, links resolve dynamically by name, and saving slugs locks in permanent SEO URLs.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/seo.js"></script>
+
+</body>
+</html>

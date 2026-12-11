@@ -16,8 +16,19 @@ import {
 import worker from './src/worker.js';
 
 const ROOT_DIR = process.cwd();
-const PORT = Number(process.env.PORT || 3000);
-const HOST = '0.0.0.0';
+
+function getCliArg(flag: string): string | undefined {
+  const idx = process.argv.indexOf(flag);
+  if (idx !== -1 && idx + 1 < process.argv.length) {
+    return process.argv[idx + 1];
+  }
+  const prefix = `${flag}=`;
+  const inline = process.argv.find((arg) => arg.startsWith(prefix));
+  return inline ? inline.slice(prefix.length) : undefined;
+}
+
+const PORT = Number(getCliArg('--port') || process.env.PORT || 3000) || 3000;
+const HOST = getCliArg('--host') || process.env.HOST || '0.0.0.0';
 
 interface D1Result {
   results: Record<string, unknown>[];
@@ -166,12 +177,37 @@ function createLocalD1(): D1DatabaseBinding {
   fs.mkdirSync(dataDir, { recursive: true });
   const dbPath = path.join(dataDir, 'd1.sqlite');
   const sqlite = new DatabaseSync(dbPath);
+  sqlite.exec('PRAGMA busy_timeout = 5000;');
   sqlite.exec('PRAGMA foreign_keys = ON;');
 
   const migrationPath = path.join(ROOT_DIR, 'migrations', '0001_initial_schema.sql');
   if (fs.existsSync(migrationPath)) {
     const schemaSql = fs.readFileSync(migrationPath, 'utf-8');
     sqlite.exec(schemaSql);
+  } else {
+    sqlite.exec(`
+      CREATE TABLE IF NOT EXISTS documents (
+        collection TEXT NOT NULL,
+        id TEXT NOT NULL,
+        data TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (collection, id)
+      );
+      CREATE TABLE IF NOT EXISTS admins (
+        id TEXT PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        username TEXT NOT NULL UNIQUE,
+        password_hash TEXT NOT NULL,
+        role TEXT NOT NULL DEFAULT 'admin',
+        created_at TEXT NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS sessions (
+        id TEXT PRIMARY KEY,
+        admin_id TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+      );
+    `);
   }
 
   function toSqlParams(params: unknown[]): Array<string | number | null | Uint8Array> {
@@ -692,12 +728,13 @@ async function sendWebResponse(
 
 app.use(async (req, res) => {
   try {
+    const host = req.headers.host || `localhost:${PORT}`;
+    const isLoopbackHost = /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
     const isHttps =
       req.secure ||
       req.headers['x-forwarded-proto'] === 'https' ||
-      Boolean(process.env.APP_URL?.startsWith('https://'));
+      (!isLoopbackHost && Boolean(process.env.APP_URL?.startsWith('https://')));
     const protocol = isHttps ? 'https' : 'http';
-    const host = req.headers.host || `localhost:${PORT}`;
     const fullUrl = `${protocol}://${host}${req.originalUrl}`;
 
     const headers = new Headers();
@@ -759,7 +796,7 @@ app.use(async (req, res) => {
 // Keep stream reference used only if needed by future extensions
 void Readable;
 
-app.listen(PORT, HOST, () => {
+const server = app.listen(PORT, HOST, () => {
   const mode = cfWorkerUrl
     ? `Worker proxy (${cfWorkerUrl})`
     : `D1=${useRemoteD1 ? 'Cloudflare D1' : 'Local SQLite'}, R2=${
@@ -767,3 +804,19 @@ app.listen(PORT, HOST, () => {
       }`;
   console.log(`Imaginary Gifts server listening on http://${HOST}:${PORT} [${mode}]`);
 });
+
+server.on('error', (err) => {
+  console.error('Server listen error:', err);
+  process.exit(1);
+});
+
+function shutdown(signal: string) {
+  console.log(`Received ${signal}, shutting down server...`);
+  server.close(() => {
+    process.exit(0);
+  });
+  setTimeout(() => process.exit(0), 2000).unref();
+}
+
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));

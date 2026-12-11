@@ -17,6 +17,7 @@ import {
     doc,
     getDoc
 } from "./cloudflare-api.js";
+import { buildProductUrl } from "./seo-utils.js";
 
 
 /*==================================================
@@ -2073,9 +2074,7 @@ function getProductLink(
     }
 
 
-    return `product.html?id=${encodeURIComponent(
-        product.id
-    )}`;
+    return buildProductUrl(product);
 
 }
 
@@ -2638,9 +2637,11 @@ async function renderReviewCarousel(
                                 const linkedSalePrice = Number(catalogProduct?.salePrice || 0);
                                 const linkedBasePrice = Number(catalogProduct?.basePrice || 0);
                                 const showOldPrice = linkedBasePrice > linkedSalePrice && linkedSalePrice > 0;
-                                const linkedProductUrl = linkedProductId
-                                    ? `product.html?id=${encodeURIComponent(linkedProductId)}`
-                                    : (review.productLink || review.link || "");
+                                const linkedProductUrl = catalogProduct
+                                    ? buildProductUrl(catalogProduct)
+                                    : linkedProductId
+                                        ? buildProductUrl(linkedProductId)
+                                        : (review.productLink || review.link || "");
 
 
                                 /*==================================

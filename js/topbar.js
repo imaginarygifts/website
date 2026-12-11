@@ -9,6 +9,10 @@ import {
     collection,
     getDocs
 } from "./cloudflare-api.js";
+import {
+    buildProductUrl,
+    buildCategoryUrl as buildSeoCategoryUrl
+} from "./seo-utils.js";
 
 
 /*==================================================
@@ -383,7 +387,7 @@ function createCategoryItem(
     const link =
         document.createElement("a");
 
-    link.href = buildCategoryUrl(category.id);
+    link.href = buildCategoryUrl(category);
 
     link.innerHTML = `
         <i class="fa-solid fa-folder"></i>
@@ -447,8 +451,8 @@ function createCategoryItem(
              */
 
             childLink.href = buildCategoryUrl(
-                category.id,
-                child.id
+                category,
+                child
             );
 
             childLink.innerHTML = `
@@ -511,18 +515,23 @@ function createCategoryItem(
 ==================================================*/
 
 function buildCategoryUrl(
-    categoryId,
-    subcategoryId = null
+    categoryOrId,
+    subcategoryOrId = null
 ) {
+
+    if (categoryOrId && typeof categoryOrId === "object") {
+        return buildSeoCategoryUrl(categoryOrId, subcategoryOrId);
+    }
 
     const params = new URLSearchParams();
 
-    params.set("category", categoryId);
+    params.set("category", categoryOrId);
 
-    if (subcategoryId) {
-
-        params.set("sub", subcategoryId);
-
+    if (subcategoryOrId) {
+        params.set(
+            "sub",
+            typeof subcategoryOrId === "object" ? subcategoryOrId.id : subcategoryOrId
+        );
     }
 
     return `/shop?${params.toString()}`;
@@ -1163,9 +1172,7 @@ function getProductLink(product) {
         return product.link;
     }
 
-    return `product.html?id=${encodeURIComponent(
-        product.id
-    )}`;
+    return buildProductUrl(product);
 
 }
 

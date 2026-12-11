@@ -10,6 +10,7 @@ import {
   updateDoc,
   where
 } from "./cloudflare-api.js";
+import { slugify } from "./seo-utils.js";
 
 const list = document.getElementById("catList");
 const input = document.getElementById("catName");
@@ -123,6 +124,7 @@ window.addCategory = async () => {
 
   await addDoc(collection(db, "categories"), {
     name,
+    slug: slugify(name),
     parentId,
     order: snap.size
   });

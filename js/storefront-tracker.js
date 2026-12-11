@@ -56,13 +56,25 @@ function getProductIdFromUrl(href) {
   try {
     const parsed = new URL(href, window.location.origin);
     if (!parsed.pathname.toLowerCase().includes("product")) return "";
-    return String(parsed.searchParams.get("id") || "").trim();
+    const queryId = String(parsed.searchParams.get("id") || "").trim();
+    if (queryId) return queryId;
+    if (
+      href === window.location.href &&
+      typeof window.__activeProductId === "string" &&
+      window.__activeProductId.trim()
+    ) {
+      return window.__activeProductId.trim();
+    }
+    return "";
   } catch {
     return "";
   }
 }
 
 function getCurrentProductId() {
+  if (typeof window.__activeProductId === "string" && window.__activeProductId.trim()) {
+    return window.__activeProductId.trim();
+  }
   return getProductIdFromUrl(window.location.href);
 }
 
@@ -581,9 +593,11 @@ function initStorefrontTracker() {
 
   // 1. Track clicks on product links across homepage, shop, catalogue, related items
   document.addEventListener("click", (event) => {
-    const link = event.target?.closest?.('a[href*="product.html"]');
+    const link = event.target?.closest?.('a[href*="product.html"], a[href*="/product/"]');
     if (!link) return;
-    const productId = getProductIdFromUrl(link.getAttribute("href") || "");
+    const productId =
+      String(link.dataset?.productId || "").trim() ||
+      getProductIdFromUrl(link.getAttribute("href") || "");
     if (!productId) return;
     const cardTitle =
       link.querySelector(".product-name, .product-title, h3, h4")?.textContent?.trim() ||
@@ -593,10 +607,17 @@ function initStorefrontTracker() {
   });
 
   // 2. If currently on a product page, record product click (deduped) + active dwell time
-  const activeProductId = getCurrentProductId();
+  let activeProductId = getCurrentProductId();
   if (activeProductId) {
     trackProductClick(activeProductId, "", false);
   }
+
+  window.addEventListener("igProductResolved", (event) => {
+    const resolvedId = String(event?.detail?.id || window.__activeProductId || "").trim();
+    if (!resolvedId) return;
+    activeProductId = resolvedId;
+    trackProductClick(resolvedId, String(event?.detail?.name || ""), false);
+  });
 
   // 3. Active visible time tracker (pauses when tab is hidden)
   let lastTick = Date.now();

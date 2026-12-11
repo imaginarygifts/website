@@ -16,6 +16,7 @@ import {
   getDownloadURL,
   listAll
 } from "./cloudflare-api.js";
+import { slugify } from "./seo-utils.js";
 
 
 /*==================================================
@@ -59,6 +60,34 @@ const salePriceInput =
 
 const stockStatus =
   document.getElementById("stockStatus");
+
+const seoSlugInput =
+  document.getElementById("seoSlug");
+
+const seoSlugPreview =
+  document.getElementById("seoSlugPreview");
+
+const seoKeywordsInput =
+  document.getElementById("seoKeywords");
+
+function refreshEditSlugPreview(){
+  if(!seoSlugPreview) return;
+  const activeSlug = slugify(seoSlugInput?.value || nameInput?.value || "");
+  seoSlugPreview.textContent = activeSlug
+    ? `Product URL: /product/${activeSlug}`
+    : "Product URL: /product/product-name";
+}
+
+if(seoSlugInput){
+  seoSlugInput.addEventListener("input", refreshEditSlugPreview);
+}
+if(nameInput){
+  nameInput.addEventListener("input", () => {
+    if(seoSlugInput && !seoSlugInput.value.trim()){
+      refreshEditSlugPreview();
+    }
+  });
+}
 
 
 /*==================================================
@@ -4549,6 +4578,21 @@ async function loadProduct(){
 
     }
 
+    if(seoSlugInput){
+      seoSlugInput.value =
+        originalProduct.slug ||
+        slugify(originalProduct.name || "");
+    }
+
+    if(seoKeywordsInput){
+      const rawKw = originalProduct.seoKeywords ?? originalProduct.metaKeywords ?? "";
+      seoKeywordsInput.value = Array.isArray(rawKw)
+        ? rawKw.join(", ")
+        : String(rawKw || "");
+    }
+
+    refreshEditSlugPreview();
+
 
     /*============================================
         IMAGES
@@ -5371,6 +5415,14 @@ async function(){
         isBestseller:
           bestsellerCheckbox?.checked ||
           false,
+
+
+        slug:
+          slugify(seoSlugInput?.value || name),
+
+
+        seoKeywords:
+          String(seoKeywordsInput?.value || "").trim(),
 
 
         updatedAt:

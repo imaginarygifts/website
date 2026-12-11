@@ -36,6 +36,17 @@ import {
     getCartItemByConfiguration
 } from "./cart.js";
 
+import {
+    slugify,
+    getProductSlug,
+    buildProductUrl,
+    parseSlugRoute,
+    mergeUniqueKeywords,
+    formatTagAsKeyword,
+    toAbsoluteUrl,
+    truncateSeoText
+} from "./seo-utils.js";
+
 
 /* ==================================================
    SITE SETTINGS
@@ -81,6 +92,9 @@ let siteSettings = {
     orderButton: "buyNow"
 
 };
+
+let seoSettings = {};
+let productCategoryNames = [];
 
 
 /* =========================================
@@ -180,31 +194,47 @@ async function loadSiteSettings() {
 
     try {
 
-        const settingsRef =
-            doc(
-                db,
-                "settings",
-                "general"
-            );
-
-
-        const snapshot =
-            await getDoc(
-                settingsRef
-            );
+        const [generalResult, seoResult] =
+            await Promise.allSettled([
+                getDoc(
+                    doc(
+                        db,
+                        "settings",
+                        "general"
+                    )
+                ),
+                getDoc(
+                    doc(
+                        db,
+                        "settings",
+                        "seo"
+                    )
+                )
+            ]);
 
 
         if (
-            snapshot.exists()
+            generalResult.status === "fulfilled" &&
+            generalResult.value.exists()
         ) {
 
             siteSettings = {
 
                 ...siteSettings,
 
-                ...snapshot.data()
+                ...generalResult.value.data()
 
             };
+
+        }
+
+        if (
+            seoResult.status === "fulfilled" &&
+            seoResult.value.exists()
+        ) {
+
+            seoSettings =
+                seoResult.value.data() || {};
 
         }
 
@@ -379,10 +409,25 @@ function applySiteSettings() {
    URL
 ================================================== */
 
-const id =
+const productUrlParams =
     new URLSearchParams(
         window.location.search
-    ).get("id");
+    );
+
+let id =
+    productUrlParams.get("id") || "";
+
+const parsedProductRoute =
+    parseSlugRoute(
+        window.location.pathname
+    );
+
+const requestedProductSlug =
+    (parsedProductRoute.type === "product"
+        ? parsedProductRoute.slug
+        : "") ||
+    productUrlParams.get("slug") ||
+    "";
 
 
 /* ==================================================
@@ -629,362 +674,235 @@ function validateRequiredSelections() {
    PRODUCT META
 ================================================== */
 
+function setCanonicalLink(href) {
+    if (!href) return;
+    let link = document.querySelector('link[rel="canonical"]');
+    if (!link) {
+        link = document.createElement("link");
+        link.rel = "canonical";
+        document.head.appendChild(link);
+    }
+    link.href = href;
+}
+
+function setProductJsonLd(schemaObj) {
+    if (!schemaObj) return;
+    let script = document.getElementById("productJsonLd");
+    if (!script) {
+        script = document.createElement("script");
+        script.id = "productJsonLd";
+        script.type = "application/ld+json";
+        document.head.appendChild(script);
+    }
+    script.textContent = JSON.stringify(schemaObj);
+}
+
 function updatePageMeta() {
 
-    if (
-        !product
-    ) {
-
+    if (!product) {
         return;
-
     }
 
+    document.documentElement.dataset.customPageTitle = "true";
+    document.documentElement.dataset.customMetaDescription = "true";
 
     const companyName =
+        seoSettings.siteName ||
         siteSettings.companyName ||
-        "";
+        "Imaginary Gifts";
 
+    const rawName = String(product.name || companyName).trim();
+    const pageTitle = rawName;
 
-    /* ==================================================
-       PRODUCT NAME = META TITLE
-    ================================================== */
-
-    const title =
-        String(
-            product.name ||
-            companyName
-        ).trim();
-
-
-    /* ==================================================
-       PRODUCT DESCRIPTION = META DESCRIPTION
-    ================================================== */
-
-    let description =
-        "";
-
-
-    if (
-        typeof product.description ===
-        "string"
-    ) {
-
-        description =
-            product.description.trim();
-
+    let rawDescription = "";
+    if (typeof product.description === "string") {
+        rawDescription = product.description.trim();
+    } else if (Array.isArray(product.description)) {
+        rawDescription = product.description
+            .map(item => String(item ?? ""))
+            .join(" ")
+            .trim();
+    } else if (product.description !== null && product.description !== undefined) {
+        rawDescription = String(product.description).trim();
     }
 
-    else if (
-        Array.isArray(
-            product.description
-        )
-    ) {
-
-        description =
-            product.description
-                .map(
-                    item =>
-                        String(
-                            item ?? ""
-                        )
-                )
-                .join(" ")
-                .trim();
-
+    if (!rawDescription) {
+        rawDescription = `Buy ${rawName} online from ${companyName}.`;
     }
 
-    else if (
-        product.description !==
-        null &&
-        product.description !==
-        undefined
-    ) {
+    const description = truncateSeoText(rawDescription, 160);
 
-        description =
-            String(
-                product.description
-            ).trim();
+    const salePrice = Number(
+        finalPrice ||
+        product.salePrice ||
+        product.price ||
+        product.basePrice ||
+        0
+    );
+    const basePrice = Number(
+        product.basePrice ||
+        product.mrp ||
+        product.comparePrice ||
+        salePrice
+    );
+    const hasDiscount = basePrice > salePrice && salePrice > 0;
+    const discountPct = hasDiscount
+        ? Math.round(((basePrice - salePrice) / basePrice) * 100)
+        : 0;
 
+    const showPriceInShare = seoSettings.showPriceInShare !== false;
+    const autoTagCategoryKeywords = seoSettings.autoTagCategoryKeywords !== false;
+
+    let ogTitle = rawName;
+    if (showPriceInShare && salePrice > 0) {
+        ogTitle = hasDiscount && discountPct >= 5
+            ? `${rawName} — ₹${Math.round(salePrice).toLocaleString("en-IN")} (${discountPct}% OFF)`
+            : `${rawName} — ₹${Math.round(salePrice).toLocaleString("en-IN")}`;
     }
 
+    const isOutOfStock =
+        product.inStock === false ||
+        product.outOfStock === true ||
+        (product.stock !== undefined && product.stock !== null && product.stock !== "" && Number(product.stock) <= 0);
 
-    if (
-        !description
-    ) {
-
-        description =
-            `Buy ${product.name || "this product"} from ${companyName}`;
-
+    const shippingCost = Number(product.shippingCharge ?? product.shipping ?? 0);
+    const metaBadges = [isOutOfStock ? "Out of Stock" : "In Stock"];
+    if (shippingCost === 0) metaBadges.push("Free Shipping");
+    if (productCategoryNames.length) {
+        metaBadges.push(productCategoryNames[0]);
     }
-
-
-    /* ==================================================
-       PRODUCT IMAGE = OG IMAGE
-    ================================================== */
-
-    let image =
-        "";
-
-
-    if (
-        Array.isArray(
-            product.images
-        ) &&
-        product.images.length
-    ) {
-
-        image =
-            product.images[0] ||
-            "";
-
-    }
-
-
-    if (
-        !image &&
-        siteSettings.logoUrl
-    ) {
-
-        image =
-            siteSettings.logoUrl;
-
-    }
-
-
-    /* ==================================================
-       CURRENT URL
-    ================================================== */
-
-    const url =
-        window.location.href;
-
-
-    /* ==================================================
-       DOCUMENT TITLE
-    ================================================== */
-
-    document.title =
-        title;
-
-
-    /* ==================================================
-       META DESCRIPTION
-    ================================================== */
-
-    let metaDesc =
-        document.querySelector(
-            'meta[name="description"]'
-        );
-
-
-    if (
-        !metaDesc
-    ) {
-
-        metaDesc =
-            document.createElement(
-                "meta"
-            );
-
-        metaDesc.name =
-            "description";
-
-        document.head.appendChild(
-            metaDesc
-        );
-
-    }
-
-
-    metaDesc.setAttribute(
-        "content",
-        description
+    const ogDescription = truncateSeoText(
+        `${metaBadges.join(" · ")} — ${rawDescription}`,
+        220
     );
 
+    const canonicalOrigin =
+        String(seoSettings.canonicalBaseUrl || "").trim().replace(/\/+$/, "") ||
+        window.location.origin;
 
-    /* ==================================================
-       PRODUCT KEYWORDS
-    ================================================== */
-
-    let keywords =
-        "";
-
-
-    /* ARRAY */
-
-    if (
-        Array.isArray(
-            product.seoKeywords
-        )
-    ) {
-
-        keywords =
-            product.seoKeywords
-                .map(
-                    keyword =>
-                        String(
-                            keyword ?? ""
-                        ).trim()
-                )
-                .filter(
-                    keyword =>
-                        keyword.length > 0
-                )
-                .join(", ");
-
+    let rawImage = "";
+    if (Array.isArray(product.images) && product.images.length) {
+        rawImage = product.images[0] || "";
+    } else if (product.image || product.imageUrl || product.thumbnail) {
+        rawImage = product.image || product.imageUrl || product.thumbnail;
     }
-
-
-    /* STRING */
-
-    else if (
-        typeof product.seoKeywords ===
-        "string"
-    ) {
-
-        keywords =
-            product.seoKeywords.trim();
-
+    if (!rawImage) {
+        rawImage = seoSettings.defaultOgImage || siteSettings.logoUrl || "";
     }
+    const image = toAbsoluteUrl(rawImage, canonicalOrigin);
 
+    const canonicalUrl = toAbsoluteUrl(buildProductUrl(product), canonicalOrigin);
 
-    /* BACKWARD COMPATIBILITY */
+    /* DOCUMENT TITLE & CANONICAL */
+    document.title = pageTitle;
+    setCanonicalLink(canonicalUrl);
 
-    if (
-        !keywords &&
-        typeof product.metaKeywords ===
-        "string"
-    ) {
+    /* META DESCRIPTION */
+    setMeta("name", "description", description);
 
-        keywords =
-            product.metaKeywords.trim();
-
-    }
-
-
-    /* SITE KEYWORDS FALLBACK */
-
-    if (
-        !keywords &&
-        typeof siteSettings.metaKeywords ===
-        "string"
-    ) {
-
-        keywords =
-            siteSettings.metaKeywords.trim();
-
-    }
-
-
-    /* CREATE / UPDATE KEYWORDS */
-
-    if (
-        keywords
-    ) {
-
-        let metaKeywords =
-            document.querySelector(
-                'meta[name="keywords"]'
-            );
-
-
-        if (
-            !metaKeywords
-        ) {
-
-            metaKeywords =
-                document.createElement(
-                    "meta"
-                );
-
-            metaKeywords.name =
-                "keywords";
-
-            document.head.appendChild(
-                metaKeywords
-            );
-
+    /* AUTO-MERGED KEYWORDS: manual SEO keywords + tags + categories + global keywords */
+    const rawTags = [];
+    if (autoTagCategoryKeywords) {
+        if (Array.isArray(product.tags)) {
+            product.tags.forEach(t => {
+                const formatted = formatTagAsKeyword(t);
+                if (formatted) rawTags.push(formatted);
+            });
+        } else if (typeof product.tags === "string") {
+            rawTags.push(...product.tags.split(",").map(formatTagAsKeyword).filter(Boolean));
         }
-
-
-        metaKeywords.setAttribute(
-            "content",
-            keywords
-        );
-
+        if (product.tag) {
+            const formatted = formatTagAsKeyword(product.tag);
+            if (formatted) rawTags.push(formatted);
+        }
     }
 
-
-    /* ==================================================
-       OPEN GRAPH
-    ================================================== */
-
-    setMeta(
-        "property",
-        "og:title",
-        title
+    const mergedKeywords = mergeUniqueKeywords(
+        product.seoKeywords,
+        product.metaKeywords,
+        rawName,
+        rawTags,
+        autoTagCategoryKeywords ? productCategoryNames : [],
+        seoSettings.globalKeywords,
+        siteSettings.metaKeywords
     );
 
+    if (mergedKeywords.length) {
+        setMeta("name", "keywords", mergedKeywords.join(", "));
+    }
 
+    /* OPEN GRAPH (WHATSAPP / FACEBOOK / AMAZON-STYLE PREVIEW) */
+    setMeta("property", "og:type", "product");
+    setMeta("property", "og:site_name", companyName);
+    setMeta("property", "og:title", ogTitle);
+    setMeta("property", "og:description", ogDescription);
+    setMeta("property", "og:url", canonicalUrl);
+
+    if (image) {
+        setMeta("property", "og:image", image);
+        setMeta("property", "og:image:secure_url", image);
+        setMeta("property", "og:image:alt", rawName);
+    }
+
+    if (salePrice > 0) {
+        setMeta("property", "product:price:amount", String(salePrice));
+        setMeta("property", "product:price:currency", "INR");
+    }
     setMeta(
         "property",
-        "og:description",
-        description
+        "product:availability",
+        isOutOfStock ? "out of stock" : "in stock"
     );
 
+    /* TWITTER CARD */
+    setMeta("name", "twitter:card", "summary_large_image");
+    setMeta("name", "twitter:title", ogTitle);
+    setMeta("name", "twitter:description", ogDescription);
+    if (image) {
+        setMeta("name", "twitter:image", image);
+    }
 
-    setMeta(
-        "property",
-        "og:image",
+    /* SCHEMA.ORG PRODUCT JSON-LD */
+    const allAbsoluteImages = Array.isArray(product.images)
+        ? product.images.map(img => toAbsoluteUrl(img)).filter(Boolean)
+        : (image ? [image] : []);
+
+    setProductJsonLd({
+        "@context": "https://schema.org",
+        "@type": "Product",
+        name: rawName,
+        description: truncateSeoText(rawDescription, 500),
+        image: allAbsoluteImages.length ? allAbsoluteImages : undefined,
+        sku: product.sku || product.id,
+        brand: {
+            "@type": "Brand",
+            name: companyName
+        },
+        category: productCategoryNames.join(" > ") || undefined,
+        keywords: mergedKeywords.join(", ") || undefined,
+        offers: {
+            "@type": "Offer",
+            url: canonicalUrl,
+            priceCurrency: "INR",
+            price: salePrice > 0 ? String(salePrice) : "0",
+            availability: isOutOfStock
+                ? "https://schema.org/OutOfStock"
+                : "https://schema.org/InStock",
+            itemCondition: "https://schema.org/NewCondition"
+        }
+    });
+
+    /* EXPOSE ACTIVE PRODUCT META FOR SHARE & ANALYTICS */
+    window.__activeProductId = product.id;
+    window.__activeProductMeta = {
+        id: product.id,
+        name: rawName,
+        price: salePrice,
+        basePrice,
+        discountPct,
+        url: canonicalUrl,
         image
-    );
-
-
-    setMeta(
-        "property",
-        "og:url",
-        url
-    );
-
-
-    setMeta(
-        "property",
-        "og:type",
-        "product"
-    );
-
-
-    /* ==================================================
-       TWITTER
-    ================================================== */
-
-    setMeta(
-        "name",
-        "twitter:card",
-        "summary_large_image"
-    );
-
-
-    setMeta(
-        "name",
-        "twitter:title",
-        title
-    );
-
-
-    setMeta(
-        "name",
-        "twitter:description",
-        description
-    );
-
-
-    setMeta(
-        "name",
-        "twitter:image",
-        image
-    );
-
+    };
 }
 
 
@@ -1048,76 +966,107 @@ async function loadProduct() {
         await loadSiteSettings();
 
 
-        /* PRODUCT ID */
+        /* PRODUCT ID OR SLUG */
 
-        if (
-            !id
-        ) {
+        if (!id && !requestedProductSlug) {
 
-            console.error(
-                "Product ID missing"
-            );
+            console.error("Product ID or slug missing");
 
-
-            showProductError(
-                "Product ID is missing."
-            );
-
+            showProductError("Product not found.");
 
             return;
 
         }
 
+        let resolvedProduct = null;
 
-        /* GET PRODUCT */
+        if (id) {
+            const snap = await getDoc(doc(db, "products", id));
+            if (snap.exists()) {
+                resolvedProduct = {
+                    id: snap.id,
+                    ...snap.data()
+                };
+            }
+        }
 
-        const snap =
-            await getDoc(
-                doc(
-                    db,
-                    "products",
-                    id
-                )
-            );
+        if (!resolvedProduct) {
+            const lookupKey = slugify(requestedProductSlug || id);
+            const allSnap = await getDocs(collection(db, "products"));
+            for (const docSnap of allSnap.docs) {
+                const data = docSnap.data() || {};
+                const pSlug = getProductSlug({ id: docSnap.id, ...data });
+                if (
+                    docSnap.id === requestedProductSlug ||
+                    (lookupKey && pSlug === lookupKey) ||
+                    (lookupKey && slugify(data.name || "") === lookupKey)
+                ) {
+                    resolvedProduct = {
+                        id: docSnap.id,
+                        ...data
+                    };
+                    break;
+                }
+            }
+        }
 
+        if (!resolvedProduct) {
 
-        if (
-            !snap.exists()
-        ) {
+            console.error("Product not found");
 
-            console.error(
-                "Product not found"
-            );
-
-
-            showProductError(
-                "Product not found."
-            );
-
+            showProductError("Product not found.");
 
             return;
 
         }
 
+        id = resolvedProduct.id;
+        product = resolvedProduct;
 
-        product = {
+        /* RESOLVE CATEGORY / SUBCATEGORY NAMES FOR AUTO SEO KEYWORDS */
+        productCategoryNames = [];
+        try {
+            const catIds = [
+                product.categoryId || product.category,
+                product.subCategoryId || product.subcategoryId || product.subCategory
+            ].filter(Boolean);
 
-            id,
-
-            ...snap.data()
-
-        };
-
+            if (catIds.length) {
+                const catDocs = await Promise.allSettled(
+                    catIds.map(cid => getDoc(doc(db, "categories", String(cid))))
+                );
+                catDocs.forEach((res, idx) => {
+                    if (res.status === "fulfilled" && res.value.exists()) {
+                        const cname = String(res.value.data()?.name || "").trim();
+                        if (cname) productCategoryNames.push(cname);
+                    } else if (typeof catIds[idx] === "string" && catIds[idx].length < 60 && !/^[a-zA-Z0-9_-]{18,}$/.test(catIds[idx])) {
+                        productCategoryNames.push(catIds[idx]);
+                    }
+                });
+            }
+            if (product.categoryName) productCategoryNames.push(String(product.categoryName).trim());
+            if (product.subCategoryName) productCategoryNames.push(String(product.subCategoryName).trim());
+        } catch {}
 
         /* FINAL PRICE */
 
         finalPrice =
             getBasePrice();
 
-
         /* META */
 
         updatePageMeta();
+
+        /* NOTIFY ANALYTICS TRACKER OF RESOLVED PRODUCT ID */
+        window.dispatchEvent(
+            new CustomEvent("igProductResolved", {
+                detail: window.__activeProductMeta || {
+                    id: product.id,
+                    name: product.name || "",
+                    price: finalPrice
+                }
+            })
+        );
 
 
         /* SLIDER */
@@ -2390,11 +2339,15 @@ function(pid) {
 
     }
 
+    const matched = Array.isArray(relatedProducts)
+        ? relatedProducts.find(item => item && item.id === pid)
+        : null;
 
-    location.href =
-        `product?id=${encodeURIComponent(
-            pid
-        )}`;
+    if (typeof window.__trackProductClick === "function") {
+        window.__trackProductClick(pid, matched?.name || "", true);
+    }
+
+    location.href = buildProductUrl(matched || pid);
 
 };
 

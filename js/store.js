@@ -2,10 +2,24 @@ import { db } from "./cloudflare-api.js";
 
 import {
     collection,
+    doc,
+    getDoc,
     getDocs,
     query,
     orderBy
 } from "./cloudflare-api.js";
+
+import {
+    slugify,
+    getCategorySlug,
+    buildProductUrl,
+    buildCategoryUrl,
+    parseSlugRoute,
+    mergeUniqueKeywords,
+    formatTagAsKeyword,
+    toAbsoluteUrl,
+    truncateSeoText
+} from "./seo-utils.js";
 
 
 
@@ -56,6 +70,14 @@ let activeTag = "all";
 
 let searchQuery = "";
 
+let pendingCategorySlug = "";
+
+let pendingSubCategorySlug = "";
+
+let storeSeoSettings = {};
+
+let storeGeneralSettings = {};
+
 
 
 /*==================================================
@@ -79,11 +101,16 @@ let searchQuery = "";
 
 function applyFiltersFromURL(){
 
+    const route = parseSlugRoute(window.location.pathname);
+    if(route.type === "category"){
+        pendingCategorySlug = route.categorySlug || "";
+        pendingSubCategorySlug = route.subCategorySlug || "";
+    }
+
     const params =
         new URLSearchParams(
             window.location.search
         );
-
 
     const category =
         params.get("category");
@@ -97,42 +124,223 @@ function applyFiltersFromURL(){
     const search =
         params.get("search");
 
-
     if(category){
-
-        activeCategory =
-            category;
-
+        activeCategory = category;
     }
-
 
     if(sub){
-
-        activeSubCategory =
-            sub;
-
+        activeSubCategory = sub;
     }
-
 
     if(tag){
-
-        activeTag =
-            tag.toLowerCase();
-
+        activeTag = tag.toLowerCase();
     }
 
-
     if(search){
-
-        searchQuery =
-            search
-                .toLowerCase()
-                .trim();
-
+        searchQuery = search.toLowerCase().trim();
     }
 
 }
 
+function resolveCategorySlugs(){
+
+    if(pendingCategorySlug){
+        const target = slugify(pendingCategorySlug);
+        const match =
+            mainCategories.find(c =>
+                c.id === pendingCategorySlug ||
+                getCategorySlug(c) === target ||
+                slugify(c.name || "") === target
+            ) ||
+            allCategories.find(c =>
+                c.id === pendingCategorySlug ||
+                getCategorySlug(c) === target ||
+                slugify(c.name || "") === target
+            );
+
+        if(match){
+            if(match.parentId){
+                activeCategory = match.parentId;
+                activeSubCategory = match.id;
+            } else {
+                activeCategory = match.id;
+            }
+        }
+    } else if(activeCategory && activeCategory !== "all"){
+        const direct = allCategories.find(c => c.id === activeCategory);
+        if(!direct){
+            const target = slugify(activeCategory);
+            const bySlug = allCategories.find(c =>
+                getCategorySlug(c) === target ||
+                slugify(c.name || "") === target
+            );
+            if(bySlug){
+                activeCategory = bySlug.id;
+            }
+        }
+    }
+
+    if(pendingSubCategorySlug){
+        const targetSub = slugify(pendingSubCategorySlug);
+        const scoped = subCategories.filter(c =>
+            activeCategory === "all" || c.parentId === activeCategory
+        );
+        const subMatch =
+            scoped.find(c =>
+                c.id === pendingSubCategorySlug ||
+                getCategorySlug(c) === targetSub ||
+                slugify(c.name || "") === targetSub
+            ) ||
+            subCategories.find(c =>
+                c.id === pendingSubCategorySlug ||
+                getCategorySlug(c) === targetSub ||
+                slugify(c.name || "") === targetSub
+            );
+        if(subMatch){
+            activeSubCategory = subMatch.id;
+            if(activeCategory === "all" && subMatch.parentId){
+                activeCategory = subMatch.parentId;
+            }
+        }
+    } else if(activeSubCategory && activeSubCategory !== "all"){
+        const directSub = subCategories.find(c => c.id === activeSubCategory);
+        if(!directSub){
+            const targetSub = slugify(activeSubCategory);
+            const bySlugSub = subCategories.find(c =>
+                (activeCategory === "all" || c.parentId === activeCategory) &&
+                (getCategorySlug(c) === targetSub || slugify(c.name || "") === targetSub)
+            );
+            if(bySlugSub){
+                activeSubCategory = bySlugSub.id;
+            }
+        }
+    }
+
+}
+
+function setStoreMetaTag(attribute, key, content){
+    let el = document.querySelector(`meta[${attribute}="${key}"]`);
+    if(!el){
+        el = document.createElement("meta");
+        el.setAttribute(attribute, key);
+        document.head.appendChild(el);
+    }
+    el.setAttribute("content", content || "");
+}
+
+function updateStorePageMeta(catObj = null, subObj = null){
+    const brandName =
+        storeSeoSettings.siteName ||
+        storeGeneralSettings.companyName ||
+        "Imaginary Gifts";
+
+    const shopDefaultTitle =
+        storeSeoSettings.shopTitle ||
+        `Shop All Products | ${brandName}`;
+
+    const shopDefaultDesc =
+        storeSeoSettings.shopDescription ||
+        storeGeneralSettings.metaDescription ||
+        `Browse customized gifts and products at ${brandName}.`;
+
+    let pageTitle = shopDefaultTitle;
+    let pageDesc = shopDefaultDesc;
+
+    if(subObj && catObj){
+        pageTitle = `${subObj.name} - ${catObj.name} | ${brandName}`;
+        pageDesc = truncateSeoText(
+            `Explore ${subObj.name} under ${catObj.name} at ${brandName}. ${shopDefaultDesc}`,
+            160
+        );
+    } else if(catObj){
+        pageTitle = `${catObj.name} | ${brandName}`;
+        pageDesc = truncateSeoText(
+            `Shop ${catObj.name} customized gifts and products at ${brandName}. ${shopDefaultDesc}`,
+            160
+        );
+    } else if(activeTag && activeTag !== "all"){
+        const tagLabel = formatTagAsKeyword(activeTag);
+        pageTitle = `${tagLabel} | Shop | ${brandName}`;
+        pageDesc = truncateSeoText(
+            `Discover ${tagLabel} gifts and trending products at ${brandName}.`,
+            160
+        );
+    }
+
+    const keywords = mergeUniqueKeywords(
+        catObj?.name,
+        subObj?.name,
+        activeTag !== "all" ? formatTagAsKeyword(activeTag) : "",
+        storeSeoSettings.shopKeywords,
+        storeSeoSettings.globalKeywords
+    );
+
+    const canonicalOrigin =
+        String(storeSeoSettings.canonicalBaseUrl || "").trim().replace(/\/+$/, "") ||
+        window.location.origin;
+
+    const shareImage = toAbsoluteUrl(
+        catObj?.image ||
+        subObj?.image ||
+        storeSeoSettings.shopOgImage ||
+        storeSeoSettings.defaultOgImage ||
+        storeGeneralSettings.logoUrl ||
+        "",
+        canonicalOrigin
+    );
+
+    const canonicalPath = catObj
+        ? buildCategoryUrl(catObj, subObj || null)
+        : "/shop";
+    const canonicalUrl = toAbsoluteUrl(canonicalPath, canonicalOrigin);
+
+    document.documentElement.dataset.customPageTitle = "true";
+    document.documentElement.dataset.customMetaDescription = "true";
+
+    document.title = pageTitle;
+    setStoreMetaTag("name", "description", pageDesc);
+    if(keywords.length){
+        setStoreMetaTag("name", "keywords", keywords.join(", "));
+    }
+    setStoreMetaTag("property", "og:type", "website");
+    setStoreMetaTag("property", "og:site_name", brandName);
+    setStoreMetaTag("property", "og:title", pageTitle);
+    setStoreMetaTag("property", "og:description", pageDesc);
+    setStoreMetaTag("property", "og:url", canonicalUrl);
+    if(shareImage){
+        setStoreMetaTag("property", "og:image", shareImage);
+        setStoreMetaTag("property", "og:image:secure_url", shareImage);
+    }
+    setStoreMetaTag("name", "twitter:card", "summary_large_image");
+    setStoreMetaTag("name", "twitter:title", pageTitle);
+    setStoreMetaTag("name", "twitter:description", pageDesc);
+    if(shareImage){
+        setStoreMetaTag("name", "twitter:image", shareImage);
+    }
+
+    let canonical = document.querySelector('link[rel="canonical"]');
+    if(!canonical){
+        canonical = document.createElement("link");
+        canonical.rel = "canonical";
+        document.head.appendChild(canonical);
+    }
+    canonical.href = canonicalUrl;
+}
+
+async function loadStoreSeoSettings(){
+    try{
+        const [genRes, seoRes] = await Promise.allSettled([
+            getDoc(doc(db, "settings", "general")),
+            getDoc(doc(db, "settings", "seo"))
+        ]);
+        if(genRes.status === "fulfilled" && genRes.value.exists()){
+            storeGeneralSettings = genRes.value.data() || {};
+        }
+        if(seoRes.status === "fulfilled" && seoRes.value.exists()){
+            storeSeoSettings = seoRes.value.data() || {};
+        }
+    } catch {}
+}
 
 
 /*==================================================
@@ -141,110 +349,46 @@ function applyFiltersFromURL(){
 
 function updateURL(){
 
-    const url =
-        new URL(
-            window.location
-        );
+    const catObj =
+        activeCategory !== "all"
+            ? allCategories.find(c => c.id === activeCategory)
+            : null;
 
+    const subObj =
+        activeSubCategory !== "all"
+            ? allCategories.find(c => c.id === activeSubCategory)
+            : null;
 
-    /*----------------------------------------------
-        CATEGORY
-    ----------------------------------------------*/
+    const basePath = catObj
+        ? buildCategoryUrl(catObj, subObj || null)
+        : "/shop";
 
-    if(
-        activeCategory !==
-        "all"
-    ){
+    const params = new URLSearchParams();
 
-        url.searchParams.set(
-            "category",
-            activeCategory
-        );
-
-    }
-    else{
-
-        url.searchParams.delete(
-            "category"
-        );
-
+    if(!catObj && activeCategory !== "all"){
+        params.set("category", activeCategory);
     }
 
-
-    /*----------------------------------------------
-        SUB CATEGORY
-    ----------------------------------------------*/
-
-    if(
-        activeSubCategory !==
-        "all"
-    ){
-
-        url.searchParams.set(
-            "sub",
-            activeSubCategory
-        );
-
-    }
-    else{
-
-        url.searchParams.delete(
-            "sub"
-        );
-
+    if(!subObj && activeSubCategory !== "all"){
+        params.set("sub", activeSubCategory);
     }
 
-
-    /*----------------------------------------------
-        TAG
-    ----------------------------------------------*/
-
-    if(
-        activeTag !==
-        "all"
-    ){
-
-        url.searchParams.set(
-            "tag",
-            activeTag
-        );
-
+    if(activeTag !== "all"){
+        params.set("tag", activeTag);
     }
-    else{
-
-        url.searchParams.delete(
-            "tag"
-        );
-
-    }
-
-
-    /*----------------------------------------------
-        SEARCH
-    ----------------------------------------------*/
 
     if(searchQuery){
-
-        url.searchParams.set(
-            "search",
-            searchQuery
-        );
-
-    }
-    else{
-
-        url.searchParams.delete(
-            "search"
-        );
-
+        params.set("search", searchQuery);
     }
 
+    const qs = params.toString();
+    const nextUrl = qs ? `${basePath}?${qs}` : basePath;
 
-    window.history.replaceState(
-        {},
-        "",
-        url
-    );
+    try{
+        window.history.replaceState({}, "", nextUrl);
+    } catch {}
+
+    updateStorePageMeta(catObj, subObj);
 
 }
 
@@ -1694,10 +1838,11 @@ function createProductCard(
         "click",
         () => {
 
-            window.location.href =
-                `product?id=${encodeURIComponent(
-                    product.id
-                )}`;
+            if (typeof window.__trackProductClick === "function") {
+                window.__trackProductClick(product.id, product.name || "", true);
+            }
+
+            window.location.href = buildProductUrl(product);
 
         }
     );
@@ -2042,9 +2187,26 @@ async function initStore(){
 
         loadCategories(),
 
-        loadTags()
+        loadTags(),
+
+        loadStoreSeoSettings()
 
     ]);
+
+
+    /*----------------------------------------------
+        RESOLVE CATEGORY SLUGS & SEO
+    ----------------------------------------------*/
+
+    resolveCategorySlugs();
+
+    const initialCat = activeCategory !== "all"
+        ? allCategories.find(c => c.id === activeCategory)
+        : null;
+    const initialSub = activeSubCategory !== "all"
+        ? allCategories.find(c => c.id === activeSubCategory)
+        : null;
+    updateStorePageMeta(initialCat, initialSub);
 
 
     /*----------------------------------------------
