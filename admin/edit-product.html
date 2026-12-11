@@ -8,6 +8,7 @@
 
   <link rel="stylesheet" href="../css/add-product.css?v=2026">
   <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-ai.css">
 </head>
 
 <body>
@@ -55,28 +56,45 @@
 <div class="container">
 
   <!-- ==================================================
-       BASIC INFORMATION
+       BASIC INFORMATION & AI COPYWRITING
   ================================================== -->
 
-  <label>
-    Product Name
-  </label>
+  <div class="ai-vision-strip">
+    <div class="ai-vision-copy">
+      <span class="ai-vision-title">AI Product Copywriter &amp; Image Analyzer</span>
+      <span class="ai-vision-sub" id="aiVisionCountText">Upload product images first to auto-generate from photos, or type a rough title/description and click Generate.</span>
+    </div>
+    <button type="button" class="ai-btn ai-btn-primary" id="aiAnalyzeImagesBtn">Analyze Images &amp; Generate</button>
+  </div>
+  <div id="aiBundlePanel" class="ai-panel hidden"></div>
+
+  <div class="ai-field-head">
+    <label for="name">
+      Product Name
+    </label>
+    <button type="button" class="ai-btn" id="aiGenerateTitleBtn">AI Generate 3 Titles</button>
+  </div>
 
   <input
     id="name"
     type="text"
     placeholder="Product name"
   >
+  <div id="aiTitlePanel" class="ai-panel hidden"></div>
 
 
-  <label>
-    Description
-  </label>
+  <div class="ai-field-head">
+    <label for="desc">
+      Description
+    </label>
+    <button type="button" class="ai-btn" id="aiGenerateDescBtn">AI Generate 3 Descriptions</button>
+  </div>
 
   <textarea
     id="desc"
     placeholder="Description"
   ></textarea>
+  <div id="aiDescPanel" class="ai-panel hidden"></div>
 
 
   <label>
@@ -917,6 +935,10 @@
   type="module"
   src="../js/edit-product.js"
 ></script>
+<script type="module">
+  import { initProductAiAssistant } from "../js/admin-ai.js";
+  initProductAiAssistant();
+</script>
 
 </body>
 </html>

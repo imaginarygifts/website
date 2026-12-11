@@ -1,0 +1,297 @@
+/* ============================================================================
+   SHARED ADMIN AI COPYWRITING & IMAGE ANALYSIS UI
+   Used on Add Product, Edit Product, and Admin Blog pages
+   ============================================================================ */
+
+.ai-field-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 15px;
+  margin-bottom: 6px;
+}
+
+.ai-field-head label,
+.ai-field-head .form-label {
+  margin: 0 !important;
+}
+
+.ai-trigger-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ai-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 7px;
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  background: rgba(56, 189, 248, 0.1);
+  color: #e0f2fe;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ai-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.2);
+  border-color: rgba(56, 189, 248, 0.58);
+  color: #ffffff;
+}
+
+.ai-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.ai-btn-primary {
+  border-color: rgba(16, 185, 129, 0.42);
+  background: rgba(16, 185, 129, 0.14);
+  color: #d1fae5;
+}
+
+.ai-btn-primary:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #ffffff;
+}
+
+.ai-btn-subtle {
+  border-color: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  color: #cbd5e1;
+}
+
+.ai-btn-subtle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.ai-btn svg {
+  width: 13px;
+  height: 13px;
+  stroke: currentColor;
+  fill: none;
+  flex-shrink: 0;
+}
+
+/* Quick Vision Banner (Product & Blog Pages) */
+.ai-vision-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin: 12px 0 14px;
+  border-radius: 10px;
+  background: #101622;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.ai-vision-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-vision-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.ai-vision-sub {
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* Suggestions Drawer */
+.ai-panel {
+  margin-top: 10px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: #0e131d;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.ai-panel.hidden {
+  display: none;
+}
+
+.ai-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 11px 14px;
+  background: #131926;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.ai-panel-heading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ai-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #f1f5f9;
+}
+
+.ai-panel-meta {
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.ai-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-panel-body {
+  padding: 14px;
+}
+
+.ai-status-msg {
+  font-size: 12.5px;
+  color: #cbd5e1;
+  padding: 10px 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ai-status-msg.error {
+  color: #fda4af;
+}
+
+.ai-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(56, 189, 248, 0.25);
+  border-top-color: #38bdf8;
+  animation: aiSpin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+@keyframes aiSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.ai-options-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ai-options-grid.single-col {
+  grid-template-columns: 1fr;
+}
+
+.ai-option-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 13px;
+  border-radius: 8px;
+  background: #141b28;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.ai-option-card:hover {
+  border-color: rgba(56, 189, 248, 0.36);
+}
+
+.ai-option-card.applied {
+  border-color: rgba(16, 185, 129, 0.6);
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.ai-option-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #94a3b8;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  padding-bottom: 7px;
+}
+
+.ai-option-tier {
+  font-weight: 700;
+  color: #e2e8f0;
+  letter-spacing: 0.01em;
+}
+
+.ai-option-count {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: #94a3b8;
+}
+
+.ai-option-text {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #f1f5f9;
+  white-space: pre-line;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ai-option-excerpt {
+  font-size: 12px;
+  line-height: 1.45;
+  color: #94a3b8;
+  margin-bottom: 6px;
+}
+
+.ai-option-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 6px;
+}
+
+.ai-section-divider {
+  margin: 14px 0 10px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+@media (max-width: 860px) {
+  .ai-options-grid {
+    grid-template-columns: 1fr;
+  }
+}

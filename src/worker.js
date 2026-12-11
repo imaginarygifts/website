@@ -29,7 +29,9 @@ const ADMIN_COLLECTIONS = new Set([
   "counters",
   "productAnalytics",
   "customerSessions",
-  "notifications"
+  "notifications",
+  "blogs",
+  "blogComments"
 ]);
 
 /* STORAGE PERMISSIONS */
@@ -41,20 +43,24 @@ const STORAGE_PUBLIC_PREFIXES = [
   "reviews/customer-images/",
   "reviews/product-images/",
   "homepage/",
-  "settings/"
+  "settings/",
+  "blogs/admin-media/",
+  "blogs/customer-media/"
 ];
 
 const STORAGE_ADMIN_WRITE_PREFIXES = [
   "product-images/",
   "products/",
   "homepage/",
-  "settings/"
+  "settings/",
+  "blogs/admin-media/"
 ];
 
 const STORAGE_CUSTOMER_UPLOAD_PREFIXES = [
   "custom-images/",
   "reviews/customer-images/",
-  "reviews/product-images/"
+  "reviews/product-images/",
+  "blogs/customer-media/"
 ];
 
 function json(body, status = 200) {
@@ -898,11 +904,26 @@ function isReviewImageKey(key) {
   );
 }
 
+function isCustomerBlogMediaKey(key) {
+  return key.startsWith("blogs/customer-media/");
+}
+
 function isPublicImageFile(file) {
   return (
     file.size < 5 * 1024 * 1024 &&
     /^image\/.+$/i.test(file.type || "")
   );
+}
+
+function isCustomerBlogMediaFile(file) {
+  const mime = String(file.type || "").toLowerCase();
+  if (/^image\/(jpeg|jpg|png|webp|gif|avif)$/.test(mime)) {
+    return file.size <= 8 * 1024 * 1024;
+  }
+  if (/^video\/(mp4|webm|quicktime|ogg)$/.test(mime)) {
+    return file.size <= 25 * 1024 * 1024;
+  }
+  return false;
 }
 
 /* R2 STORAGE API */
@@ -975,6 +996,22 @@ async function upload(request, env, url) {
       if (existing) {
         return json({
           error: "Customers cannot replace an existing review image."
+        }, 403);
+      }
+    }
+
+    if (!admin && isCustomerBlogMediaKey(key)) {
+      if (!isCustomerBlogMediaFile(file)) {
+        return json({
+          error: "Blog uploads must be images (max 8 MB) or MP4/WebM/MOV videos (max 25 MB)."
+        }, 400);
+      }
+
+      const existing = await env.BUCKET.head(key);
+
+      if (existing) {
+        return json({
+          error: "Customers cannot replace an existing blog media file."
         }, 403);
       }
     }
@@ -1362,6 +1399,24 @@ export default {
       url.pathname === "/api/admin/notifications/send"
     ) {
       return handleNotifications(request, env, url);
+    }
+
+    /* BLOGS PUBLIC API (VERIFIED BLOGS, CUSTOMER SUBMISSIONS, LIKES & MODERATED COMMENTS) */
+
+    if (url.pathname === "/api/blogs" || url.pathname.startsWith("/api/blogs/")) {
+      return handleBlogsApi(request, env, url);
+    }
+
+    /* ADMIN AI COPYWRITING & IMAGE ANALYSIS API */
+
+    if (url.pathname === "/api/ai/generate") {
+      return handleAiGenerate(request, env);
+    }
+
+    /* PUBLIC STOREFRONT AI SHOPPING ASSISTANT API */
+
+    if (url.pathname === "/api/ai/chat/meta" || url.pathname === "/api/ai/chat") {
+      return handleStorefrontAiChat(request, env, url);
     }
 
     /* R2 UPLOADS */
@@ -1906,6 +1961,377 @@ async function handleNotifications(request, env, url) {
 }
 
 /* ============================================================================
+   BLOGS API (VERIFIED PUBLIC BLOGS, CUSTOMER SUBMISSIONS, LIKES, APPROVED COMMENTS)
+============================================================================ */
+
+function extractSafeYouTubeId(input) {
+  const raw = String(input || "").trim();
+  if (!raw) return "";
+  if (/^[A-Za-z0-9_-]{11}$/.test(raw)) return raw;
+  try {
+    const parsed = new URL(raw);
+    const host = parsed.hostname.replace(/^www\./i, "").toLowerCase();
+    if (host === "youtu.be") {
+      const candidate = parsed.pathname.split("/").filter(Boolean)[0] || "";
+      return /^[A-Za-z0-9_-]{11}$/.test(candidate) ? candidate : "";
+    }
+    if (
+      host === "youtube.com" ||
+      host === "m.youtube.com" ||
+      host === "music.youtube.com" ||
+      host === "youtube-nocookie.com"
+    ) {
+      const v = parsed.searchParams.get("v") || "";
+      if (/^[A-Za-z0-9_-]{11}$/.test(v)) return v;
+      const segs = parsed.pathname.split("/").filter(Boolean);
+      if (
+        segs.length >= 2 &&
+        ["embed", "shorts", "live", "v"].includes(segs[0].toLowerCase()) &&
+        /^[A-Za-z0-9_-]{11}$/.test(segs[1])
+      ) {
+        return segs[1];
+      }
+    }
+  } catch {
+    return "";
+  }
+  return "";
+}
+
+function isVerifiedBlogDoc(blog) {
+  return Boolean(blog && blog.verified === true && blog.status === "approved");
+}
+
+function sanitizeMediaUrlList(arr, maxItems = 12) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of arr) {
+    const val = String(raw || "").trim();
+    if (!val || !isSafeHttpOrRelativeUrl(val) || seen.has(val)) continue;
+    seen.add(val);
+    out.push(val.slice(0, 1200));
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function sanitizeYouTubeList(arr, maxItems = 6) {
+  if (!Array.isArray(arr)) return [];
+  const out = [];
+  const seen = new Set();
+  for (const raw of arr) {
+    const vid = extractSafeYouTubeId(raw);
+    if (!vid || seen.has(vid)) continue;
+    seen.add(vid);
+    out.push(`https://www.youtube.com/watch?v=${vid}`);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function toPublicBlogSummary(blog, approvedCommentCount = 0, visitorId = "") {
+  const likedIds = Array.isArray(blog.likedVisitorIds) ? blog.likedVisitorIds : [];
+  return {
+    id: blog.id,
+    title: String(blog.title || ""),
+    slug: seoSlugify(blog.slug || blog.title || "") || blog.id,
+    excerpt: String(blog.excerpt || ""),
+    content: String(blog.content || ""),
+    category: String(blog.category || "Stories"),
+    authorName: String(blog.authorName || "Imaginary Gifts"),
+    source: blog.source === "customer" ? "customer" : "admin",
+    coverImage: isSafeHttpOrRelativeUrl(blog.coverImage || "") ? String(blog.coverImage) : "",
+    images: sanitizeMediaUrlList(blog.images, 12),
+    videos: sanitizeMediaUrlList(blog.videos, 6),
+    youtubeUrls: sanitizeYouTubeList(blog.youtubeUrls, 6),
+    linkedProductIds: Array.isArray(blog.linkedProductIds)
+      ? blog.linkedProductIds.map((p) => String(p || "").trim()).filter(Boolean).slice(0, 12)
+      : [],
+    seoKeywords: Array.isArray(blog.seoKeywords)
+      ? blog.seoKeywords
+      : typeof blog.seoKeywords === "string"
+        ? blog.seoKeywords
+        : "",
+    likesCount: Math.max(Number(blog.likesCount || 0) || 0, likedIds.length),
+    likedByMe: Boolean(visitorId && likedIds.includes(visitorId)),
+    approvedCommentCount,
+    createdAt: blog.createdAt || blog.publishedAt || "",
+    publishedAt: blog.publishedAt || blog.createdAt || ""
+  };
+}
+
+async function handleBlogsApi(request, env, url) {
+  if (!env.DB) {
+    return json({ error: "Bind your D1 database as DB before using the API." }, 503);
+  }
+
+  const pathname = url.pathname.replace(/\/+$/, "");
+
+  /* 1. PUBLIC LIST OF VERIFIED BLOGS */
+  if (pathname === "/api/blogs" && request.method === "GET") {
+    const visitorId = safeId(url.searchParams.get("visitorId") || "", 80);
+    const [allBlogs, allComments] = await Promise.all([
+      readCollectionDocs(env, "blogs", 500),
+      readCollectionDocs(env, "blogComments", 2000)
+    ]);
+
+    const commentCountByBlog = new Map();
+    for (const c of allComments) {
+      if (c && c.status === "approved" && c.blogId) {
+        commentCountByBlog.set(c.blogId, (commentCountByBlog.get(c.blogId) || 0) + 1);
+      }
+    }
+
+    const verified = allBlogs
+      .filter(isVerifiedBlogDoc)
+      .sort((a, b) => {
+        const aTime = Date.parse(a.publishedAt || a.createdAt || 0) || 0;
+        const bTime = Date.parse(b.publishedAt || b.createdAt || 0) || 0;
+        return bTime - aTime;
+      })
+      .map((b) => toPublicBlogSummary(b, commentCountByBlog.get(b.id) || 0, visitorId));
+
+    return json({ blogs: verified });
+  }
+
+  /* 2. CUSTOMER BLOG SUBMISSION (ALWAYS PENDING ADMIN VERIFICATION) */
+  if (pathname === "/api/blogs/submit" && request.method === "POST") {
+    const body = await readBody(request);
+    const title = safeText(String(body.title || ""), 180);
+    const content = String(body.content || "").trim().slice(0, 25000);
+    const authorName = safeText(String(body.authorName || ""), 80);
+    const authorEmail = safeText(String(body.authorEmail || ""), 120);
+    const category = safeText(String(body.category || "Customer Story"), 50) || "Customer Story";
+    const excerpt = safeText(String(body.excerpt || ""), 260) || truncateMeta(content, 160);
+    const coverImage = isSafeHttpOrRelativeUrl(String(body.coverImage || "").trim())
+      ? String(body.coverImage).trim().slice(0, 1200)
+      : "";
+    const images = sanitizeMediaUrlList(body.images, 10);
+    const videos = sanitizeMediaUrlList(body.videos, 4);
+    const youtubeUrls = sanitizeYouTubeList(body.youtubeUrls, 4);
+    const linkedProductIds = Array.isArray(body.linkedProductIds)
+      ? body.linkedProductIds
+          .map((pid) => safeId(String(pid || ""), 120))
+          .filter(Boolean)
+          .slice(0, 12)
+      : [];
+
+    if (title.length < 3) {
+      return json({ error: "Please enter a blog title (at least 3 characters)." }, 400);
+    }
+    if (content.length < 15) {
+      return json({ error: "Please write your blog story (at least 15 characters)." }, 400);
+    }
+    if (!authorName) {
+      return json({ error: "Please enter your name." }, 400);
+    }
+
+    const blogId = id();
+    const baseSlug = seoSlugify(title) || `blog-${blogId.slice(0, 8)}`;
+    const nowIso = new Date().toISOString();
+
+    const blogDoc = {
+      title,
+      slug: `${baseSlug}-${blogId.slice(0, 6)}`,
+      excerpt,
+      content,
+      category,
+      authorName,
+      authorEmail,
+      source: "customer",
+      status: "pending",
+      verified: false,
+      coverImage: coverImage || images[0] || "",
+      images,
+      videos,
+      youtubeUrls,
+      linkedProductIds,
+      seoKeywords: "",
+      likesCount: 0,
+      likedVisitorIds: [],
+      createdAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('blogs', ?, ?, ?, ?)
+    `)
+      .bind(blogId, JSON.stringify(blogDoc), nowIso, nowIso)
+      .run();
+
+    return json(
+      {
+        ok: true,
+        id: blogId,
+        status: "pending",
+        message: "Blog submitted for admin verification."
+      },
+      201
+    );
+  }
+
+  /* 3. LIKE / UNLIKE A VERIFIED BLOG */
+  const likeMatch = pathname.match(/^\/api\/blogs\/([^/]+)\/like$/);
+  if (likeMatch && request.method === "POST") {
+    let blogId = "";
+    try {
+      blogId = decodeURIComponent(likeMatch[1]);
+    } catch {
+      return json({ error: "Invalid blog ID." }, 400);
+    }
+
+    const body = await readBody(request);
+    const visitorId = safeId(String(body.visitorId || ""), 80);
+    if (!visitorId) {
+      return json({ error: "Visitor ID is required to like a blog." }, 400);
+    }
+
+    const blog = await readSingleDoc(env, "blogs", blogId);
+    if (!isVerifiedBlogDoc(blog)) {
+      return json({ error: "Blog not found." }, 404);
+    }
+
+    const likedIds = Array.isArray(blog.likedVisitorIds) ? [...blog.likedVisitorIds] : [];
+    const existingIndex = likedIds.indexOf(visitorId);
+    let liked = false;
+    if (existingIndex >= 0) {
+      likedIds.splice(existingIndex, 1);
+      liked = false;
+    } else {
+      likedIds.push(visitorId);
+      liked = true;
+    }
+
+    const trimmedLikes = likedIds.slice(-5000);
+    const likesCount = trimmedLikes.length;
+    const nowIso = new Date().toISOString();
+
+    const updated = { ...blog };
+    delete updated.id;
+    updated.likedVisitorIds = trimmedLikes;
+    updated.likesCount = likesCount;
+    updated.updatedAt = nowIso;
+
+    await env.DB.prepare(`
+      UPDATE documents SET data = ?, updated_at = ?
+      WHERE collection = 'blogs' AND id = ?
+    `)
+      .bind(JSON.stringify(updated), nowIso, blogId)
+      .run();
+
+    return json({ ok: true, liked, likesCount });
+  }
+
+  /* 4. POST A COMMENT (ALWAYS PENDING ADMIN APPROVAL) */
+  const commentMatch = pathname.match(/^\/api\/blogs\/([^/]+)\/comments$/);
+  if (commentMatch && request.method === "POST") {
+    let blogId = "";
+    try {
+      blogId = decodeURIComponent(commentMatch[1]);
+    } catch {
+      return json({ error: "Invalid blog ID." }, 400);
+    }
+
+    const blog = await readSingleDoc(env, "blogs", blogId);
+    if (!isVerifiedBlogDoc(blog)) {
+      return json({ error: "Blog not found." }, 404);
+    }
+
+    const body = await readBody(request);
+    const authorName = safeText(String(body.authorName || ""), 80);
+    const content = safeText(String(body.content || ""), 2000);
+
+    if (!authorName) {
+      return json({ error: "Please enter your name." }, 400);
+    }
+    if (content.length < 2) {
+      return json({ error: "Please enter a comment." }, 400);
+    }
+
+    const commentId = id();
+    const nowIso = new Date().toISOString();
+    const commentDoc = {
+      blogId: blog.id,
+      blogTitle: String(blog.title || ""),
+      authorName,
+      content,
+      status: "pending",
+      approved: false,
+      createdAt: nowIso
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('blogComments', ?, ?, ?, ?)
+    `)
+      .bind(commentId, JSON.stringify(commentDoc), nowIso, nowIso)
+      .run();
+
+    return json(
+      {
+        ok: true,
+        id: commentId,
+        status: "pending",
+        message: "Comment submitted and awaiting admin approval."
+      },
+      201
+    );
+  }
+
+  /* 5. SINGLE VERIFIED BLOG + APPROVED COMMENTS ONLY */
+  const singleMatch = pathname.match(/^\/api\/blogs\/([^/]+)$/);
+  if (singleMatch && request.method === "GET") {
+    let lookup = "";
+    try {
+      lookup = decodeURIComponent(singleMatch[1]);
+    } catch {
+      return json({ error: "Invalid blog path." }, 400);
+    }
+
+    const visitorId = safeId(url.searchParams.get("visitorId") || "", 80);
+
+    let blog = await readSingleDoc(env, "blogs", lookup);
+    if (!blog) {
+      const allBlogs = await readCollectionDocs(env, "blogs", 500);
+      const targetSlug = seoSlugify(lookup);
+      blog =
+        allBlogs.find(
+          (b) =>
+            isVerifiedBlogDoc(b) &&
+            (b.id === lookup ||
+              (targetSlug && seoSlugify(b.slug || "") === targetSlug) ||
+              (targetSlug && seoSlugify(b.title || "") === targetSlug))
+        ) || null;
+    }
+
+    if (!isVerifiedBlogDoc(blog)) {
+      return json({ error: "Blog not found." }, 404);
+    }
+
+    const allComments = await readCollectionDocs(env, "blogComments", 2000);
+    const approvedComments = allComments
+      .filter((c) => c && c.blogId === blog.id && c.status === "approved")
+      .sort((a, b) => (Date.parse(b.createdAt || 0) || 0) - (Date.parse(a.createdAt || 0) || 0))
+      .map((c) => ({
+        id: c.id,
+        blogId: c.blogId,
+        authorName: String(c.authorName || "Reader"),
+        content: String(c.content || ""),
+        createdAt: c.createdAt || ""
+      }));
+
+    return json({
+      blog: toPublicBlogSummary(blog, approvedComments.length, visitorId),
+      comments: approvedComments
+    });
+  }
+
+  return json({ error: "Not found." }, 404);
+}
+
+/* ============================================================================
    SERVER-SIDE SEO, OPEN GRAPH (WHATSAPP / SOCIAL CARDS) & CLEAN SLUG ROUTING
 ============================================================================ */
 
@@ -2175,12 +2601,23 @@ async function handleSeoAndSlugRoutes(request, env, url) {
 
   const isHome = lowerPath === "/" || lowerPath === "/index" || lowerPath === "/index.html";
   const isShop = lowerPath === "/shop" || lowerPath === "/shop.html";
+  const isBlogIndex = lowerPath === "/blog" || lowerPath === "/blog.html";
+  const blogSlugMatch = pathname.match(/^\/blog\/([^/]+)$/i);
   const isProductQuery = lowerPath === "/product" || lowerPath === "/product.html";
   const productSlugMatch = pathname.match(/^\/product\/([^/]+)$/i);
   const catSubMatch = pathname.match(/^\/category\/([^/]+)\/([^/]+)$/i);
   const catOnlyMatch = pathname.match(/^\/category\/([^/]+)$/i);
 
-  if (!isHome && !isShop && !isProductQuery && !productSlugMatch && !catSubMatch && !catOnlyMatch) {
+  if (
+    !isHome &&
+    !isShop &&
+    !isBlogIndex &&
+    !blogSlugMatch &&
+    !isProductQuery &&
+    !productSlugMatch &&
+    !catSubMatch &&
+    !catOnlyMatch
+  ) {
     return null;
   }
 
@@ -2548,6 +2985,120 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     });
   }
 
+  /* ---- 4. BLOG PAGE (/blog, /blog.html, /blog/:slug) ---- */
+  if (isBlogIndex || blogSlugMatch) {
+    const html = await fetchAssetHtml(env, url.origin, "/blog.html");
+    if (!html) return null;
+
+    let blogLookup = "";
+    if (blogSlugMatch) {
+      try {
+        blogLookup = decodeURIComponent(blogSlugMatch[1]);
+      } catch {
+        blogLookup = blogSlugMatch[1];
+      }
+    } else {
+      blogLookup = String(url.searchParams.get("slug") || url.searchParams.get("id") || "").trim();
+    }
+
+    if (blogLookup) {
+      let blog = await readSingleDoc(env, "blogs", blogLookup);
+      if (!blog) {
+        const allBlogs = await readCollectionDocs(env, "blogs", 500);
+        const targetSlug = seoSlugify(blogLookup);
+        blog =
+          allBlogs.find(
+            (b) =>
+              isVerifiedBlogDoc(b) &&
+              (b.id === blogLookup ||
+                (targetSlug && seoSlugify(b.slug || "") === targetSlug) ||
+                (targetSlug && seoSlugify(b.title || "") === targetSlug))
+          ) || null;
+      }
+
+      if (isVerifiedBlogDoc(blog)) {
+        const blogTitle = String(blog.title || `Blog | ${siteName}`).trim();
+        const blogDesc = truncateMeta(
+          blog.excerpt || blog.content || `Read ${blogTitle} on ${siteName}.`,
+          160
+        );
+        const blogSlug = seoSlugify(blog.slug || blog.title || "") || blog.id;
+        const canonicalUrl = `${origin}/blog/${encodeURIComponent(blogSlug)}`;
+        let rawBlogImg = blog.coverImage || (Array.isArray(blog.images) ? blog.images[0] : "") || "";
+        if (!rawBlogImg && Array.isArray(blog.youtubeUrls) && blog.youtubeUrls.length) {
+          const ytId = extractSafeYouTubeId(blog.youtubeUrls[0]);
+          if (ytId) rawBlogImg = `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`;
+        }
+        const blogImg = toSafeAbsoluteUrl(rawBlogImg, origin) || defaultImage;
+        const blogKeywords = mergeSeoKeywords(
+          blog.seoKeywords,
+          blog.category,
+          blogTitle,
+          globalKeywords
+        );
+
+        const meta = {
+          title: `${blogTitle} | ${siteName}`,
+          ogTitle: blogTitle,
+          description: blogDesc,
+          ogDescription: truncateMeta(
+            `${blog.category || "Blog"} · By ${blog.authorName || siteName} — ${blogDesc}`,
+            200
+          ),
+          keywords: blogKeywords,
+          canonicalUrl,
+          image: blogImg,
+          imageAlt: blogTitle,
+          siteName,
+          ogType: "article",
+          jsonLd: {
+            "@context": "https://schema.org",
+            "@type": "BlogPosting",
+            headline: blogTitle,
+            description: blogDesc,
+            image: blogImg || undefined,
+            author: {
+              "@type": "Person",
+              name: String(blog.authorName || siteName)
+            },
+            publisher: {
+              "@type": "Organization",
+              name: siteName,
+              ...(defaultImage ? { logo: defaultImage } : {})
+            },
+            datePublished: blog.publishedAt || blog.createdAt || undefined,
+            mainEntityOfPage: canonicalUrl
+          }
+        };
+
+        const rendered = injectSeoIntoHtml(html, meta, Boolean(blogSlugMatch));
+        return new Response(request.method === "HEAD" ? null : rendered, {
+          status: 200,
+          headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+        });
+      }
+    }
+
+    const blogIndexMeta = {
+      title: `Blog & Gift Stories | ${siteName}`,
+      description: truncateMeta(
+        `Explore gift guides, customer stories, videos, and inspiration from ${siteName}.`,
+        160
+      ),
+      keywords: mergeSeoKeywords("blog, gift guides, personalized gift ideas, customer stories", globalKeywords),
+      canonicalUrl: `${origin}/blog`,
+      image: defaultImage,
+      siteName,
+      ogType: "website"
+    };
+
+    const rendered = injectSeoIntoHtml(html, blogIndexMeta, Boolean(blogSlugMatch));
+    return new Response(request.method === "HEAD" ? null : rendered, {
+      status: 200,
+      headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" }
+    });
+  }
+
   return null;
 }
 
@@ -2564,16 +3115,18 @@ function handleRobotsTxt(url) {
 }
 
 async function handleSitemapXml(env, url) {
-  const [seoSettings, products, categories] = await Promise.all([
+  const [seoSettings, products, categories, blogs] = await Promise.all([
     readSingleDoc(env, "settings", "seo"),
     readCollectionDocs(env, "products", 2000),
-    readCollectionDocs(env, "categories", 500)
+    readCollectionDocs(env, "categories", 500),
+    readCollectionDocs(env, "blogs", 500)
   ]);
 
   const origin = getEffectiveOrigin(url, seoSettings);
   const urls = [
     { loc: `${origin}/`, priority: "1.0" },
-    { loc: `${origin}/shop`, priority: "0.9" }
+    { loc: `${origin}/shop`, priority: "0.9" },
+    { loc: `${origin}/blog`, priority: "0.8" }
   ];
 
   const catById = new Map(categories.map((c) => [c.id, c]));
@@ -2604,6 +3157,16 @@ async function handleSitemapXml(env, url) {
     urls.push({ loc, priority: "0.8" });
   }
 
+  for (const blog of blogs) {
+    if (!isVerifiedBlogDoc(blog)) continue;
+    const slug = seoSlugify(blog.slug || blog.title);
+    if (!slug) continue;
+    urls.push({
+      loc: `${origin}/blog/${encodeURIComponent(slug)}`,
+      priority: "0.7"
+    });
+  }
+
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
     `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
@@ -2622,4 +3185,584 @@ async function handleSitemapXml(env, url) {
       "cache-control": "public, max-age=1800"
     }
   });
+}
+
+/* ============================================================================
+   ADMIN AI COPYWRITING & IMAGE ANALYSIS API (CLOUDFLARE WORKER)
+   ============================================================================ */
+
+async function handleAiGenerate(request, env) {
+  if (request.method !== "POST") {
+    return json({ error: "Method not allowed." }, 405);
+  }
+
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ error: "Admin authentication required." }, 401);
+  }
+
+  const apiKey = typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (!apiKey) {
+    return json(
+      { error: "GEMINI_API_KEY secret is not configured on the Cloudflare Worker." },
+      503
+    );
+  }
+
+  const payload = await readBody(request);
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return json({ error: "Invalid request payload." }, 400);
+  }
+
+  const validModes = new Set([
+    "product-title",
+    "product-description",
+    "product-bundle",
+    "blog-title",
+    "blog-content",
+    "blog-bundle"
+  ]);
+  if (!validModes.has(payload.mode)) {
+    return json({ error: "Invalid AI generation mode." }, 400);
+  }
+
+  const cleanStr = (v, max) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
+  const cleanArr = (v, maxItems, maxLen) =>
+    Array.isArray(v) ? v.map((x) => cleanStr(x, maxLen)).filter(Boolean).slice(0, maxItems) : [];
+
+  const allowedMimes = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"]);
+  const images = [];
+  if (Array.isArray(payload.images)) {
+    for (const item of payload.images) {
+      if (images.length >= 3) break;
+      if (!item || typeof item !== "object") continue;
+      let mime = cleanStr(item.mimeType, 40).toLowerCase();
+      let data = cleanStr(item.data, 2_600_128);
+      const m = data.match(/^data:([a-zA-Z0-9/+-]+);base64,(.+)$/);
+      if (m) {
+        mime = m[1].toLowerCase();
+        data = m[2];
+      }
+      if (mime === "image/jpg") mime = "image/jpeg";
+      if (!allowedMimes.has(mime) || !data || data.length > 2_600_000) continue;
+      if (!/^[A-Za-z0-9+/=]+$/.test(data)) continue;
+      images.push({ mimeType: mime, data });
+    }
+  }
+
+  const title = cleanStr(payload.title, 220);
+  const description = cleanStr(payload.description, 2500);
+  const excerpt = cleanStr(payload.excerpt, 400);
+  const content = cleanStr(payload.content, 4000);
+  const category = cleanStr(payload.category, 100);
+  const tags = cleanArr(payload.tags, 15, 50);
+  const linkedProducts = cleanArr(payload.linkedProducts, 10, 120);
+  const extraPrompt = cleanStr(payload.prompt, 500);
+  const previousOptions = cleanArr(payload.previousOptions, 9, 400);
+  const attempt = Number.isFinite(payload.attempt) ? Math.max(1, Number(payload.attempt)) : 1;
+
+  if (!title && !description && !content && !extraPrompt && !category && !linkedProducts.length && !images.length) {
+    return json(
+      { error: "Enter a draft title/notes or upload at least one image so AI knows what to generate." },
+      400
+    );
+  }
+
+  const imageNote = images.length
+    ? `Analyze the ${images.length} attached image(s) carefully (colors, material, design, style, craftsmanship, occasion) and base your copy accurately on what is visible.`
+    : "No images attached; use the provided text inputs to craft warm, high-converting gift boutique copy.";
+  const regenNote =
+    previousOptions.length || attempt > 1
+      ? `Regeneration attempt #${attempt}: generate completely fresh angles without repeating:\n- ${previousOptions.join("\n- ")}`
+      : "";
+  const ctx = [
+    title ? `Current Title: ${title}` : "",
+    category ? `Category: ${category}` : "",
+    tags.length ? `Tags: ${tags.join(", ")}` : "",
+    description ? `Current Description: ${description}` : "",
+    excerpt ? `Current Excerpt: ${excerpt}` : "",
+    content ? `Current Draft: ${content}` : "",
+    linkedProducts.length ? `Linked Products: ${linkedProducts.join(", ")}` : "",
+    extraPrompt ? `Additional Instructions: ${extraPrompt}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const tripletSchema = {
+    type: "OBJECT",
+    properties: {
+      short: { type: "STRING" },
+      medium: { type: "STRING" },
+      long: { type: "STRING" }
+    },
+    required: ["short", "medium", "long"]
+  };
+
+  const articleOptionSchema = {
+    type: "OBJECT",
+    properties: {
+      excerpt: { type: "STRING" },
+      content: { type: "STRING" },
+      keywords: { type: "STRING" }
+    },
+    required: ["excerpt", "content", "keywords"]
+  };
+
+  let taskPrompt = "";
+  let responseSchema = {};
+
+  if (payload.mode === "product-title") {
+    taskPrompt =
+      "Generate 3 product title options: short (3-6 words), medium (6-10 words), and long (11-16 SEO words).";
+    responseSchema = { type: "OBJECT", properties: { titles: tripletSchema }, required: ["titles"] };
+  } else if (payload.mode === "product-description") {
+    taskPrompt =
+      "Generate 3 product description options: short (40-60 words), medium (90-130 words), and long (160-220 words with blank lines between paragraphs).";
+    responseSchema = {
+      type: "OBJECT",
+      properties: { descriptions: tripletSchema },
+      required: ["descriptions"]
+    };
+  } else if (payload.mode === "product-bundle") {
+    taskPrompt =
+      "Generate 3 product titles (short/medium/long), 3 product descriptions (short/medium/long), and 6-10 comma-separated SEO keywords.";
+    responseSchema = {
+      type: "OBJECT",
+      properties: {
+        titles: tripletSchema,
+        descriptions: tripletSchema,
+        keywords: { type: "STRING" }
+      },
+      required: ["titles", "descriptions", "keywords"]
+    };
+  } else if (payload.mode === "blog-title") {
+    taskPrompt =
+      "Generate 3 engaging blog headline options: short (4-7 words), medium (8-12 words), and long (12-18 SEO words).";
+    responseSchema = { type: "OBJECT", properties: { titles: tripletSchema }, required: ["titles"] };
+  } else if (payload.mode === "blog-content") {
+    taskPrompt =
+      "Generate 3 complete blog article versions: short (~150-200 words), medium (~300-400 words), and long (~500-650 words), each with excerpt, plain-text content with blank lines between paragraphs, and 6-10 comma-separated SEO keywords.";
+    responseSchema = {
+      type: "OBJECT",
+      properties: {
+        articles: {
+          type: "OBJECT",
+          properties: {
+            short: articleOptionSchema,
+            medium: articleOptionSchema,
+            long: articleOptionSchema
+          },
+          required: ["short", "medium", "long"]
+        }
+      },
+      required: ["articles"]
+    };
+  } else {
+    taskPrompt =
+      "Generate 3 blog titles (short/medium/long) and 3 complete blog articles (short ~180 words, medium ~350 words, long ~550 words) with excerpt and SEO keywords. Use plain text with blank lines between paragraphs.";
+    responseSchema = {
+      type: "OBJECT",
+      properties: {
+        titles: tripletSchema,
+        articles: {
+          type: "OBJECT",
+          properties: {
+            short: articleOptionSchema,
+            medium: articleOptionSchema,
+            long: articleOptionSchema
+          },
+          required: ["short", "medium", "long"]
+        }
+      },
+      required: ["titles", "articles"]
+    };
+  }
+
+  const parts = images.map((img) => ({ inline_data: { mime_type: img.mimeType, data: img.data } }));
+  parts.push({
+    text: [taskPrompt, imageNote, regenNote, ctx ? `Context:\n${ctx}` : ""]
+      .filter(Boolean)
+      .join("\n\n")
+  });
+
+  const geminiResp = await fetch(
+    "https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen:generateContent",
+    {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": apiKey,
+        "user-agent": "aistudio-build"
+      },
+      body: JSON.stringify({
+        system_instruction: {
+          parts: [
+            {
+              text: "You are an expert e-commerce copywriter and SEO strategist for Imaginary Gifts, an online personalized gift boutique. Write clear, warm, natural English copy without markdown symbols (#, **) or emoji clutter. Return valid JSON matching the schema."
+            }
+          ]
+        },
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseMimeType: "application/json",
+          responseSchema,
+          thinkingConfig: { thinkingLevel: "LOW" }
+        }
+      })
+    }
+  );
+
+  const geminiJson = await geminiResp.json().catch(() => null);
+  if (!geminiResp.ok) {
+    const errMsg = geminiJson?.error?.message || "Gemini API request failed.";
+    return json({ error: errMsg }, geminiResp.status === 429 ? 429 : 502);
+  }
+
+  const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  if (!rawText) {
+    return json({ error: "AI returned an empty response. Please try regenerating." }, 502);
+  }
+
+  try {
+    const parsed = JSON.parse(rawText);
+    return json({
+      mode: payload.mode,
+      analyzedImages: images.length,
+      ...(parsed.titles ? { titles: parsed.titles } : {}),
+      ...(parsed.descriptions ? { descriptions: parsed.descriptions } : {}),
+      ...(parsed.articles ? { articles: parsed.articles } : {}),
+      ...(parsed.keywords ? { keywords: parsed.keywords } : {})
+    });
+  } catch {
+    return json({ error: "Could not parse AI response. Please try regenerating." }, 502);
+  }
+}
+
+/* ============================================================================
+   PUBLIC STOREFRONT AI SHOPPING ASSISTANT (CLOUDFLARE WORKER)
+   ============================================================================ */
+
+async function handleStorefrontAiChat(request, env, url) {
+  const stripHtml = (s) =>
+    String(s || "")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<[^>]+>/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  const cleanStr = (v, max) => (typeof v === "string" ? v.replace(/\r\n/g, "\n").trim().slice(0, max) : "");
+
+  const [general, seo, categoriesRaw, tagsRaw, productsRaw] = await Promise.all([
+    readSingleDoc(env, "settings", "general"),
+    readSingleDoc(env, "settings", "seo"),
+    readCollectionDocs(env, "categories", 200),
+    readCollectionDocs(env, "tags", 200),
+    readCollectionDocs(env, "products", 250)
+  ]);
+
+  const catMap = new Map();
+  const categories = [];
+  for (const c of categoriesRaw) {
+    const n = cleanStr(c.name, 80);
+    if (c.id && n) catMap.set(c.id, n);
+    if (n && !categories.includes(n)) categories.push(n);
+  }
+
+  const tagMap = new Map();
+  const tags = [];
+  for (const t of tagsRaw) {
+    const n = cleanStr(t.name, 60);
+    if (t.id && n) tagMap.set(t.id, n);
+    if (n && !tags.includes(n)) tags.push(n);
+  }
+
+  const products = [];
+  for (const p of productsRaw) {
+    const name = cleanStr(p.name, 160);
+    if (!p.id || !name) continue;
+    const slug = seoSlugify(p.slug || name);
+    const prodUrl = slug ? `/product/${encodeURIComponent(slug)}` : `/product.html?id=${encodeURIComponent(p.id)}`;
+    const firstImg = Array.isArray(p.images) && typeof p.images[0] === "string" ? p.images[0] : (typeof p.image === "string" ? p.image : "");
+    const safeImg = firstImg.startsWith("/") || firstImg.startsWith("https://") || firstImg.startsWith("http://") ? firstImg : "";
+    const rawBasePrice = Number(p.basePrice ?? p.price ?? 0) || 0;
+    const rawSale = p.salePrice !== undefined && p.salePrice !== null && p.salePrice !== "" ? Number(p.salePrice) : null;
+    const price = rawBasePrice > 0 ? rawBasePrice : (rawSale && rawSale > 0 ? rawSale : 0);
+    const salePrice = rawSale && rawSale > 0 && rawSale < price ? rawSale : null;
+    const catRaw = cleanStr(p.categoryId || p.category, 80);
+    const subCatRaw = cleanStr(p.subCategoryId || p.subCategory, 80);
+    const primaryCat = catMap.get(catRaw) || (catRaw && !/^[0-9a-f-]{20,}$/i.test(catRaw) ? catRaw : "");
+    const subCat = catMap.get(subCatRaw) || (subCatRaw && !/^[0-9a-f-]{20,}$/i.test(subCatRaw) ? subCatRaw : "");
+    const category = [primaryCat, subCat].filter(Boolean).join(" / ") || "General";
+    const resolvedTags = (Array.isArray(p.tags) ? p.tags : [])
+      .map((t) => tagMap.get(String(t || "").trim()) || String(t || "").trim())
+      .filter(Boolean)
+      .slice(0, 10);
+    const variantsObj = p.variants && typeof p.variants === "object" ? p.variants : {};
+    const rawColors = Array.isArray(variantsObj.colors) ? variantsObj.colors : (Array.isArray(p.colors) ? p.colors : []);
+    const colors = rawColors
+      .map((c) => (typeof c === "string" ? c : cleanStr(c?.name, 40)))
+      .filter(Boolean)
+      .slice(0, 10);
+    const rawSizes = Array.isArray(variantsObj.sizes) ? variantsObj.sizes : (Array.isArray(p.sizes) ? p.sizes : []);
+    const sizes = rawSizes
+      .map((s) => (typeof s === "string" ? s : cleanStr(s?.name, 40)))
+      .filter(Boolean)
+      .slice(0, 10);
+    const customOptions = (Array.isArray(p.customOptions) ? p.customOptions : [])
+      .map((o) => {
+        const lbl = cleanStr(o?.label || o?.name, 50);
+        const typ = cleanStr(o?.type, 20);
+        return lbl ? (typ ? `${lbl} (${typ})` : lbl) : "";
+      })
+      .filter(Boolean)
+      .slice(0, 8);
+    const payment = p.payment && typeof p.payment === "object" ? p.payment : {};
+    const shipping = p.shipping && typeof p.shipping === "object" ? p.shipping : {};
+    products.push({
+      id: p.id,
+      name,
+      slug,
+      url: prodUrl,
+      image: safeImg,
+      price,
+      salePrice,
+      inStock: p.inStock !== false && p.stockStatus !== false && p.stockStatus !== "false",
+      category,
+      tags: resolvedTags,
+      description: stripHtml(cleanStr(p.description || p.desc, 600)).slice(0, 260),
+      colors,
+      sizes,
+      customOptions,
+      customizable: customOptions.length > 0 || /custom|personaliz|engrav|name/i.test(`${name} ${resolvedTags.join(" ")}`),
+      shippingType: cleanStr(shipping.type || p.shippingType, 20) || "free",
+      shippingAmount: Number(shipping.amount ?? p.shippingAmount ?? 0) || 0,
+      allowOnline: payment.allowOnline !== undefined ? Boolean(payment.allowOnline) : p.allowOnline !== false,
+      allowCOD: payment.allowCOD !== undefined ? Boolean(payment.allowCOD) : Boolean(p.allowCOD),
+      allowAdvance: payment.allowAdvance !== undefined ? Boolean(payment.allowAdvance) : Boolean(p.allowAdvance)
+    });
+  }
+
+  const companyName = cleanStr(general?.companyName || seo?.siteName, 80) || "Our Store";
+  const whatsapp = cleanStr(general?.whatsapp, 30);
+
+  if (url.pathname === "/api/ai/chat/meta") {
+    if (request.method !== "GET") return json({ error: "Method not allowed." }, 405);
+    const hasCustom = products.some((p) => p.customizable);
+    const starters = [];
+    if (categories[0] && categories[1]) {
+      starters.push(`Suggest the best ${categories[0]} or ${categories[1]} for me`);
+    } else if (categories[0]) {
+      starters.push(`Suggest your best ${categories[0]} products`);
+    } else {
+      starters.push("Suggest your most popular products");
+    }
+    if (hasCustom) starters.push("Can I customize a product?");
+    starters.push("How do I place an order?");
+    starters.push("When will I get delivery?");
+    return new Response(
+      JSON.stringify({
+        storeName: companyName,
+        whatsapp,
+        hasCustomizableProducts: hasCustom,
+        starterPrompts: starters.slice(0, 4)
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "public, max-age=60"
+        }
+      }
+    );
+  }
+
+  if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
+
+  const apiKey = typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  if (!apiKey) {
+    return json({ error: "Shopping assistant is not configured yet (missing GEMINI_API_KEY)." }, 503);
+  }
+
+  const body = await readBody(request);
+  const message = cleanStr(body?.message, 600);
+  if (!message) return json({ error: "Please type a question first." }, 400);
+
+  const history = Array.isArray(body?.history)
+    ? body.history
+        .filter((h) => h && (h.role === "user" || h.role === "assistant") && typeof h.text === "string" && h.text.trim())
+        .slice(-8)
+        .map((h) => ({ role: h.role, text: cleanStr(h.text, 500) }))
+    : [];
+
+  const curPid = cleanStr(body?.currentPage?.productId, 100);
+  const curSlug = seoSlugify(cleanStr(body?.currentPage?.productSlug, 100));
+  const curName = cleanStr(body?.currentPage?.productName, 160);
+  const queryTokens = `${message} ${curName} ${history.slice(-3).map((h) => h.text).join(" ")}`
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .split(/\s+/)
+    .filter((w) => w.length >= 2);
+
+  const relevant = products
+    .map((p, idx) => {
+      let score = p.inStock ? 2 : 0;
+      if ((curPid && p.id === curPid) || (curSlug && p.slug === curSlug)) score += 500;
+      const hay = `${p.name} ${p.category} ${p.tags.join(" ")} ${p.description} ${p.customOptions.join(" ")}`.toLowerCase();
+      for (const tok of queryTokens) {
+        if (p.name.toLowerCase().includes(tok)) score += 10;
+        else if (p.category.toLowerCase().includes(tok)) score += 6;
+        else if (hay.includes(tok)) score += 3;
+      }
+      return { p, score, idx };
+    })
+    .sort((a, b) => b.score - a.score || a.idx - b.idx)
+    .slice(0, 55)
+    .map((x) => x.p);
+
+  const catalogText = relevant
+    .map((p) => {
+      const priceStr = p.salePrice ? `₹${p.salePrice} (MRP ₹${p.price})` : `₹${p.price}`;
+      const pay = [p.allowOnline ? "Online" : "", p.allowCOD ? "COD" : "", p.allowAdvance ? "Advance" : ""].filter(Boolean).join("/");
+      const ship = p.shippingType === "free" ? "Free shipping" : `Shipping ₹${p.shippingAmount}`;
+      const cust = p.customOptions.length ? `Custom options: ${p.customOptions.join(", ")}` : (p.customizable ? "Customizable" : "Standard");
+      return `[ID:${p.id}] ${p.name} | Price: ${priceStr} | Stock: ${p.inStock ? "In Stock" : "Out of Stock"} | Category: ${p.category} — ${cust} — Payment: ${pay || "Online"} | ${ship}${p.description ? ` — ${p.description}` : ""}`;
+    })
+    .join("\n");
+
+  const orderButton = cleanStr(general?.orderButton, 30) || "whatsapp";
+  const orderGuide =
+    orderButton === "razorpay" || orderButton === "buyNow"
+      ? "Customers open the product page, choose customization/variants, add to cart or click Buy Now, enter their shipping details, and confirm the order on the website."
+      : "Customers open the product page, pick their options/customization, and order directly via WhatsApp or website checkout.";
+
+  const storeProfile = [
+    `Store Name: ${companyName}`,
+    `Site Title: ${cleanStr(general?.siteTitle || seo?.homeTitle, 140)}`,
+    `Description: ${cleanStr(general?.metaDescription || seo?.homeDescription, 320)}`,
+    categories.length ? `Categories: ${categories.join(", ")}` : "",
+    tags.length ? `Tags: ${tags.join(", ")}` : "",
+    `How to Order: ${orderGuide}`,
+    whatsapp ? `WhatsApp: ${whatsapp}` : "",
+    general?.email ? `Email: ${cleanStr(general.email, 100)}` : "",
+    general?.shippingPolicy ? `Shipping Policy: ${stripHtml(cleanStr(general.shippingPolicy, 1600)).slice(0, 800)}` : "",
+    general?.refundPolicy ? `Refund Policy: ${stripHtml(cleanStr(general.refundPolicy, 1200)).slice(0, 500)}` : "",
+    general?.aboutUs ? `About: ${stripHtml(cleanStr(general.aboutUs, 1200)).slice(0, 500)}` : ""
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const curProd = products.find((p) => (curPid && p.id === curPid) || (curSlug && p.slug === curSlug));
+  const prompt = [
+    "=== STORE PROFILE & POLICIES ===",
+    storeProfile,
+    "",
+    `=== LIVE CATALOG (${relevant.length} of ${products.length} products) ===`,
+    catalogText || "No products listed yet.",
+    curProd ? `\nCustomer is viewing: [ID:${curProd.id}] ${curProd.name} (Customizable: ${curProd.customizable ? "Yes" : "No"}, Options: ${curProd.customOptions.join(", ") || "None"})` : "",
+    history.length ? "\nRECENT CONVERSATION:\n" + history.map((h) => `${h.role === "user" ? "Customer" : "Assistant"}: ${h.text}`).join("\n") : "",
+    `\nCustomer Message: ${message}`
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const modelsToTry = [
+    { name: "gemini-4-hydrogen", useThinking: true },
+    { name: "gemini-3.5-flash-lite", useThinking: false }
+  ];
+  let geminiResp = null;
+  let geminiJson = null;
+
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const modelCfg = modelsToTry[i];
+    const generationConfig = {
+      responseMimeType: "application/json",
+      responseSchema: {
+        type: "OBJECT",
+        properties: {
+          reply: { type: "STRING" },
+          recommendedProductIds: { type: "ARRAY", items: { type: "STRING" } },
+          followUpQuestions: { type: "ARRAY", items: { type: "STRING" } }
+        },
+        required: ["reply", "recommendedProductIds", "followUpQuestions"]
+      }
+    };
+    if (modelCfg.useThinking) {
+      generationConfig.thinkingConfig = { thinkingLevel: "LOW" };
+    }
+
+    geminiResp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${modelCfg.name}:generateContent`,
+      {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-goog-api-key": apiKey,
+          "user-agent": "aistudio-build"
+        },
+        body: JSON.stringify({
+          system_instruction: {
+            parts: [
+              {
+                text: `You are the helpful, friendly shopping assistant for "${companyName}". Adapt automatically to whatever niche this store operates in based strictly on STORE PROFILE & LIVE CATALOG. Only recommend real product IDs from the catalog (up to 4). Never invent prices, delivery promises, or non-existent products. Keep answers warm, clear, concise plain text without markdown ** or #. Always return valid JSON matching the schema.`
+              }
+            ]
+          },
+          contents: [{ role: "user", parts: [{ text: prompt }] }],
+          generationConfig
+        })
+      }
+    );
+
+    geminiJson = await geminiResp.json().catch(() => null);
+    if (geminiResp.ok) break;
+    if (i < modelsToTry.length - 1 && (geminiResp.status === 503 || geminiResp.status === 429)) {
+      continue;
+    }
+    break;
+  }
+
+  if (!geminiResp || !geminiResp.ok) {
+    return json(
+      { error: "Our shopping assistant is temporarily busy. Please try again in a moment." },
+      geminiResp?.status === 429 ? 429 : 503
+    );
+  }
+
+  const rawText = geminiJson?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  try {
+    const parsed = JSON.parse(rawText);
+    const byId = new Map(products.map((p) => [p.id, p]));
+    const seen = new Set();
+    const recommendedProducts = [];
+    for (const rawId of Array.isArray(parsed.recommendedProductIds) ? parsed.recommendedProductIds : []) {
+      const cid = String(rawId || "").replace(/^ID:/i, "").trim();
+      if (!cid || seen.has(cid) || !byId.has(cid)) continue;
+      seen.add(cid);
+      const found = byId.get(cid);
+      recommendedProducts.push({
+        id: found.id,
+        name: found.name,
+        slug: found.slug,
+        url: found.url,
+        image: found.image,
+        price: found.price,
+        salePrice: found.salePrice,
+        inStock: found.inStock,
+        customizable: found.customizable,
+        category: found.category
+      });
+      if (recommendedProducts.length >= 4) break;
+    }
+    const followUpQuestions = (Array.isArray(parsed.followUpQuestions) ? parsed.followUpQuestions : [])
+      .map((q) => cleanStr(q, 80))
+      .filter(Boolean)
+      .slice(0, 3);
+    return json({
+      reply: cleanStr(parsed.reply, 2000) || "How can I help you find the right product today?",
+      recommendedProducts,
+      followUpQuestions
+    });
+  } catch {
+    return json({ error: "Could not parse assistant response. Please try again." }, 502);
+  }
 }

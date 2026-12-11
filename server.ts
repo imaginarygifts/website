@@ -14,6 +14,15 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import worker from './src/worker.js';
+import {
+  buildStorefrontChatMeta,
+  generateAdminAiCopy,
+  generateStorefrontChatReply,
+  normalizeStorefrontSnapshot,
+  type AiGenerateRequest,
+  type StorefrontChatRequest,
+  type StorefrontSnapshot,
+} from './src/ai-service.js';
 
 const ROOT_DIR = process.cwd();
 
@@ -726,6 +735,155 @@ async function sendWebResponse(
   res.send(buffer);
 }
 
+function extractCookieValue(cookieHeader: string, name: string): string | null {
+  if (!cookieHeader) return null;
+  for (const part of cookieHeader.split(';')) {
+    const trimmed = part.trim();
+    if (trimmed.startsWith(`${name}=`)) {
+      return trimmed.slice(name.length + 1);
+    }
+  }
+  return null;
+}
+
+function isBlogUploadRequest(req: express.Request, requestBody: BodyInit | undefined): boolean {
+  if (req.path !== '/api/uploads') return false;
+  const keyParam = typeof req.query.key === 'string' ? req.query.key : '';
+  const prefixParam = typeof req.query.prefix === 'string' ? req.query.prefix : '';
+  if (keyParam.startsWith('blogs/') || prefixParam.startsWith('blogs/')) {
+    return true;
+  }
+  if (Buffer.isBuffer(requestBody)) {
+    const head = requestBody.subarray(0, 4096).toString('utf-8');
+    if (/name="key"[\s\S]{0,60}blogs\/(admin|customer)-media\//.test(head)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+async function shouldFallbackBlogProxy(
+  req: express.Request,
+  requestBody: BodyInit | undefined,
+  upstream: Response
+): Promise<boolean> {
+  const isBlogsApi = req.path === '/api/blogs' || req.path.startsWith('/api/blogs/');
+  if (isBlogsApi) {
+    if (upstream.status === 405) return true;
+    if (upstream.status === 404) {
+      const previewText = await upstream.clone().text().catch(() => '');
+      try {
+        const parsed = JSON.parse(previewText) as { error?: string };
+        // A deployed Worker returns JSON {"error":"Blog not found."} for a missing slug
+        if (parsed?.error === 'Blog not found.' || parsed?.error === 'Blog post not found.') {
+          return false;
+        }
+      } catch {
+        // Empty or non-JSON 404 means the remote Worker does not have /api/blogs yet
+      }
+      return true;
+    }
+    return false;
+  }
+
+  const isBlogCollection =
+    req.path === '/api/data/blogs' ||
+    req.path.startsWith('/api/data/blogs/') ||
+    req.path === '/api/data/blogComments' ||
+    req.path.startsWith('/api/data/blogComments/');
+  if (isBlogCollection) {
+    if (upstream.status === 403) return true;
+    if (upstream.status === 404) {
+      const previewText = await upstream.clone().text().catch(() => '');
+      try {
+        const parsed = JSON.parse(previewText) as { error?: string };
+        if (parsed?.error === 'Not found.') return false;
+      } catch {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (isBlogUploadRequest(req, requestBody)) {
+    return upstream.status === 403 || upstream.status === 404;
+  }
+
+  if (req.path.startsWith('/media/blogs/')) {
+    return upstream.status === 404 || upstream.status === 403;
+  }
+
+  return false;
+}
+
+async function syncRemoteAdminSessionToLocalDb(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  dbBinding: D1DatabaseBinding
+): Promise<void> {
+  const sessionToken = extractCookieValue(incomingCookieHeader, 'session');
+  if (!sessionToken) return;
+
+  try {
+    const meRes = await fetch(`${workerBaseUrl}/api/auth/me`, {
+      method: 'GET',
+      headers: {
+        cookie: incomingCookieHeader,
+        'x-requested-with': 'XMLHttpRequest',
+      },
+    });
+    const meData = (await meRes.json().catch(() => null)) as {
+      user?: { id?: string; uid?: string; email?: string; username?: string; role?: string } | null;
+    } | null;
+
+    const user = meRes.ok ? meData?.user : null;
+    const adminId = user?.id || user?.uid;
+
+    if (!adminId) {
+      await dbBinding.prepare('DELETE FROM sessions WHERE id = ?').bind(sessionToken).run();
+      return;
+    }
+
+    const email = String(user?.email || `${adminId}@admin.local`).toLowerCase();
+    const username = String(user?.username || email.split('@')[0] || adminId);
+    const role = String(user?.role || 'admin');
+    const nowIso = new Date().toISOString();
+    const expiresIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+    const existingAdmin = await dbBinding
+      .prepare('SELECT id FROM admins WHERE id = ?')
+      .bind(adminId)
+      .first();
+
+    if (!existingAdmin) {
+      await dbBinding
+        .prepare('DELETE FROM admins WHERE (email = ? OR username = ?) AND id != ?')
+        .bind(email, username, adminId)
+        .run();
+      await dbBinding
+        .prepare(
+          `INSERT INTO admins (id, email, username, password_hash, role, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)`
+        )
+        .bind(adminId, email, username, 'remote-session-only', role, nowIso)
+        .run();
+    }
+
+    await dbBinding
+      .prepare(
+        `INSERT INTO sessions (id, admin_id, expires_at)
+         VALUES (?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET
+           admin_id = excluded.admin_id,
+           expires_at = excluded.expires_at`
+      )
+      .bind(sessionToken, adminId, expiresIso)
+      .run();
+  } catch (err) {
+    console.warn('Could not sync remote admin session for local preview fallback:', err);
+  }
+}
+
 app.use(async (req, res) => {
   try {
     const host = req.headers.host || `localhost:${PORT}`;
@@ -751,10 +909,154 @@ app.use(async (req, res) => {
     let requestBody: BodyInit | undefined;
     if (hasBody) {
       const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      const maxBytes = req.path === '/api/ai/generate' ? 8 * 1024 * 1024 : 32 * 1024 * 1024;
       for await (const chunk of req) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.byteLength;
+        if (totalBytes > maxBytes) {
+          res.status(413).json({ error: 'Request payload is too large.' });
+          return;
+        }
+        chunks.push(buf);
       }
       requestBody = Buffer.concat(chunks);
+    }
+
+    // Server-side Gemini AI route (admin-only, uses process.env.GEMINI_API_KEY)
+    if (req.path === '/api/ai/generate') {
+      if (req.method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed.' });
+        return;
+      }
+
+      const xrw = headers.get('x-requested-with');
+      const originHeader = headers.get('origin');
+      const expectedOrigin = `${protocol}://${host}`;
+      if (!xrw && originHeader && originHeader !== expectedOrigin) {
+        res.status(403).json({ error: 'Cross-origin request blocked.' });
+        return;
+      }
+
+      const cookieHeader = headers.get('cookie') || '';
+      const sessionToken = extractCookieValue(cookieHeader, 'session');
+      let isAdmin = false;
+
+      if (sessionToken) {
+        if (cfWorkerUrl) {
+          try {
+            const meRes = await fetch(`${cfWorkerUrl}/api/auth/me`, {
+              method: 'GET',
+              headers: {
+                cookie: cookieHeader,
+                'x-requested-with': 'XMLHttpRequest',
+              },
+            });
+            const meData = (await meRes.json().catch(() => null)) as {
+              user?: { id?: string; uid?: string } | null;
+            } | null;
+            if (meRes.ok && (meData?.user?.id || meData?.user?.uid)) {
+              isAdmin = true;
+            }
+          } catch {
+            // Fall through to local DB session check
+          }
+        }
+        if (!isAdmin) {
+          const localRow = await envBindings.DB.prepare(
+            `SELECT a.id FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.id = ? AND s.expires_at > ?`
+          )
+            .bind(sessionToken, new Date().toISOString())
+            .first();
+          if (localRow?.id) {
+            isAdmin = true;
+          }
+        }
+      }
+
+      if (!isAdmin) {
+        res.status(401).json({ error: 'Admin authentication required.' });
+        return;
+      }
+
+      let payload: AiGenerateRequest;
+      try {
+        const text = Buffer.isBuffer(requestBody) ? requestBody.toString('utf-8') : '';
+        payload = JSON.parse(text || '{}') as AiGenerateRequest;
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+
+      try {
+        const result = await generateAdminAiCopy(payload);
+        res.setHeader('cache-control', 'no-store');
+        res.status(200).json(result);
+      } catch (aiError: unknown) {
+        const err = aiError as Error & { status?: number };
+        const status = Number.isInteger(err?.status) ? err.status! : 500;
+        res.setHeader('cache-control', 'no-store');
+        res.status(status).json({ error: err?.message || 'AI generation failed.' });
+      }
+      return;
+    }
+
+    // Public Storefront AI Shopping Assistant endpoints (dynamic store-aware Gemini chat)
+    if (req.path === '/api/ai/chat/meta') {
+      if (req.method !== 'GET') {
+        res.status(405).json({ error: 'Method not allowed.' });
+        return;
+      }
+      try {
+        const snapshot = await loadCachedStorefrontSnapshot();
+        res.setHeader('cache-control', 'public, max-age=60');
+        res.status(200).json(buildStorefrontChatMeta(snapshot));
+      } catch (err) {
+        console.error('Chat meta error:', err);
+        res.status(500).json({ error: 'Could not load assistant details.' });
+      }
+      return;
+    }
+
+    if (req.path === '/api/ai/chat') {
+      if (req.method !== 'POST') {
+        res.status(405).json({ error: 'Method not allowed.' });
+        return;
+      }
+
+      const clientIp =
+        String(req.headers['cf-connecting-ip'] || req.headers['x-forwarded-for'] || req.ip || 'unknown')
+          .split(',')[0]
+          .trim() || 'unknown';
+      if (!checkChatRateLimit(clientIp)) {
+        res.setHeader('cache-control', 'no-store');
+        res.status(429).json({
+          error: 'You have sent too many messages in a short time. Please wait a couple of minutes and try again.',
+        });
+        return;
+      }
+
+      let chatPayload: StorefrontChatRequest;
+      try {
+        const text = Buffer.isBuffer(requestBody) ? requestBody.toString('utf-8') : '';
+        chatPayload = JSON.parse(text || '{}') as StorefrontChatRequest;
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON request body.' });
+        return;
+      }
+
+      try {
+        const snapshot = await loadCachedStorefrontSnapshot();
+        const chatReply = await generateStorefrontChatReply(chatPayload, snapshot);
+        res.setHeader('cache-control', 'no-store');
+        res.status(200).json(chatReply);
+      } catch (aiError: unknown) {
+        const err = aiError as Error & { status?: number };
+        const status = Number.isInteger(err?.status) ? err.status! : 500;
+        res.setHeader('cache-control', 'no-store');
+        res.status(status).json({ error: err?.message || 'Assistant is temporarily unavailable.' });
+      }
+      return;
     }
 
     // Optional: proxy /api/* and /media/* directly to an existing deployed Cloudflare Worker
@@ -763,18 +1065,30 @@ app.use(async (req, res) => {
       (req.path.startsWith('/api/') || req.path.startsWith('/media/'))
     ) {
       const targetUrl = `${cfWorkerUrl}${req.originalUrl}`;
-      headers.delete('host');
-      headers.delete('connection');
-      headers.delete('content-length');
-      headers.delete('accept-encoding');
+      const proxyHeaders = new Headers(headers);
+      proxyHeaders.delete('host');
+      proxyHeaders.delete('connection');
+      proxyHeaders.delete('content-length');
+      proxyHeaders.delete('accept-encoding');
       const upstream = await fetch(targetUrl, {
         method: req.method,
-        headers,
+        headers: proxyHeaders,
         body: requestBody,
         redirect: 'manual',
       });
-      await sendWebResponse(res, upstream, isHttps);
-      return;
+
+      const useLocalFallback = await shouldFallbackBlogProxy(req, requestBody, upstream);
+      if (!useLocalFallback) {
+        await sendWebResponse(res, upstream, isHttps);
+        return;
+      }
+
+      // Remote Cloudflare Worker does not have blog endpoints deployed yet;
+      // verify any admin session against the remote Worker and serve via local Worker.
+      const cookieHeader = headers.get('cookie') || '';
+      if (cookieHeader) {
+        await syncRemoteAdminSessionToLocalDb(cfWorkerUrl, cookieHeader, envBindings.DB);
+      }
     }
 
     const webRequest = new Request(fullUrl, {
@@ -795,6 +1109,130 @@ app.use(async (req, res) => {
 
 // Keep stream reference used only if needed by future extensions
 void Readable;
+
+/* ============================================================================
+   LIVE STOREFRONT SNAPSHOT CACHE & PUBLIC CHAT RATE LIMITER
+   ============================================================================ */
+
+let cachedStoreSnapshot: { data: StorefrontSnapshot; expiresAt: number } | null = null;
+const chatRateBuckets = new Map<string, number[]>();
+const CHAT_RATE_WINDOW_MS = 5 * 60 * 1000;
+const CHAT_RATE_MAX_REQUESTS = 20;
+
+function checkChatRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const cutoff = now - CHAT_RATE_WINDOW_MS;
+  const recent = (chatRateBuckets.get(ip) || []).filter((ts) => ts > cutoff);
+  if (recent.length >= CHAT_RATE_MAX_REQUESTS) {
+    chatRateBuckets.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  chatRateBuckets.set(ip, recent);
+  if (chatRateBuckets.size > 2000) {
+    for (const [key, list] of chatRateBuckets.entries()) {
+      const kept = list.filter((ts) => ts > cutoff);
+      if (kept.length === 0) chatRateBuckets.delete(key);
+      else chatRateBuckets.set(key, kept);
+    }
+  }
+  return true;
+}
+
+async function fetchJsonSafe<T>(url: string, fallback: T): Promise<T> {
+  try {
+    const res = await fetch(url, {
+      headers: { 'x-requested-with': 'XMLHttpRequest' },
+    });
+    if (!res.ok) return fallback;
+    return (await res.json()) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+async function loadCachedStorefrontSnapshot(): Promise<StorefrontSnapshot> {
+  const now = Date.now();
+  if (cachedStoreSnapshot && cachedStoreSnapshot.expiresAt > now) {
+    return cachedStoreSnapshot.data;
+  }
+
+  let generalSettings: Record<string, unknown> | null = null;
+  let seoSettings: Record<string, unknown> | null = null;
+  let categories: Array<Record<string, unknown>> = [];
+  let tags: Array<Record<string, unknown>> = [];
+  let products: Array<Record<string, unknown>> = [];
+
+  if (cfWorkerUrl) {
+    const [gen, seo, cats, tgs, prods] = await Promise.all([
+      fetchJsonSafe<Record<string, unknown> | null>(`${cfWorkerUrl}/api/data/settings/general`, null),
+      fetchJsonSafe<Record<string, unknown> | null>(`${cfWorkerUrl}/api/data/settings/seo`, null),
+      fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/categories?limit=200`, []),
+      fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/tags?limit=200`, []),
+      fetchJsonSafe<Array<Record<string, unknown>>>(`${cfWorkerUrl}/api/data/products?limit=250`, []),
+    ]);
+    generalSettings = gen;
+    seoSettings = seo;
+    categories = Array.isArray(cats) ? cats : [];
+    tags = Array.isArray(tgs) ? tgs : [];
+    products = Array.isArray(prods) ? prods : [];
+  } else {
+    const readCol = async (col: string, lim: number): Promise<Array<Record<string, unknown>>> => {
+      const res = await envBindings.DB.prepare(
+        `SELECT id, data FROM documents WHERE collection = ? ORDER BY updated_at DESC LIMIT ?`
+      )
+        .bind(col, lim)
+        .all();
+      const items: Array<Record<string, unknown>> = [];
+      for (const row of res.results || []) {
+        try {
+          const parsed = JSON.parse(String(row.data || '{}')) as Record<string, unknown>;
+          items.push({ ...parsed, id: String(row.id || '') });
+        } catch {
+          // ignore malformed document
+        }
+      }
+      return items;
+    };
+
+    const readOne = async (col: string, docId: string): Promise<Record<string, unknown> | null> => {
+      const row = await envBindings.DB.prepare(
+        `SELECT data FROM documents WHERE collection = ? AND id = ?`
+      )
+        .bind(col, docId)
+        .first();
+      if (!row?.data) return null;
+      try {
+        return JSON.parse(String(row.data)) as Record<string, unknown>;
+      } catch {
+        return null;
+      }
+    };
+
+    [generalSettings, seoSettings, categories, tags, products] = await Promise.all([
+      readOne('settings', 'general'),
+      readOne('settings', 'seo'),
+      readCol('categories', 200),
+      readCol('tags', 200),
+      readCol('products', 250),
+    ]);
+  }
+
+  const snapshot = normalizeStorefrontSnapshot({
+    generalSettings,
+    seoSettings,
+    categories,
+    tags,
+    products,
+  });
+
+  cachedStoreSnapshot = {
+    data: snapshot,
+    expiresAt: now + 60_000,
+  };
+
+  return snapshot;
+}
 
 const server = app.listen(PORT, HOST, () => {
   const mode = cfWorkerUrl

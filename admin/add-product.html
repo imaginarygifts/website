@@ -6,6 +6,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="stylesheet" href="../css/add-product.css?v=2026">
   <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-ai.css">
 </head>
 <body>
 
@@ -25,11 +26,28 @@
 <button class = "add-category-btn" onclick="location.href='tags.html'">Manage Tags</button>
 <div class="container">
 
-  <label>Product Name</label>
-  <input id="name" placeholder="Product name">
+  <div class="ai-vision-strip">
+    <div class="ai-vision-copy">
+      <span class="ai-vision-title">AI Product Copywriter &amp; Image Analyzer</span>
+      <span class="ai-vision-sub" id="aiVisionCountText">Upload product images first to auto-generate from photos, or type a rough title/description and click Generate.</span>
+    </div>
+    <button type="button" class="ai-btn ai-btn-primary" id="aiAnalyzeImagesBtn">Analyze Images &amp; Generate</button>
+  </div>
+  <div id="aiBundlePanel" class="ai-panel hidden"></div>
 
-  <label>Description</label>
+  <div class="ai-field-head">
+    <label for="name">Product Name</label>
+    <button type="button" class="ai-btn" id="aiGenerateTitleBtn">AI Generate 3 Titles</button>
+  </div>
+  <input id="name" placeholder="Product name">
+  <div id="aiTitlePanel" class="ai-panel hidden"></div>
+
+  <div class="ai-field-head">
+    <label for="desc">Description</label>
+    <button type="button" class="ai-btn" id="aiGenerateDescBtn">AI Generate 3 Descriptions</button>
+  </div>
   <textarea id="desc" placeholder="Description"></textarea>
+  <div id="aiDescPanel" class="ai-panel hidden"></div>
 
   <label>Base Price</label>
   <input id="price" type="number" placeholder="Base Price">
@@ -391,5 +409,9 @@
 
 <!-- Logic -->
 <script type="module" src="../js/add-product.js"></script>
+<script type="module">
+  import { initProductAiAssistant } from "../js/admin-ai.js";
+  initProductAiAssistant();
+</script>
 </body>
 </html>

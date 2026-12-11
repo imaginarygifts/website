@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Blog &amp; Stories</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Explore gift guides, customer stories, videos, and inspiration.">
+
+  <meta property="og:title" content="Blog &amp; Stories">
+  <meta property="og:description" content="Explore gift guides, customer stories, videos, and inspiration.">
+  <meta property="og:image" content="">
+  <meta property="og:url" content="">
+  <meta property="og:type" content="website">
+
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">
+  <link rel="stylesheet" href="css/topbar.css">
+  <link rel="stylesheet" href="css/frontend-theme.css">
+  <link rel="stylesheet" href="css/blog.css">
+
+  <script>
+    try {
+      if (localStorage.getItem("ig_frontend_theme") === "light") {
+        document.documentElement.setAttribute("data-theme", "light");
+      }
+    } catch (e) {}
+  </script>
+</head>
+<body>
+
+  <!-- TOPBAR -->
+  <header class="site-topbar">
+    <button type="button" class="topbar-button menu-button" id="menuButton" aria-label="Open menu" aria-expanded="false">
+      <i class="fa-solid fa-bars"></i>
+    </button>
+
+    <div class="topbar-logo">
+      <a href="/" id="logoLink" data-logo-link aria-label="Home">
+        <img id="siteLogo" data-site-logo src="" alt="Company Logo">
+      </a>
+    </div>
+
+    <button type="button" class="topbar-button search-button" id="searchButton" aria-label="Search">
+      <i class="fa-solid fa-magnifying-glass"></i>
+    </button>
+  </header>
+
+  <!-- SEARCH OVERLAY -->
+  <div id="searchOverlay" class="search-overlay" aria-hidden="true">
+    <div class="search-panel">
+      <div class="search-header">
+        <div class="search-title">Search Products</div>
+        <button type="button" class="search-close-button" id="closeSearchButton" aria-label="Close search">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="search-input-wrapper">
+        <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
+        <input type="search" id="searchInput" class="search-input" placeholder="Search for products..." autocomplete="off">
+        <button type="button" id="clearSearchButton" class="clear-search-button" aria-label="Clear search">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div id="searchResults" class="search-results">
+        <div class="search-message">Search for a product</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SIDEBAR OVERLAY -->
+  <div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+  <!-- SIDEBAR -->
+  <aside id="sidebar" class="site-sidebar" aria-hidden="true">
+    <div class="sidebar-header">
+      <strong data-company-name>Imaginary Gifts</strong>
+      <button type="button" class="sidebar-close-button" id="closeSidebarButton" aria-label="Close menu">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <a href="/" class="sidebar-link" data-home-link>
+      <i class="fa-solid fa-house"></i>
+      <span>Home</span>
+    </a>
+
+    <a href="/shop" class="sidebar-link">
+      <i class="fa-solid fa-bag-shopping"></i>
+      <span>Shop All</span>
+    </a>
+
+    <a href="/blog" class="sidebar-link">
+      <i class="fa-solid fa-book-open"></i>
+      <span>Blog</span>
+    </a>
+
+    <div class="sidebar-expandable">
+      <button type="button" class="sidebar-expand-button" id="categoriesToggle" aria-expanded="false">
+        <span><i class="fa-solid fa-layer-group"></i> Categories</span>
+        <i class="fa-solid fa-chevron-down sidebar-chevron"></i>
+      </button>
+      <div id="sidebarCategories" class="sidebar-submenu">
+        <div class="sidebar-loading">Loading categories...</div>
+      </div>
+    </div>
+
+    <div class="sidebar-expandable">
+      <button type="button" class="sidebar-expand-button" id="tagsToggle" aria-expanded="false">
+        <span><i class="fa-solid fa-tags"></i> Tags</span>
+        <i class="fa-solid fa-chevron-down sidebar-chevron"></i>
+      </button>
+      <div id="sidebarTags" class="sidebar-submenu">
+        <div class="sidebar-loading">Loading tags...</div>
+      </div>
+    </div>
+
+    <a href="aboutus" class="sidebar-link">
+      <i class="fa-solid fa-circle-info"></i>
+      <span>About Us</span>
+    </a>
+    <a href="contact-us" class="sidebar-link">
+      <i class="fa-solid fa-phone"></i>
+      <span>Contact Us</span>
+    </a>
+    <a href="t&c" class="sidebar-link">
+      <i class="fa-solid fa-file-contract"></i>
+      <span>Terms &amp; Conditions</span>
+    </a>
+    <a href="privacy-policy" class="sidebar-link">
+      <i class="fa-solid fa-lock"></i>
+      <span>Privacy Policy</span>
+    </a>
+    <a href="refund" class="sidebar-link">
+      <i class="fa-solid fa-money-bill-transfer"></i>
+      <span>Refund Policy</span>
+    </a>
+    <a href="shipping" class="sidebar-link">
+      <i class="fa-solid fa-truck"></i>
+      <span>Shipping Policy</span>
+    </a>
+  </aside>
+
+  <!-- MAIN BLOG CONTENT -->
+  <main class="blog-page-shell">
+    <!-- FEED VIEW -->
+    <section id="blogFeedView">
+      <div class="blog-hero-bar">
+        <div class="blog-hero-copy">
+          <p class="blog-hero-kicker">Journal &amp; Community</p>
+          <h1 class="blog-hero-title">Stories, Gift Guides &amp; Moments</h1>
+          <p class="blog-hero-sub">
+            Discover curated gift inspiration, video showcases, and verified stories shared by our community.
+          </p>
+        </div>
+        <div class="blog-hero-actions">
+          <a href="/shop" class="blog-btn">Browse Shop</a>
+          <button type="button" class="blog-btn blog-btn-primary" id="openWriteBlogBtn">
+            <i class="fa-solid fa-pen-nib" aria-hidden="true"></i>
+            Write a Blog
+          </button>
+        </div>
+      </div>
+
+      <div class="blog-toolbar">
+        <div class="blog-filter-group" id="blogCategoryFilters" role="tablist">
+          <button type="button" class="blog-filter-tab active" data-cat="all">All Stories</button>
+        </div>
+        <div class="blog-search-wrap">
+          <i class="fa-solid fa-magnifying-glass blog-search-icon" aria-hidden="true"></i>
+          <input type="search" id="blogFeedSearch" class="blog-search-input" placeholder="Search stories...">
+        </div>
+      </div>
+
+      <div id="blogFeedContainer">
+        <div class="blog-empty-box">
+          <h3>Loading stories...</h3>
+          <p>Fetching verified blogs and community posts.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- SINGLE BLOG READER VIEW -->
+    <section id="blogReaderView" class="blog-reader-wrap hidden"></section>
+  </main>
+
+  <!-- CUSTOMER "WRITE A BLOG" MODAL -->
+  <div id="writeBlogModalBackdrop" class="blog-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="writeBlogModalTitle">
+    <div class="blog-modal">
+      <div class="blog-modal-header">
+        <div>
+          <h2 id="writeBlogModalTitle">Submit Your Blog Story</h2>
+          <p>Share photos, videos, YouTube links, or product ideas. All customer blogs are published after admin verification.</p>
+        </div>
+        <button type="button" class="blog-btn" id="closeWriteBlogBtn" aria-label="Close">Close</button>
+      </div>
+
+      <div id="customerBlogNotice" class="blog-notice hidden" style="margin-bottom: 14px;"></div>
+
+      <form id="customerBlogForm" class="blog-form-grid">
+        <div class="blog-form-row">
+          <div class="blog-field">
+            <label for="custAuthorName">Your Name *</label>
+            <input type="text" id="custAuthorName" class="blog-input" required maxlength="80" placeholder="e.g., Priya Sharma">
+          </div>
+          <div class="blog-field">
+            <label for="custAuthorEmail">Email (Optional, kept private)</label>
+            <input type="email" id="custAuthorEmail" class="blog-input" maxlength="120" placeholder="you@example.com">
+          </div>
+        </div>
+
+        <div class="blog-form-row">
+          <div class="blog-field">
+            <label for="custBlogTitle">Blog Title *</label>
+            <input type="text" id="custBlogTitle" class="blog-input" required maxlength="180" placeholder="e.g., How a Custom Photo Lamp Made Our Anniversary Special">
+          </div>
+          <div class="blog-field">
+            <label for="custBlogCategory">Topic / Category</label>
+            <select id="custBlogCategory" class="blog-select">
+              <option value="Customer Story">Customer Story</option>
+              <option value="Gift Guide">Gift Guide</option>
+              <option value="Unboxing">Unboxing</option>
+              <option value="DIY & Ideas">DIY &amp; Ideas</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="blog-field">
+          <label for="custBlogContent">Your Story *</label>
+          <textarea id="custBlogContent" class="blog-textarea" rows="6" required placeholder="Write your experience, tips, or story here..."></textarea>
+        </div>
+
+        <!-- IMAGES -->
+        <div class="blog-field">
+          <label>Add Images (Upload max 8 MB each)</label>
+          <div class="blog-inline-add">
+            <label class="blog-btn" style="cursor: pointer;">
+              <i class="fa-solid fa-image" aria-hidden="true"></i> Upload Images
+              <input type="file" id="custBlogImagesUpload" accept="image/jpeg,image/png,image/webp,image/gif" multiple style="display:none;">
+            </label>
+            <span class="blog-field-hint" style="margin: 0;" id="custImgUploadStatus">First image becomes your cover photo.</span>
+          </div>
+          <div id="custImagesChips" class="blog-media-chips"></div>
+        </div>
+
+        <!-- VIDEO -->
+        <div class="blog-field">
+          <label>Add Video (MP4 / WebM upload max 25 MB)</label>
+          <div class="blog-inline-add">
+            <label class="blog-btn" style="cursor: pointer;">
+              <i class="fa-solid fa-video" aria-hidden="true"></i> Upload Video
+              <input type="file" id="custBlogVideoUpload" accept="video/mp4,video/webm,video/quicktime" style="display:none;">
+            </label>
+            <span class="blog-field-hint" style="margin: 0;" id="custVidUploadStatus">Optional unboxing or showcase video.</span>
+          </div>
+          <div id="custVideosChips" class="blog-media-chips"></div>
+        </div>
+
+        <!-- YOUTUBE -->
+        <div class="blog-field">
+          <label for="custYoutubeInput">Add YouTube Video Link (Optional)</label>
+          <div class="blog-inline-add">
+            <input type="url" id="custYoutubeInput" class="blog-input" placeholder="https://www.youtube.com/watch?v=... or https://youtu.be/...">
+            <button type="button" class="blog-btn" id="custAddYoutubeBtn">Add</button>
+          </div>
+          <div id="custYoutubeChips" class="blog-media-chips"></div>
+        </div>
+
+        <!-- LINK PRODUCTS -->
+        <div class="blog-field">
+          <label for="custProductSearch">Link Store Products Featured in Your Blog (Optional)</label>
+          <input type="search" id="custProductSearch" class="blog-input" placeholder="Search products to link...">
+          <div id="custProductPicker" class="customer-product-picker"></div>
+        </div>
+
+        <div style="display: flex; justify-content: flex-end; gap: 10px; padding-top: 6px;">
+          <button type="button" class="blog-btn" id="cancelWriteBlogBtn">Cancel</button>
+          <button type="submit" class="blog-btn blog-btn-primary" id="submitCustomerBlogBtn">Submit for Verification</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- FLOATING SHARE BUTTON -->
+  <div id="shareBtn" class="share-button" onclick="sharePage()" aria-label="Share this page">
+    <i class="fa-solid fa-share-nodes"></i>
+  </div>
+
+  <script type="module" src="js/site-settings.js"></script>
+  <script type="module" src="js/topbar.js"></script>
+  <script type="module" src="js/blog.js"></script>
+  <script src="js/share.js"></script>
+</body>
+</html>

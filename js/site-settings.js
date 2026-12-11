@@ -41,6 +41,7 @@ import {
     toAbsoluteUrl
 } from "./seo-utils.js";
 import "./storefront-tracker.js";
+import "./storefront-chat.js";
 
 
 /*==================================================
@@ -493,14 +494,15 @@ function applySiteSettings(settings) {
     const seo = settings.seo || {};
     const pathLower = String(window.location.pathname || "/").toLowerCase();
     const isProductPage = pathLower.startsWith("/product");
+    const isBlogPage = pathLower === "/blog" || pathLower === "/blog.html" || pathLower.startsWith("/blog/");
     const isShopOrCatPage = pathLower.startsWith("/shop") || pathLower.startsWith("/category");
     const isHomePage = pathLower === "/" || pathLower === "/index.html" || pathLower === "/index";
 
     const pageUsesCustomTitle =
-        document.documentElement.dataset.customPageTitle === "true" || isProductPage;
+        document.documentElement.dataset.customPageTitle === "true" || isProductPage || isBlogPage;
 
     const pageUsesCustomDescription =
-        document.documentElement.dataset.customMetaDescription === "true" || isProductPage;
+        document.documentElement.dataset.customMetaDescription === "true" || isProductPage || isBlogPage;
 
     const brandName = seo.siteName || settings.companyName || "Imaginary Gifts";
 
