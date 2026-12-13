@@ -890,6 +890,12 @@ function addToCart(
                         :
                         [],
 
+                freeDelivery:
+                    Boolean(
+                        product.freeDelivery === true ||
+                        product.shipping?.freeDelivery === true
+                    ),
+
                 shipping:
                     product.shipping ??
                     null,

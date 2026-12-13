@@ -84,7 +84,8 @@ async function initSettings() {
 
                 await Promise.all([
                     loadSettings(),
-                    refreshDangerProductCount()
+                    refreshDangerProductCount(),
+                    syncOrderButtonRazorpayAvailability()
                 ]);
 
             } catch (error) {
@@ -187,6 +188,38 @@ async function loadSettings() {
 
     }
 
+}
+
+async function syncOrderButtonRazorpayAvailability() {
+    const selectEl = document.getElementById("orderButton");
+    if (!selectEl) return;
+
+    const buyNowOption = selectEl.querySelector('option[value="buyNow"]');
+    if (!buyNowOption) return;
+
+    try {
+        const resp = await fetch("/api/integrations/public", {
+            method: "GET",
+            cache: "no-store",
+            headers: { Accept: "application/json" }
+        });
+        const data = await resp.json().catch(() => null);
+        const razorpayConnected = Boolean(resp.ok && data?.razorpay);
+
+        buyNowOption.textContent = razorpayConnected
+            ? "Buy Now"
+            : "Buy Now (Requires Razorpay in API Integrations)";
+
+        const fieldWrap = selectEl.closest(".form-group");
+        const helpEl = fieldWrap?.querySelector("small");
+        if (helpEl) {
+            helpEl.textContent = razorpayConnected
+                ? "This controls the main sticky order button shown on product pages."
+                : "Buy Now only appears on the storefront when Razorpay is connected in API Integrations; otherwise WhatsApp Order is shown.";
+        }
+    } catch {
+        // ignore network hiccup
+    }
 }
 
 

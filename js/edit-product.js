@@ -94,31 +94,20 @@ if(nameInput){
     SHIPPING
 ==================================================*/
 
-const shippingType =
-  document.getElementById("shippingType");
+const freeDeliveryCheckbox =
+  document.getElementById("freeDelivery");
 
-const shippingAmount =
-  document.getElementById("shippingAmount");
+const sizeWeightInput =
+  document.getElementById("sizeWeight");
 
-const commonShippingAmountBox =
-  document.getElementById(
-    "commonShippingAmountBox"
-  );
+const sizeLengthInput =
+  document.getElementById("sizeLength");
 
-const sizeShippingType =
-  document.getElementById(
-    "sizeShippingType"
-  );
+const sizeBreadthInput =
+  document.getElementById("sizeBreadth");
 
-const sizeShippingAmount =
-  document.getElementById(
-    "sizeShippingAmount"
-  );
-
-const sizeShippingAmountBox =
-  document.getElementById(
-    "sizeShippingAmountBox"
-  );
+const sizeHeightInput =
+  document.getElementById("sizeHeight");
 
 const packageWeightInput =
   document.getElementById("packageWeight");
@@ -240,7 +229,9 @@ let originalProduct = null;
     POPUP
 ==================================================*/
 
-function showPopup(msg){
+let popupTimer = null;
+
+function showPopup(msg, options = {}){
 
   const p =
     document.getElementById(
@@ -253,17 +244,79 @@ function showPopup(msg){
 
   }
 
-  p.innerText =
-    msg;
+  if(popupTimer){
+    clearTimeout(popupTimer);
+    popupTimer = null;
+  }
+
+  const {
+    autoCloseMs = 0,
+    dismissible = false,
+    actionLabel = "",
+    onAction = null
+  } = options || {};
+
+  p.innerHTML = "";
+  p.onclick = null;
+
+  if(dismissible || actionLabel){
+    const card = document.createElement("div");
+    card.className = "popup-card";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const msgEl = document.createElement("div");
+    msgEl.textContent = String(msg ?? "");
+    card.appendChild(msgEl);
+
+    const actions = document.createElement("div");
+    actions.className = "popup-actions";
+
+    if(actionLabel && typeof onAction === "function"){
+      const actionBtn = document.createElement("button");
+      actionBtn.type = "button";
+      actionBtn.className = "btn-outline";
+      actionBtn.textContent = actionLabel;
+      actionBtn.addEventListener("click", onAction);
+      actions.appendChild(actionBtn);
+    }
+
+    if(dismissible){
+      const closeBtn = document.createElement("button");
+      closeBtn.type = "button";
+      closeBtn.className = "btn-outline";
+      closeBtn.textContent = "Close";
+      closeBtn.addEventListener("click", hidePopup);
+      actions.appendChild(closeBtn);
+
+      p.onclick = hidePopup;
+    }
+
+    if(actions.children.length){
+      card.appendChild(actions);
+    }
+
+    p.appendChild(card);
+  } else {
+    p.innerText = String(msg ?? "");
+  }
 
   p.classList.remove(
     "hidden"
   );
 
+  if(autoCloseMs > 0){
+    popupTimer = setTimeout(hidePopup, autoCloseMs);
+  }
+
 }
 
 
 function hidePopup(){
+
+  if(popupTimer){
+    clearTimeout(popupTimer);
+    popupTimer = null;
+  }
 
   const p =
     document.getElementById(
@@ -275,9 +328,21 @@ function hidePopup(){
     p.classList.add(
       "hidden"
     );
+    p.onclick = null;
 
   }
 
+}
+
+
+function extractImageUrl(item){
+  if(typeof item === "string"){
+    return item.trim();
+  }
+  if(item && typeof item === "object"){
+    return String(item.url || item.src || "").trim();
+  }
+  return "";
 }
 
 
@@ -293,9 +358,20 @@ function(id){
 
   if(section){
 
-    section.classList.toggle(
+    const isNowHidden = section.classList.toggle(
       "hidden"
     );
+
+    const triggers = document.querySelectorAll(
+      `[onclick*="toggleSection('${id}')"], [onclick*='toggleSection("${id}")']`
+    );
+    triggers.forEach((trigger) => {
+      const txt = trigger.textContent || "";
+      if(/^\s*[▶▼]/.test(txt)){
+        trigger.textContent = txt.replace(/^\s*[▶▼]/, isNowHidden ? "▶" : "▼");
+      }
+      trigger.classList.toggle("open", !isNowHidden);
+    });
 
   }
 
@@ -303,100 +379,38 @@ function(id){
 
 
 /*==================================================
-    SHIPPING UI
+    SIZE DIMENSIONS HELPERS
 ==================================================*/
 
-function updateCommonShippingUI(){
-
-  if(
-    !shippingType ||
-    !commonShippingAmountBox
-  ){
-
-    return;
-
-  }
-
-  if(
-    shippingType.value === "paid"
-  ){
-
-    commonShippingAmountBox.style.display =
-      "block";
-
-  }
-  else{
-
-    commonShippingAmountBox.style.display =
-      "none";
-
-    if(shippingAmount){
-
-      shippingAmount.value =
-        "";
-
-    }
-
-  }
-
+function normalizeDimNumber(val){
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
 }
 
+function readSizeDimsFromContainer(root){
+  const wEl = root?.querySelector ? root.querySelector(".edit-size-weight") : sizeWeightInput;
+  const lEl = root?.querySelector ? root.querySelector(".edit-size-length") : sizeLengthInput;
+  const bEl = root?.querySelector ? root.querySelector(".edit-size-breadth") : sizeBreadthInput;
+  const hEl = root?.querySelector ? root.querySelector(".edit-size-height") : sizeHeightInput;
 
-function updateSizeShippingUI(){
+  const weight = normalizeDimNumber(wEl?.value);
+  const length = normalizeDimNumber(lEl?.value);
+  const breadth = normalizeDimNumber(bEl?.value);
+  const height = normalizeDimNumber(hEl?.value);
 
-  if(
-    !sizeShippingType ||
-    !sizeShippingAmountBox
-  ){
-
-    return;
-
-  }
-
-  if(
-    sizeShippingType.value === "paid"
-  ){
-
-    sizeShippingAmountBox.classList.remove(
-      "hidden"
-    );
-
-  }
-  else{
-
-    sizeShippingAmountBox.classList.add(
-      "hidden"
-    );
-
-    if(sizeShippingAmount){
-
-      sizeShippingAmount.value =
-        "";
-
-    }
-
-  }
-
+  return { weight, length, breadth, height };
 }
 
-
-if(shippingType){
-
-  shippingType.addEventListener(
-    "change",
-    updateCommonShippingUI
-  );
-
-}
-
-
-if(sizeShippingType){
-
-  sizeShippingType.addEventListener(
-    "change",
-    updateSizeShippingUI
-  );
-
+function formatSizeDimsSummary(size){
+  const w = normalizeDimNumber(size?.weight ?? size?.packageDimensions?.weight);
+  const l = normalizeDimNumber(size?.length ?? size?.packageDimensions?.length);
+  const b = normalizeDimNumber(size?.breadth ?? size?.packageDimensions?.breadth);
+  const h = normalizeDimNumber(size?.height ?? size?.packageDimensions?.height);
+  const parts = [];
+  if(w) parts.push(`${w} kg`);
+  if(l && b && h) parts.push(`${l}×${b}×${h} cm`);
+  else if(l || b || h) parts.push(`${l || "–"}×${b || "–"}×${h || "–"} cm`);
+  return parts.join(" · ");
 }
 
 
@@ -520,8 +534,12 @@ async function loadCategories(){
 
     if(originalProduct){
 
+      const hasOption = (val) =>
+        Boolean(val) &&
+        Array.from(catSelect.options).some(opt => opt.value === val);
+
       if(
-        originalProduct.subCategoryId
+        hasOption(originalProduct.subCategoryId)
       ){
 
         catSelect.value =
@@ -529,11 +547,17 @@ async function loadCategories(){
 
       }
       else if(
-        originalProduct.categoryId
+        hasOption(originalProduct.categoryId)
       ){
 
         catSelect.value =
           originalProduct.categoryId;
+
+      }
+      else{
+
+        catSelect.value =
+          "";
 
       }
 
@@ -974,10 +998,19 @@ function renderColors(){
       div.className =
         "variant-item";
 
+      div.draggable =
+        true;
+
+      div.dataset.index =
+        index;
+
 
       div.innerHTML = `
 
-        <div class="variant-drag-handle">
+        <div
+          class="variant-drag-handle"
+          title="Drag to reorder"
+        >
           ☰
         </div>
 
@@ -1024,6 +1057,134 @@ function renderColors(){
       `;
 
 
+      div.addEventListener(
+        "dragstart",
+        event => {
+
+          event.dataTransfer.effectAllowed =
+            "move";
+
+          event.dataTransfer.setData(
+            "text/plain",
+            String(index)
+          );
+
+          div.classList.add(
+            "dragging"
+          );
+
+        }
+      );
+
+
+      div.addEventListener(
+        "dragend",
+        () => {
+
+          div.classList.remove(
+            "dragging"
+          );
+
+          document
+            .querySelectorAll(
+              "#colorList .variant-item"
+            )
+            .forEach(
+              item =>
+                item.classList.remove(
+                  "drag-over"
+                )
+            );
+
+        }
+      );
+
+
+      div.addEventListener(
+        "dragover",
+        event => {
+
+          event.preventDefault();
+
+          event.dataTransfer.dropEffect =
+            "move";
+
+          div.classList.add(
+            "drag-over"
+          );
+
+        }
+      );
+
+
+      div.addEventListener(
+        "dragleave",
+        () => {
+
+          div.classList.remove(
+            "drag-over"
+          );
+
+        }
+      );
+
+
+      div.addEventListener(
+        "drop",
+        event => {
+
+          event.preventDefault();
+
+          div.classList.remove(
+            "drag-over"
+          );
+
+
+          const fromIndex =
+            Number(
+              event.dataTransfer.getData(
+                "text/plain"
+              )
+            );
+
+
+          const toIndex =
+            Number(
+              div.dataset.index
+            );
+
+
+          if(
+            Number.isNaN(fromIndex) ||
+            Number.isNaN(toIndex) ||
+            fromIndex === toIndex
+          ){
+
+            return;
+
+          }
+
+
+          const moved =
+            colors.splice(
+              fromIndex,
+              1
+            )[0];
+
+
+          colors.splice(
+            toIndex,
+            0,
+            moved
+          );
+
+
+          renderColors();
+
+        }
+      );
+
+
       list.appendChild(
         div
       );
@@ -1064,6 +1225,9 @@ function(index){
     return;
 
   }
+
+  item.draggable =
+    false;
 
 
   item.innerHTML = `
@@ -1252,19 +1416,6 @@ function(){
     false;
 
 
-  const shippingMode =
-    document
-      .getElementById(
-        "sizeShippingType"
-      )
-      ?.value ||
-    "common";
-
-
-  let sizeShippingValue =
-    null;
-
-
   if(!name){
 
     showPopup(
@@ -1280,58 +1431,18 @@ function(){
 
   }
 
-
-  if(
-    shippingMode === "paid"
-  ){
-
-    sizeShippingValue =
-      Number(
-        document
-          .getElementById(
-            "sizeShippingAmount"
-          )
-          ?.value || 0
-      );
-
-
-    if(
-      sizeShippingValue <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter shipping amount for this size."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
-
+  const dims = readSizeDimsFromContainer(null);
+  const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
 
   sizes.push({
-
     name,
-
     price,
-
     required,
-
-    shippingMode,
-
-    shippingAmount:
-      shippingMode === "free"
-      ? 0
-      : shippingMode === "paid"
-      ? sizeShippingValue
-      : null
-
+    weight: dims.weight,
+    length: dims.length,
+    breadth: dims.breadth,
+    height: dims.height,
+    packageDimensions: hasAnyDim ? dims : null
   });
 
 
@@ -1363,24 +1474,10 @@ function(){
 
   }
 
-
-  if(sizeShippingType){
-
-    sizeShippingType.value =
-      "common";
-
-  }
-
-
-  if(sizeShippingAmount){
-
-    sizeShippingAmount.value =
-      "";
-
-  }
-
-
-  updateSizeShippingUI();
+  if(sizeWeightInput) sizeWeightInput.value = "";
+  if(sizeLengthInput) sizeLengthInput.value = "";
+  if(sizeBreadthInput) sizeBreadthInput.value = "";
+  if(sizeHeightInput) sizeHeightInput.value = "";
 
 };
 
@@ -1424,34 +1521,7 @@ function renderSizes(){
       div.dataset.index =
         index;
 
-
-      let shippingText =
-        "Common Shipping";
-
-
-      if(
-        size.shippingMode ===
-        "free"
-      ){
-
-        shippingText =
-          "Free Shipping";
-
-      }
-
-
-      if(
-        size.shippingMode ===
-        "paid"
-      ){
-
-        shippingText =
-          `Shipping ₹${Number(
-            size.shippingAmount || 0
-          )}`;
-
-      }
-
+      const dimsSummary = formatSizeDimsSummary(size);
 
       div.innerHTML = `
 
@@ -1480,9 +1550,11 @@ function renderSizes(){
             }
           </span>
 
-          <span>
-            ${shippingText}
-          </span>
+          ${
+            dimsSummary
+            ? `<span class="variant-dims-tag">${escapeHtml(dimsSummary)}</span>`
+            : `<span style="opacity:0.6;font-size:12px;">Uses product dimensions</span>`
+          }
 
         </div>
 
@@ -1668,6 +1740,10 @@ function(index){
   item.draggable =
     false;
 
+  const curW = normalizeDimNumber(size.weight ?? size.packageDimensions?.weight) ?? "";
+  const curL = normalizeDimNumber(size.length ?? size.packageDimensions?.length) ?? "";
+  const curB = normalizeDimNumber(size.breadth ?? size.packageDimensions?.breadth) ?? "";
+  const curH = normalizeDimNumber(size.height ?? size.packageDimensions?.height) ?? "";
 
   item.innerHTML = `
 
@@ -1688,43 +1764,56 @@ function(index){
         min="0"
       >
 
-      <select class="edit-size-shipping">
-
-        <option
-          value="common"
-          ${size.shippingMode === "common" ? "selected" : ""}
-        >
-          Common Shipping
-        </option>
-
-        <option
-          value="free"
-          ${size.shippingMode === "free" ? "selected" : ""}
-        >
-          Free Shipping
-        </option>
-
-        <option
-          value="paid"
-          ${size.shippingMode === "paid" ? "selected" : ""}
-        >
-          Paid Shipping
-        </option>
-
-      </select>
-
-      <input
-        type="number"
-        class="edit-size-shipping-amount"
-        value="${size.shippingAmount ?? ""}"
-        placeholder="Shipping amount"
-        min="0"
-        ${
-          size.shippingMode !== "paid"
-          ? "style='display:none'"
-          : ""
-        }
-      >
+      <div class="dims-grid">
+        <div>
+          <label>Weight (kg)</label>
+          <input
+            type="number"
+            class="edit-size-weight"
+            value="${curW}"
+            placeholder="Optional"
+            min="0.05"
+            max="100"
+            step="0.01"
+          >
+        </div>
+        <div>
+          <label>Length (cm)</label>
+          <input
+            type="number"
+            class="edit-size-length"
+            value="${curL}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+        <div>
+          <label>Breadth (cm)</label>
+          <input
+            type="number"
+            class="edit-size-breadth"
+            value="${curB}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+        <div>
+          <label>Height (cm)</label>
+          <input
+            type="number"
+            class="edit-size-height"
+            value="${curH}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+      </div>
 
       <label>
 
@@ -1761,52 +1850,6 @@ function(index){
     </div>
 
   `;
-
-
-  const shippingSelect =
-    item.querySelector(
-      ".edit-size-shipping"
-    );
-
-
-  const shippingInput =
-    item.querySelector(
-      ".edit-size-shipping-amount"
-    );
-
-
-  if(
-    shippingSelect &&
-    shippingInput
-  ){
-
-    shippingSelect.addEventListener(
-      "change",
-      () => {
-
-        if(
-          shippingSelect.value ===
-          "paid"
-        ){
-
-          shippingInput.style.display =
-            "block";
-
-        }
-        else{
-
-          shippingInput.style.display =
-            "none";
-
-          shippingInput.value =
-            "";
-
-        }
-
-      }
-    );
-
-  }
 
 };
 
@@ -1848,21 +1891,6 @@ function(index){
     );
 
 
-  const shippingMode =
-    item
-      .querySelector(
-        ".edit-size-shipping"
-      )
-      ?.value ||
-    "common";
-
-
-  const shippingAmountInput =
-    item.querySelector(
-      ".edit-size-shipping-amount"
-    );
-
-
   const required =
     item
       .querySelector(
@@ -1887,66 +1915,19 @@ function(index){
 
   }
 
-
-  let shippingAmount =
-    null;
-
-
-  if(
-    shippingMode === "free"
-  ){
-
-    shippingAmount =
-      0;
-
-  }
-
-
-  if(
-    shippingMode === "paid"
-  ){
-
-    shippingAmount =
-      Number(
-        shippingAmountInput?.value ||
-        0
-      );
-
-
-    if(
-      shippingAmount <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter shipping amount."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
-
+  const dims = readSizeDimsFromContainer(item);
+  const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
 
   sizes[index] = {
-
     ...sizes[index],
-
     name,
-
     price,
-
     required,
-
-    shippingMode,
-
-    shippingAmount
-
+    weight: dims.weight,
+    length: dims.length,
+    breadth: dims.breadth,
+    height: dims.height,
+    packageDimensions: hasAnyDim ? dims : null
   };
 
 
@@ -3772,26 +3753,24 @@ function renderDesignList(
           product.id
         );
 
+      const thumbUrl =
+        extractImageUrl(
+          product.images?.[0]
+        );
+
 
       row.innerHTML = `
 
         <input
           type="checkbox"
           ${checked ? "checked" : ""}
-          onchange="
-            toggleDesign(
-              '${escapeAttribute(
-                product.id
-              )}'
-            )
-          "
         >
 
-        <img
-          src="${
-            product.images?.[0] || ""
-          }"
-        >
+        ${
+          thumbUrl
+          ? `<img src="${escapeAttribute(thumbUrl)}" alt="">`
+          : `<div class="design-thumb-empty">No img</div>`
+        }
 
         <span>
           ${escapeHtml(
@@ -3800,6 +3779,21 @@ function renderDesignList(
         </span>
 
       `;
+
+      const cb = row.querySelector("input[type='checkbox']");
+      if(cb){
+        cb.addEventListener("change", () => toggleDesign(product.id));
+      }
+
+      const imgEl = row.querySelector("img");
+      if(imgEl){
+        imgEl.addEventListener("error", () => {
+          const placeholder = document.createElement("div");
+          placeholder.className = "design-thumb-empty";
+          placeholder.textContent = "No img";
+          imgEl.replaceWith(placeholder);
+        });
+      }
 
 
       box.appendChild(
@@ -3879,7 +3873,7 @@ function(){
 };
 
 
-loadDesignProducts();
+const designProductsPromise = loadDesignProducts();
 
 
 /*==================================================
@@ -3938,14 +3932,6 @@ async function loadTags(){
           <input
             type="checkbox"
             ${checked ? "checked" : ""}
-            onchange="
-              toggleTag(
-                '${escapeAttribute(
-                  tag.slug
-                )}',
-                this.checked
-              )
-            "
           >
 
           <span>
@@ -3955,6 +3941,13 @@ async function loadTags(){
           </span>
 
         `;
+
+        const tagCb = row.querySelector("input[type='checkbox']");
+        if(tagCb){
+          tagCb.addEventListener("change", () => {
+            toggleTag(tag.slug, tagCb.checked);
+          });
+        }
 
 
         tagBox.appendChild(
@@ -4219,6 +4212,15 @@ async function loadGalleryFolder(
 
         };
 
+      div.addEventListener(
+        "click",
+        event => {
+          if(event.target === checkbox) return;
+          checkbox.checked = !checkbox.checked;
+          checkbox.onchange();
+        }
+      );
+
 
       grid.appendChild(
         div
@@ -4424,8 +4426,9 @@ function(){
     !gallerySelected.length
   ){
 
-    alert(
-      "Select images first"
+    showPopup(
+      "⚠ Select images first",
+      { autoCloseMs: 1500, dismissible: true }
     );
 
     return;
@@ -4494,7 +4497,13 @@ async function loadProduct(){
   if(!productId){
 
     showPopup(
-      "❌ Product ID missing."
+      "❌ Product ID missing.",
+      {
+        actionLabel: "← Back to Products",
+        onAction: () => {
+          location.href = "products.html";
+        }
+      }
     );
 
     return;
@@ -4528,7 +4537,13 @@ async function loadProduct(){
     ){
 
       showPopup(
-        "❌ Product not found."
+        "❌ Product not found.",
+        {
+          actionLabel: "← Back to Products",
+          onAction: () => {
+            location.href = "products.html";
+          }
+        }
       );
 
       return;
@@ -4583,8 +4598,13 @@ async function loadProduct(){
 
     if(stockStatus){
 
+      const isOut =
+        originalProduct.inStock === false ||
+        originalProduct.inStock === "false" ||
+        originalProduct.outOfStock === true;
+
       stockStatus.value =
-        originalProduct.inStock === false
+        isOut
         ? "false"
         : "true";
 
@@ -4615,16 +4635,19 @@ async function loadProduct(){
         originalProduct.images
       )
       ?
-      originalProduct.images.map(
-        url => ({
+      originalProduct.images
+        .map(extractImageUrl)
+        .filter(Boolean)
+        .map(
+          url => ({
 
-          type:
-            "url",
+            type:
+              "url",
 
-          url
+            url
 
-        })
-      )
+          })
+        )
       :
       [];
 
@@ -4676,32 +4699,23 @@ async function loadProduct(){
       )
       ?
       variants.sizes.map(
-        size => ({
-
-          name:
-            String(
-              size?.name || ""
-            ),
-
-          price:
-            Number(
-              size?.price || 0
-            ),
-
-          required:
-            Boolean(
-              size?.required
-            ),
-
-          shippingMode:
-            size?.shippingMode ||
-            "common",
-
-          shippingAmount:
-            size?.shippingAmount ??
-            null
-
-        })
+        size => {
+          const weight = normalizeDimNumber(size?.weight ?? size?.packageDimensions?.weight);
+          const length = normalizeDimNumber(size?.length ?? size?.packageDimensions?.length);
+          const breadth = normalizeDimNumber(size?.breadth ?? size?.packageDimensions?.breadth);
+          const height = normalizeDimNumber(size?.height ?? size?.packageDimensions?.height);
+          const hasAnyDim = Boolean(weight || length || breadth || height);
+          return {
+            name: String(size?.name || ""),
+            price: Number(size?.price || 0),
+            required: Boolean(size?.required),
+            weight,
+            length,
+            breadth,
+            height,
+            packageDimensions: hasAnyDim ? { weight, length, breadth, height } : null
+          };
+        }
       )
       :
       [];
@@ -4790,26 +4804,12 @@ async function loadProduct(){
       originalProduct.shipping ||
       {};
 
-
-    if(shippingType){
-
-      shippingType.value =
-        shipping.type ||
-        "free";
-
+    if(freeDeliveryCheckbox){
+      freeDeliveryCheckbox.checked = Boolean(
+        originalProduct.freeDelivery === true ||
+        shipping.freeDelivery === true
+      );
     }
-
-
-    if(shippingAmount){
-
-      shippingAmount.value =
-        shipping.amount ??
-        "";
-
-    }
-
-
-    updateCommonShippingUI();
 
     const pkgDims =
       originalProduct.packageDimensions &&
@@ -5004,9 +5004,6 @@ async function loadProduct(){
       [];
 
 
-    await loadTags();
-
-
     /*============================================
         BESTSELLER
     ============================================*/
@@ -5022,14 +5019,20 @@ async function loadProduct(){
 
 
     /*
-      Categories must be loaded AFTER
-      originalProduct is available.
+      Wait for related design products, tags,
+      and categories after originalProduct is loaded
+      so checkboxes and category selection render in sync.
     */
 
-    await loadCategories();
+    await Promise.all([
+      designProductsPromise,
+      loadTags(),
+      loadCategories()
+    ]);
 
-
-    updateSizeShippingUI();
+    renderDesignList(
+      allProducts
+    );
 
 
     hidePopup();
@@ -5049,7 +5052,14 @@ async function loadProduct(){
       (
         error?.message ||
         "Unable to load product."
-      )
+      ),
+      {
+        dismissible: true,
+        actionLabel: "← Back to Products",
+        onAction: () => {
+          location.href = "products.html";
+        }
+      }
     );
 
   }
@@ -5060,6 +5070,60 @@ async function loadProduct(){
 /*==================================================
     SAVE / UPDATE PRODUCT
 ==================================================*/
+
+function commitOpenInlineEdits(){
+
+  const colorList = document.getElementById("colorList");
+  if(colorList){
+    for(let i = 0; i < colorList.children.length; i++){
+      const item = colorList.children[i];
+      if(item?.querySelector(".edit-color-name")){
+        const beforeName = item.querySelector(".edit-color-name")?.value?.trim();
+        if(!beforeName){
+          showPopup("⚠ Finish or cancel the open color edit first.", { autoCloseMs: 1800, dismissible: true });
+          return false;
+        }
+        window.saveEditedColor(i);
+      }
+    }
+  }
+
+  const sizeList = document.getElementById("sizeList");
+  if(sizeList){
+    for(let i = 0; i < sizeList.children.length; i++){
+      const item = sizeList.children[i];
+      if(item?.querySelector(".edit-size-name")){
+        const beforeName = item.querySelector(".edit-size-name")?.value?.trim();
+        if(!beforeName){
+          showPopup("⚠ Finish or cancel the open size edit first.", { autoCloseMs: 1800, dismissible: true });
+          return false;
+        }
+        window.saveEditedSize(i);
+      }
+    }
+  }
+
+  const customList = document.getElementById("customList");
+  if(customList){
+    for(let i = 0; i < customList.children.length; i++){
+      const item = customList.children[i];
+      if(item?.querySelector(".edit-custom-label")){
+        const beforeLabel = item.querySelector(".edit-custom-label")?.value?.trim();
+        const beforeType = item.querySelector(".edit-custom-type")?.value || "text";
+        const beforeChoices = getDropdownNames(item.querySelector(".edit-custom-choices")?.value);
+        if(!beforeLabel || (beforeType === "dropdown" && !beforeChoices.length)){
+          showPopup("⚠ Finish or cancel the open custom option edit first.", { autoCloseMs: 1800, dismissible: true });
+          return false;
+        }
+        window.saveEditedCustomOption(i);
+      }
+    }
+  }
+
+  return true;
+
+}
+
 
 let isSavingProduct = false;
 
@@ -5076,11 +5140,21 @@ async function(){
   if(!productId){
 
     showPopup(
-      "❌ Product ID missing."
+      "❌ Product ID missing.",
+      {
+        actionLabel: "← Back to Products",
+        onAction: () => {
+          location.href = "products.html";
+        }
+      }
     );
 
     return;
 
+  }
+
+  if(!commitOpenInlineEdits()){
+    return;
   }
 
 
@@ -5092,18 +5166,32 @@ async function(){
     "";
 
 
-  const price =
+  const rawPrice =
     priceInput
     ?
-    priceInput.value
+    String(priceInput.value).trim()
     :
     "";
 
+  const parsedBasePrice = Number(rawPrice);
+
+  const rawSalePrice =
+    salePriceInput
+    ?
+    String(salePriceInput.value).trim()
+    :
+    "";
+
+  const parsedSalePrice =
+    rawSalePrice === ""
+      ? parsedBasePrice
+      : Number(rawSalePrice);
+
 
   const selectedOption =
-    catSelect?.options[
-      catSelect.selectedIndex
-    ];
+    catSelect && catSelect.selectedIndex >= 0
+      ? catSelect.options[catSelect.selectedIndex]
+      : null;
 
 
   let categoryId =
@@ -5141,17 +5229,17 @@ async function(){
 
   if(
     !name ||
-    !price ||
+    rawPrice === "" ||
+    !Number.isFinite(parsedBasePrice) ||
+    parsedBasePrice < 0 ||
+    !Number.isFinite(parsedSalePrice) ||
+    parsedSalePrice < 0 ||
     !selectedOption?.value
   ){
 
     showPopup(
-      "⚠ Fill all required fields"
-    );
-
-    setTimeout(
-      hidePopup,
-      1500
+      "⚠ Enter product name, valid price, and select a category.",
+      { autoCloseMs: 2200, dismissible: true }
     );
 
     return;
@@ -5160,48 +5248,11 @@ async function(){
 
 
   /*============================================
-      COMMON SHIPPING
+      FREE DELIVERY TOGGLE
   ============================================*/
 
-  const commonShippingType =
-    shippingType?.value ||
-    "free";
-
-
-  let commonShippingAmount =
-    0;
-
-
-  if(
-    commonShippingType ===
-    "paid"
-  ){
-
-    commonShippingAmount =
-      Number(
-        shippingAmount?.value ||
-        0
-      );
-
-
-    if(
-      commonShippingAmount <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter common shipping amount."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
+  const isFreeDelivery =
+    Boolean(freeDeliveryCheckbox?.checked);
 
 
   isSavingProduct = true;
@@ -5361,10 +5412,13 @@ async function(){
     const productShipping = {
 
       type:
-        commonShippingType,
+        isFreeDelivery ? "free" : "shiprocket",
 
       amount:
-        commonShippingAmount
+        0,
+
+      freeDelivery:
+        isFreeDelivery
 
     };
 
@@ -5409,13 +5463,10 @@ async function(){
           "",
 
         basePrice:
-          Number(price),
+          parsedBasePrice,
 
         salePrice:
-          Number(
-            salePriceInput?.value ||
-            price
-          ),
+          parsedSalePrice,
 
         inStock:
           stockStatus
@@ -5441,6 +5492,7 @@ async function(){
 
         },
 
+        freeDelivery: isFreeDelivery,
 
         shipping:
           productShipping,
@@ -5722,7 +5774,8 @@ async function(){
       (
         error?.message ||
         "Unable to update product."
-      )
+      ),
+      { dismissible: true }
     );
 
   }
@@ -5785,9 +5838,5 @@ function escapeAttribute(value){
 /*==================================================
     INITIALIZE
 ==================================================*/
-
-updateCommonShippingUI();
-
-updateSizeShippingUI();
 
 loadProduct();

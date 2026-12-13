@@ -88,23 +88,20 @@ if(nameInput){
     SHIPPING INPUTS
 ==================================================*/
 
-const shippingType =
-  document.getElementById("shippingType");
+const freeDeliveryCheckbox =
+  document.getElementById("freeDelivery");
 
-const shippingAmount =
-  document.getElementById("shippingAmount");
+const sizeWeightInput =
+  document.getElementById("sizeWeight");
 
-const commonShippingAmountBox =
-  document.getElementById("commonShippingAmountBox");
+const sizeLengthInput =
+  document.getElementById("sizeLength");
 
-const sizeShippingType =
-  document.getElementById("sizeShippingType");
+const sizeBreadthInput =
+  document.getElementById("sizeBreadth");
 
-const sizeShippingAmount =
-  document.getElementById("sizeShippingAmount");
-
-const sizeShippingAmountBox =
-  document.getElementById("sizeShippingAmountBox");
+const sizeHeightInput =
+  document.getElementById("sizeHeight");
 
 const packageWeightInput =
   document.getElementById("packageWeight");
@@ -223,7 +220,18 @@ window.toggleSection = (id) => {
 
   if(section){
 
-    section.classList.toggle("hidden");
+    const isNowHidden = section.classList.toggle("hidden");
+
+    const triggers = document.querySelectorAll(
+      `[onclick*="toggleSection('${id}')"], [onclick*='toggleSection("${id}")']`
+    );
+    triggers.forEach((trigger) => {
+      const txt = trigger.textContent || "";
+      if(/^\s*[▶▼]/.test(txt)){
+        trigger.textContent = txt.replace(/^\s*[▶▼]/, isNowHidden ? "▶" : "▼");
+      }
+      trigger.classList.toggle("open", !isNowHidden);
+    });
 
   }
 
@@ -234,7 +242,9 @@ window.toggleSection = (id) => {
     POPUP
 ==================================================*/
 
-function showPopup(msg){
+let popupTimer = null;
+
+function showPopup(msg, options = {}){
 
   const p =
     document.getElementById("popup");
@@ -243,14 +253,59 @@ function showPopup(msg){
     return;
   }
 
-  p.innerText = msg;
+  if(popupTimer){
+    clearTimeout(popupTimer);
+    popupTimer = null;
+  }
+
+  const {
+    autoCloseMs = 0,
+    dismissible = false
+  } = options || {};
+
+  p.innerHTML = "";
+  p.onclick = null;
+
+  if(dismissible){
+    const card = document.createElement("div");
+    card.className = "popup-card";
+    card.addEventListener("click", (e) => e.stopPropagation());
+
+    const msgEl = document.createElement("div");
+    msgEl.textContent = String(msg ?? "");
+    card.appendChild(msgEl);
+
+    const actions = document.createElement("div");
+    actions.className = "popup-actions";
+    const closeBtn = document.createElement("button");
+    closeBtn.type = "button";
+    closeBtn.className = "btn-outline";
+    closeBtn.textContent = "Close";
+    closeBtn.addEventListener("click", hidePopup);
+    actions.appendChild(closeBtn);
+    card.appendChild(actions);
+
+    p.appendChild(card);
+    p.onclick = hidePopup;
+  } else {
+    p.innerText = String(msg ?? "");
+  }
 
   p.classList.remove("hidden");
+
+  if(autoCloseMs > 0){
+    popupTimer = setTimeout(hidePopup, autoCloseMs);
+  }
 
 }
 
 
 function hidePopup(){
+
+  if(popupTimer){
+    clearTimeout(popupTimer);
+    popupTimer = null;
+  }
 
   const p =
     document.getElementById("popup");
@@ -258,6 +313,7 @@ function hidePopup(){
   if(p){
 
     p.classList.add("hidden");
+    p.onclick = null;
 
   }
 
@@ -265,112 +321,39 @@ function hidePopup(){
 
 
 /*==================================================
-    SHIPPING UI
+    SIZE DIMENSIONS HELPERS
 ==================================================*/
 
-function updateCommonShippingUI(){
-
-  if(
-    !shippingType ||
-    !commonShippingAmountBox
-  ){
-
-    return;
-
-  }
-
-  if(
-    shippingType.value === "paid"
-  ){
-
-    commonShippingAmountBox.style.display =
-      "block";
-
-  }
-  else{
-
-    commonShippingAmountBox.style.display =
-      "none";
-
-    if(shippingAmount){
-
-      shippingAmount.value = "";
-
-    }
-
-  }
-
+function normalizeDimNumber(val){
+  const n = Number(val);
+  return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
 }
 
+function readSizeDimsFromContainer(root){
+  const wEl = root?.querySelector ? root.querySelector(".edit-size-weight") : sizeWeightInput;
+  const lEl = root?.querySelector ? root.querySelector(".edit-size-length") : sizeLengthInput;
+  const bEl = root?.querySelector ? root.querySelector(".edit-size-breadth") : sizeBreadthInput;
+  const hEl = root?.querySelector ? root.querySelector(".edit-size-height") : sizeHeightInput;
 
-/*==================================================
-    SIZE SHIPPING UI
-==================================================*/
+  const weight = normalizeDimNumber(wEl?.value);
+  const length = normalizeDimNumber(lEl?.value);
+  const breadth = normalizeDimNumber(bEl?.value);
+  const height = normalizeDimNumber(hEl?.value);
 
-function updateSizeShippingUI(){
-
-  if(
-    !sizeShippingType ||
-    !sizeShippingAmountBox
-  ){
-
-    return;
-
-  }
-
-  if(
-    sizeShippingType.value === "paid"
-  ){
-
-    sizeShippingAmountBox.classList.remove(
-      "hidden"
-    );
-
-  }
-  else{
-
-    sizeShippingAmountBox.classList.add(
-      "hidden"
-    );
-
-    if(sizeShippingAmount){
-
-      sizeShippingAmount.value = "";
-
-    }
-
-  }
-
+  return { weight, length, breadth, height };
 }
 
-
-/*==================================================
-    SHIPPING EVENTS
-==================================================*/
-
-if(shippingType){
-
-  shippingType.addEventListener(
-    "change",
-    updateCommonShippingUI
-  );
-
+function formatSizeDimsSummary(size){
+  const w = normalizeDimNumber(size?.weight ?? size?.packageDimensions?.weight);
+  const l = normalizeDimNumber(size?.length ?? size?.packageDimensions?.length);
+  const b = normalizeDimNumber(size?.breadth ?? size?.packageDimensions?.breadth);
+  const h = normalizeDimNumber(size?.height ?? size?.packageDimensions?.height);
+  const parts = [];
+  if(w) parts.push(`${w} kg`);
+  if(l && b && h) parts.push(`${l}×${b}×${h} cm`);
+  else if(l || b || h) parts.push(`${l || "–"}×${b || "–"}×${h || "–"} cm`);
+  return parts.join(" · ");
 }
-
-
-if(sizeShippingType){
-
-  sizeShippingType.addEventListener(
-    "change",
-    updateSizeShippingUI
-  );
-
-}
-
-
-updateCommonShippingUI();
-
-updateSizeShippingUI();
 
 
 /*==================================================
@@ -889,9 +872,12 @@ function renderColors(){
       div.className =
         "variant-item";
 
+      div.draggable = true;
+      div.dataset.index = index;
+
       div.innerHTML = `
 
-        <div class="variant-drag-handle">
+        <div class="variant-drag-handle" title="Drag to reorder">
           ☰
         </div>
 
@@ -937,6 +923,42 @@ function renderColors(){
 
       `;
 
+      div.addEventListener("dragstart", (event) => {
+        event.dataTransfer.effectAllowed = "move";
+        event.dataTransfer.setData("text/plain", String(index));
+        div.classList.add("dragging");
+      });
+
+      div.addEventListener("dragend", () => {
+        div.classList.remove("dragging");
+        document
+          .querySelectorAll("#colorList .variant-item")
+          .forEach((item) => item.classList.remove("drag-over"));
+      });
+
+      div.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        event.dataTransfer.dropEffect = "move";
+        div.classList.add("drag-over");
+      });
+
+      div.addEventListener("dragleave", () => {
+        div.classList.remove("drag-over");
+      });
+
+      div.addEventListener("drop", (event) => {
+        event.preventDefault();
+        div.classList.remove("drag-over");
+        const fromIndex = Number(event.dataTransfer.getData("text/plain"));
+        const toIndex = Number(div.dataset.index);
+        if (Number.isNaN(fromIndex) || Number.isNaN(toIndex) || fromIndex === toIndex) {
+          return;
+        }
+        const moved = colors.splice(fromIndex, 1)[0];
+        colors.splice(toIndex, 0, moved);
+        renderColors();
+      });
+
       list.appendChild(div);
 
     }
@@ -974,6 +996,8 @@ function(index){
     return;
 
   }
+
+  item.draggable = false;
 
   item.innerHTML = `
 
@@ -1153,16 +1177,6 @@ window.addSize = () => {
       ?.checked ||
     false;
 
-  const shippingMode =
-    document
-      .getElementById("sizeShippingType")
-      ?.value ||
-    "common";
-
-  let sizeShippingValue =
-    null;
-
-
   if(!name){
 
     showPopup(
@@ -1178,102 +1192,34 @@ window.addSize = () => {
 
   }
 
-
-  if(
-    shippingMode === "paid"
-  ){
-
-    sizeShippingValue =
-      Number(
-        document
-          .getElementById(
-            "sizeShippingAmount"
-          )
-          ?.value || 0
-      );
-
-    if(
-      sizeShippingValue <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter shipping amount for this size."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
-
+  const dims = readSizeDimsFromContainer(null);
+  const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
 
   sizes.push({
-
     name,
-
     price,
-
     required,
-
-    shippingMode,
-
-    shippingAmount:
-
-      shippingMode === "free"
-      ? 0
-      : shippingMode === "paid"
-      ? sizeShippingValue
-      : null
-
+    weight: dims.weight,
+    length: dims.length,
+    breadth: dims.breadth,
+    height: dims.height,
+    packageDimensions: hasAnyDim ? dims : null
   });
-
 
   renderSizes();
 
+  document.getElementById("sizeName").value = "";
+  document.getElementById("sizePrice").value = "";
 
-  document.getElementById(
-    "sizeName"
-  ).value = "";
-
-  document.getElementById(
-    "sizePrice"
-  ).value = "";
-
-
-  const requiredInput =
-    document.getElementById(
-      "sizeRequired"
-    );
-
+  const requiredInput = document.getElementById("sizeRequired");
   if(requiredInput){
-
-    requiredInput.checked =
-      false;
-
+    requiredInput.checked = false;
   }
 
-
-  if(sizeShippingType){
-
-    sizeShippingType.value =
-      "common";
-
-  }
-
-
-  if(sizeShippingAmount){
-
-    sizeShippingAmount.value =
-      "";
-
-  }
-
-  updateSizeShippingUI();
+  if(sizeWeightInput) sizeWeightInput.value = "";
+  if(sizeLengthInput) sizeLengthInput.value = "";
+  if(sizeBreadthInput) sizeBreadthInput.value = "";
+  if(sizeHeightInput) sizeHeightInput.value = "";
 
 };
 
@@ -1314,30 +1260,7 @@ function renderSizes(){
       div.dataset.index =
         index;
 
-
-      let shippingText =
-        "Common Shipping";
-
-      if(
-        size.shippingMode === "free"
-      ){
-
-        shippingText =
-          "Free Shipping";
-
-      }
-
-      if(
-        size.shippingMode === "paid"
-      ){
-
-        shippingText =
-          `Shipping ₹${Number(
-            size.shippingAmount || 0
-          )}`;
-
-      }
-
+      const dimsSummary = formatSizeDimsSummary(size);
 
       div.innerHTML = `
 
@@ -1366,9 +1289,11 @@ function renderSizes(){
             }
           </span>
 
-          <span>
-            ${shippingText}
-          </span>
+          ${
+            dimsSummary
+            ? `<span class="variant-dims-tag">${escapeHtml(dimsSummary)}</span>`
+            : `<span style="opacity:0.6;font-size:12px;">Uses product dimensions</span>`
+          }
 
         </div>
 
@@ -1546,6 +1471,11 @@ function(index){
   item.draggable =
     false;
 
+  const curW = normalizeDimNumber(size.weight ?? size.packageDimensions?.weight) ?? "";
+  const curL = normalizeDimNumber(size.length ?? size.packageDimensions?.length) ?? "";
+  const curB = normalizeDimNumber(size.breadth ?? size.packageDimensions?.breadth) ?? "";
+  const curH = normalizeDimNumber(size.height ?? size.packageDimensions?.height) ?? "";
+
   item.innerHTML = `
 
     <div class="variant-edit-box">
@@ -1565,45 +1495,56 @@ function(index){
         min="0"
       >
 
-      <select
-        class="edit-size-shipping"
-      >
-
-        <option
-          value="common"
-          ${size.shippingMode === "common" ? "selected" : ""}
-        >
-          Common Shipping
-        </option>
-
-        <option
-          value="free"
-          ${size.shippingMode === "free" ? "selected" : ""}
-        >
-          Free Shipping
-        </option>
-
-        <option
-          value="paid"
-          ${size.shippingMode === "paid" ? "selected" : ""}
-        >
-          Paid Shipping
-        </option>
-
-      </select>
-
-      <input
-        type="number"
-        class="edit-size-shipping-amount"
-        value="${size.shippingAmount ?? ""}"
-        placeholder="Shipping amount"
-        min="0"
-        ${
-          size.shippingMode !== "paid"
-          ? "style='display:none'"
-          : ""
-        }
-      >
+      <div class="dims-grid">
+        <div>
+          <label>Weight (kg)</label>
+          <input
+            type="number"
+            class="edit-size-weight"
+            value="${curW}"
+            placeholder="Optional"
+            min="0.05"
+            max="100"
+            step="0.01"
+          >
+        </div>
+        <div>
+          <label>Length (cm)</label>
+          <input
+            type="number"
+            class="edit-size-length"
+            value="${curL}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+        <div>
+          <label>Breadth (cm)</label>
+          <input
+            type="number"
+            class="edit-size-breadth"
+            value="${curB}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+        <div>
+          <label>Height (cm)</label>
+          <input
+            type="number"
+            class="edit-size-height"
+            value="${curH}"
+            placeholder="Optional"
+            min="1"
+            max="300"
+            step="0.1"
+          >
+        </div>
+      </div>
 
       <label>
 
@@ -1640,50 +1581,6 @@ function(index){
     </div>
 
   `;
-
-
-  const shippingSelect =
-    item.querySelector(
-      ".edit-size-shipping"
-    );
-
-  const shippingInput =
-    item.querySelector(
-      ".edit-size-shipping-amount"
-    );
-
-
-  if(
-    shippingSelect &&
-    shippingInput
-  ){
-
-    shippingSelect.addEventListener(
-      "change",
-      () => {
-
-        if(
-          shippingSelect.value === "paid"
-        ){
-
-          shippingInput.style.display =
-            "block";
-
-        }
-        else{
-
-          shippingInput.style.display =
-            "none";
-
-          shippingInput.value =
-            "";
-
-        }
-
-      }
-    );
-
-  }
 
 };
 
@@ -1726,19 +1623,6 @@ function(index){
         ?.value || 0
     );
 
-  const shippingMode =
-    item
-      .querySelector(
-        ".edit-size-shipping"
-      )
-      ?.value ||
-    "common";
-
-  const shippingAmountInput =
-    item.querySelector(
-      ".edit-size-shipping-amount"
-    );
-
   const required =
     item
       .querySelector(
@@ -1746,7 +1630,6 @@ function(index){
       )
       ?.checked ||
     false;
-
 
   if(!name){
 
@@ -1763,66 +1646,20 @@ function(index){
 
   }
 
-
-  let shippingAmount =
-    null;
-
-  if(
-    shippingMode === "free"
-  ){
-
-    shippingAmount =
-      0;
-
-  }
-
-
-  if(
-    shippingMode === "paid"
-  ){
-
-    shippingAmount =
-      Number(
-        shippingAmountInput?.value ||
-        0
-      );
-
-    if(
-      shippingAmount <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter shipping amount."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
-
+  const dims = readSizeDimsFromContainer(item);
+  const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
 
   sizes[index] = {
-
     ...sizes[index],
-
     name,
-
     price,
-
     required,
-
-    shippingMode,
-
-    shippingAmount
-
+    weight: dims.weight,
+    length: dims.length,
+    breadth: dims.breadth,
+    height: dims.height,
+    packageDimensions: hasAnyDim ? dims : null
   };
-
 
   renderSizes();
 
@@ -4336,8 +4173,9 @@ function(){
     !gallerySelected.length
   ){
 
-    alert(
-      "Select images first"
+    showPopup(
+      "⚠ Select images first",
+      { autoCloseMs: 1500, dismissible: true }
     );
 
     return;
@@ -4481,47 +4319,10 @@ async () => {
   }
 
 
-  /* COMMON SHIPPING */
+  /* FREE DELIVERY TOGGLE */
 
-  const commonShippingType =
-    shippingType?.value ||
-    "free";
-
-
-  let commonShippingAmount =
-    0;
-
-
-  if(
-    commonShippingType ===
-    "paid"
-  ){
-
-    commonShippingAmount =
-      Number(
-        shippingAmount?.value ||
-        0
-      );
-
-
-    if(
-      commonShippingAmount <= 0
-    ){
-
-      showPopup(
-        "⚠ Please enter common shipping amount."
-      );
-
-      setTimeout(
-        hidePopup,
-        1800
-      );
-
-      return;
-
-    }
-
-  }
+  const isFreeDelivery =
+    Boolean(freeDeliveryCheckbox?.checked);
 
 
   try{
@@ -4680,10 +4481,13 @@ async () => {
     const productShipping = {
 
       type:
-        commonShippingType,
+        isFreeDelivery ? "free" : "shiprocket",
 
       amount:
-        commonShippingAmount
+        0,
+
+      freeDelivery:
+        isFreeDelivery
 
     };
 
@@ -4762,6 +4566,8 @@ async () => {
 
 
           /* SHIPPING */
+
+          freeDelivery: isFreeDelivery,
 
           shipping:
             productShipping,

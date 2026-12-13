@@ -879,9 +879,7 @@ async function hydrateGeneralAndShiprocketForIntegrations(
           .prepare(
             `INSERT INTO documents (collection, id, data, created_at, updated_at)
              VALUES ('settings', 'general', ?, ?, ?)
-             ON CONFLICT(collection, id) DO UPDATE SET
-               data = excluded.data,
-               updated_at = excluded.updated_at`
+             ON CONFLICT(collection, id) DO NOTHING`
           )
           .bind(JSON.stringify(copy), nowIso, nowIso)
           .run();
@@ -1415,6 +1413,19 @@ app.use(async (req, res) => {
         res.setHeader('cache-control', 'no-store');
         res.status(status).json({ error: err?.message || 'Assistant is temporarily unavailable.' });
       }
+      return;
+    }
+
+    if (req.path === '/api/integrations/public' && req.method === 'GET') {
+      if (cfWorkerUrl) {
+        await hydrateGeneralAndShiprocketForIntegrations(cfWorkerUrl, '', envBindings.DB);
+      }
+      const localReq = new Request(fullUrl, {
+        method: 'GET',
+        headers,
+      });
+      const localRes = await worker.fetch(localReq, envBindings);
+      await sendWebResponse(res, localRes, isHttps);
       return;
     }
 

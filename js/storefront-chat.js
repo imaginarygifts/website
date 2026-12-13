@@ -3,6 +3,8 @@
    Automatically mounted across customer storefront pages via js/site-settings.js
    ============================================================================ */
 
+import { getIntegrationStatus } from "./integration-status.js";
+
 const STORAGE_KEY = "ig_storefront_chat_v1";
 const MAX_STORED_MESSAGES = 20;
 
@@ -98,8 +100,14 @@ function saveMessages(messages) {
   }
 }
 
-function mountStorefrontChat() {
+async function mountStorefrontChat() {
   if (isAdminPage()) return;
+  if (document.getElementById("igChatDrawer")) return;
+
+  const integrations = await getIntegrationStatus();
+  if (!integrations.gemini || !integrations.geminiStorefrontChat) {
+    return;
+  }
   if (document.getElementById("igChatDrawer")) return;
 
   injectStylesheet();

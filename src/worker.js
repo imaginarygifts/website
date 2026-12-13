@@ -1642,6 +1642,15 @@ export default {
       return json({ connected: isWhatsappConnected(cfg) });
     }
 
+    /* PUBLIC INTEGRATION AVAILABILITY STATUS (BOOLEANS ONLY, NO SECRETS) */
+
+    if (url.pathname === "/api/integrations/public") {
+      if (request.method !== "GET") {
+        return json({ error: "Method not allowed." }, 405);
+      }
+      return json(await buildPublicIntegrationStatus(env));
+    }
+
     /* CENTRALIZED API INTEGRATIONS HUB */
 
     if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) {
@@ -3121,8 +3130,9 @@ async function handleSeoAndSlugRoutes(request, env, url) {
           : ` — ₹${Math.round(displayPrice).toLocaleString("en-IN")}`
         : "";
 
-    const shippingNote =
-      product.shipping?.type === "free" ? "Free Shipping" : "";
+    const isFreeDelivery =
+      product.freeDelivery === true || product.shipping?.freeDelivery === true;
+    const shippingNote = isFreeDelivery ? "Free Shipping" : "";
     const stockNote = product.inStock === false ? "Out of Stock" : "In Stock";
     const metaDesc = truncateMeta(
       cleanDesc || `Buy ${productName}${displayPrice > 0 ? ` for ₹${Math.round(displayPrice)}` : ""} from ${siteName}.`,
@@ -3919,8 +3929,9 @@ async function handleStorefrontAiChat(request, env, url) {
       sizes,
       customOptions,
       customizable: customOptions.length > 0 || /custom|personaliz|engrav|name/i.test(`${name} ${resolvedTags.join(" ")}`),
-      shippingType: cleanStr(shipping.type || p.shippingType, 20) || "free",
-      shippingAmount: Number(shipping.amount ?? p.shippingAmount ?? 0) || 0,
+      freeDelivery: p.freeDelivery === true || shipping.freeDelivery === true,
+      shippingType: (p.freeDelivery === true || shipping.freeDelivery === true) ? "free" : "shiprocket",
+      shippingAmount: 0,
       allowOnline: payment.allowOnline !== undefined ? Boolean(payment.allowOnline) : p.allowOnline !== false,
       allowCOD: payment.allowCOD !== undefined ? Boolean(payment.allowCOD) : Boolean(p.allowCOD),
       allowAdvance: payment.allowAdvance !== undefined ? Boolean(payment.allowAdvance) : Boolean(p.allowAdvance)
@@ -4229,6 +4240,7 @@ async function loadShiprocketConfig(env) {
       password: String(stored.password || defaults.password || ""),
       pickupLocation: String(stored.pickupLocation || "Primary").trim() || "Primary",
       pickupPincode: String(stored.pickupPincode || "").replace(/\D/g, "").slice(0, 6),
+      pickupVerified: Boolean(stored.pickupVerified),
       defaultWeight: Math.max(0.05, Number(stored.defaultWeight) || 0.5),
       defaultLength: Math.max(1, Number(stored.defaultLength) || 15),
       defaultBreadth: Math.max(1, Number(stored.defaultBreadth) || 12),
@@ -4311,19 +4323,30 @@ async function fetchShiprocketPrimaryPickup(token) {
     const list = Array.isArray(data?.data?.shipping_address)
       ? data.data.shipping_address
       : [];
-    const primary = list.find(
-      (loc) =>
-        loc?.is_primary_location &&
-        /^\d{6}$/.test(String(loc?.pin_code || "").replace(/\D/g, ""))
-    );
-    const withPin =
-      primary ||
-      list.find((loc) => /^\d{6}$/.test(String(loc?.pin_code || "").replace(/\D/g, "")));
-    const chosen = withPin || list[0];
-    if (!chosen) return null;
-    const pickupLocation = String(chosen.pickup_location || "").trim();
-    const pickupPincode = String(chosen.pin_code || "").replace(/\D/g, "").slice(0, 6);
-    return { pickupLocation, pickupPincode };
+    const locations = list
+      .map((loc) => ({
+        pickupLocation: String(loc?.pickup_location || "").trim(),
+        pickupPincode: String(loc?.pin_code || "").replace(/\D/g, "").slice(0, 6),
+        isPrimary: Boolean(loc?.is_primary_location),
+        isActive: loc?.status === undefined || loc?.status === null ? true : Boolean(Number(loc.status) !== 0 && loc.status !== false)
+      }))
+      .filter((loc) => Boolean(loc.pickupLocation));
+
+    const activeList = locations.filter((loc) => loc.isActive);
+    const pool = activeList.length ? activeList : locations;
+
+    const chosen =
+      pool.find((loc) => loc.isPrimary && /^\d{6}$/.test(loc.pickupPincode)) ||
+      pool.find((loc) => /^\d{6}$/.test(loc.pickupPincode)) ||
+      pool.find((loc) => loc.isPrimary) ||
+      pool[0];
+
+    if (!chosen) return { pickupLocation: "", pickupPincode: "", locations };
+    return {
+      pickupLocation: chosen.pickupLocation,
+      pickupPincode: chosen.pickupPincode,
+      locations
+    };
   } catch {
     return null;
   }
@@ -4443,18 +4466,72 @@ function resolveOrderPackageDimensions(order, config, override = null) {
   let sumHeight = 0;
   let hasItemDims = false;
 
+  const toPosNum = (v) => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+
   for (const it of items) {
     const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
-    const dims = it?.packageDimensions || it?.product?.packageDimensions || null;
-    const w = Number(dims?.weight ?? it?.packageWeight ?? it?.weight ?? 0);
-    if (Number.isFinite(w) && w > 0) {
+    const itemSize = it?.variants?.size || it?.size || null;
+    const sizeName = String(
+      typeof itemSize === "string" ? itemSize : itemSize?.name || ""
+    ).trim().toLowerCase();
+    const matchedProdSize =
+      sizeName && Array.isArray(it?.product?.variants?.sizes)
+        ? it.product.variants.sizes.find(
+            (s) => String(s?.name || "").trim().toLowerCase() === sizeName
+          )
+        : null;
+
+    const itemDims = it?.packageDimensions || {};
+    const sizeObj = (itemSize && typeof itemSize === "object" ? itemSize : null) || matchedProdSize || null;
+    const sizeDims = sizeObj?.packageDimensions || sizeObj || {};
+    const prodDims = it?.product?.packageDimensions || {};
+
+    const w = toPosNum(
+      itemDims.weight ??
+      it?.packageWeight ??
+      it?.weight ??
+      sizeDims.weight ??
+      matchedProdSize?.weight ??
+      matchedProdSize?.packageDimensions?.weight ??
+      prodDims.weight ??
+      it?.product?.packageWeight
+    );
+    if (w !== null) {
       itemWeightTotal += w * qty;
       hasItemWeight = true;
     }
-    const l = Number(dims?.length ?? it?.packageLength ?? 0);
-    const b = Number(dims?.breadth ?? it?.packageBreadth ?? 0);
-    const h = Number(dims?.height ?? it?.packageHeight ?? 0);
-    if (l > 0 && b > 0 && h > 0) {
+
+    const l = toPosNum(
+      itemDims.length ??
+      it?.packageLength ??
+      sizeDims.length ??
+      matchedProdSize?.length ??
+      matchedProdSize?.packageDimensions?.length ??
+      prodDims.length ??
+      it?.product?.packageLength
+    );
+    const b = toPosNum(
+      itemDims.breadth ??
+      it?.packageBreadth ??
+      sizeDims.breadth ??
+      matchedProdSize?.breadth ??
+      matchedProdSize?.packageDimensions?.breadth ??
+      prodDims.breadth ??
+      it?.product?.packageBreadth
+    );
+    const h = toPosNum(
+      itemDims.height ??
+      it?.packageHeight ??
+      sizeDims.height ??
+      matchedProdSize?.height ??
+      matchedProdSize?.packageDimensions?.height ??
+      prodDims.height ??
+      it?.product?.packageHeight
+    );
+    if (l !== null && b !== null && h !== null) {
       maxLen = Math.max(maxLen, l);
       maxBreadth = Math.max(maxBreadth, b);
       sumHeight += h * qty;
@@ -4660,20 +4737,49 @@ async function updateOrderDocInDb(env, orderId, updatedOrder) {
   return { id: orderId, ...toSave };
 }
 
-async function ensureShiprocketPickupPincode(env, config) {
-  if (/^\d{6}$/.test(String(config.pickupPincode || ""))) {
+async function ensureShiprocketPickupLocation(env, config, { forceRefresh = false } = {}) {
+  const currentLocation = String(config.pickupLocation || "").trim();
+  const hasValidPin = /^\d{6}$/.test(String(config.pickupPincode || ""));
+  if (
+    !forceRefresh &&
+    config.pickupVerified &&
+    currentLocation &&
+    currentLocation.toLowerCase() !== "primary" &&
+    hasValidPin
+  ) {
     return config;
   }
+
   try {
     const token = await getShiprocketToken(env, config);
     const detected = await fetchShiprocketPrimaryPickup(token);
-    if (detected?.pickupPincode && /^\d{6}$/.test(detected.pickupPincode)) {
-      config.pickupPincode = detected.pickupPincode;
-      if (detected.pickupLocation) {
-        config.pickupLocation = detected.pickupLocation;
+    const locations = Array.isArray(detected?.locations) ? detected.locations : [];
+
+    const matchedCurrent = currentLocation
+      ? locations.find(
+          (loc) => loc.pickupLocation.toLowerCase() === currentLocation.toLowerCase()
+        )
+      : null;
+
+    const chosenLocation = matchedCurrent?.pickupLocation || detected?.pickupLocation || "";
+    const chosenPincode =
+      (matchedCurrent && /^\d{6}$/.test(matchedCurrent.pickupPincode)
+        ? matchedCurrent.pickupPincode
+        : "") ||
+      (/^\d{6}$/.test(String(detected?.pickupPincode || "")) ? detected.pickupPincode : "") ||
+      String(config.pickupPincode || "");
+
+    if (chosenLocation) {
+      config.pickupLocation = chosenLocation;
+      if (/^\d{6}$/.test(chosenPincode)) {
+        config.pickupPincode = chosenPincode;
       }
+      config.pickupVerified = true;
       await savePrivateDoc(env, SHIPROCKET_CONFIG_ID, {
         ...config,
+        pickupLocation: config.pickupLocation,
+        pickupPincode: config.pickupPincode,
+        pickupVerified: true,
         updatedAt: new Date().toISOString()
       });
     }
@@ -4681,6 +4787,12 @@ async function ensureShiprocketPickupPincode(env, config) {
     // handled by caller
   }
   return config;
+}
+
+async function ensureShiprocketPickupPincode(env, config) {
+  return ensureShiprocketPickupLocation(env, config, {
+    forceRefresh: !/^\d{6}$/.test(String(config.pickupPincode || ""))
+  });
 }
 
 async function fetchOrderServiceableCouriers(env, config, order, dimsOverride = null) {
@@ -4766,17 +4878,41 @@ async function pushOrderToShiprocket(env, orderId, order, providedConfig = null,
     throw new Error("Customer order requires a valid 6-digit pincode before syncing to Shiprocket.");
   }
 
-  const payload = buildShiprocketOrderPayload(orderId, order, config, dimsOverride);
-  const { resp, data } = await shiprocketRequest(env, config, "/orders/create/adhoc", {
+  await ensureShiprocketPickupLocation(env, config);
+
+  let payload = buildShiprocketOrderPayload(orderId, order, config, dimsOverride);
+  let { resp, data } = await shiprocketRequest(env, config, "/orders/create/adhoc", {
     method: "POST",
     body: payload
   });
 
   if (!resp.ok || (!data?.order_id && !data?.shipment_id)) {
-    const errMsg =
+    const firstErrMsg =
       data?.message ||
       (data?.errors ? Object.values(data.errors).flat().join(" ") : "") ||
       `Shiprocket rejected the order (${resp.status}).`;
+
+    if (/pickup\s*location|wrong\s*pickup/i.test(String(firstErrMsg))) {
+      await ensureShiprocketPickupLocation(env, config, { forceRefresh: true });
+      payload = buildShiprocketOrderPayload(orderId, order, config, dimsOverride);
+      const retryRes = await shiprocketRequest(env, config, "/orders/create/adhoc", {
+        method: "POST",
+        body: payload
+      });
+      resp = retryRes.resp;
+      data = retryRes.data;
+    }
+  }
+
+  if (!resp.ok || (!data?.order_id && !data?.shipment_id)) {
+    const rawErrMsg =
+      data?.message ||
+      (data?.errors ? Object.values(data.errors).flat().join(" ") : "") ||
+      `Shiprocket rejected the order (${resp.status}).`;
+
+    const errMsg = /pickup\s*location|wrong\s*pickup/i.test(String(rawErrMsg))
+      ? `${rawErrMsg} Please verify at least one active Pickup Address in Shiprocket (Settings → Pickup Addresses).`
+      : rawErrMsg;
 
     const failedOrder = await updateOrderDocInDb(env, orderId, {
       ...order,
@@ -5244,17 +5380,33 @@ async function handleShiprocketApi(request, env, url) {
     }
 
     const reqWeight = Number(url.searchParams.get("weight"));
-    const weight = Number.isFinite(reqWeight) && reqWeight >= 0.05 && reqWeight <= 50
-      ? reqWeight
-      : config.defaultWeight;
+    const weight = Number.isFinite(reqWeight) && reqWeight >= 0.05 && reqWeight <= 100
+      ? Math.round(reqWeight * 100) / 100
+      : (Number(config.defaultWeight) || 0.5);
+
+    const reqLength = Number(url.searchParams.get("length"));
+    const reqBreadth = Number(url.searchParams.get("breadth"));
+    const reqHeight = Number(url.searchParams.get("height"));
+    const codParam = String(url.searchParams.get("cod") || "0").trim().toLowerCase();
+    const codFlag = codParam === "1" || codParam === "true" ? "1" : "0";
 
     try {
       const qs = new URLSearchParams({
         pickup_postcode: config.pickupPincode,
         delivery_postcode: deliveryPincode,
         weight: String(weight),
-        cod: "0"
+        cod: codFlag
       });
+
+      if (Number.isFinite(reqLength) && reqLength > 0 && reqLength <= 300) {
+        qs.set("length", String(Math.round(reqLength * 100) / 100));
+      }
+      if (Number.isFinite(reqBreadth) && reqBreadth > 0 && reqBreadth <= 300) {
+        qs.set("breadth", String(Math.round(reqBreadth * 100) / 100));
+      }
+      if (Number.isFinite(reqHeight) && reqHeight > 0 && reqHeight <= 300) {
+        qs.set("height", String(Math.round(reqHeight * 100) / 100));
+      }
 
       const { resp, data } = await shiprocketRequest(
         env,
@@ -5306,6 +5458,16 @@ async function handleShiprocketApi(request, env, url) {
         });
 
       const fastest = parsedCouriers[0];
+      const positiveRateCouriers = parsedCouriers.filter((c) => Number.isFinite(c.rate) && c.rate > 0);
+      const rateCourier =
+        positiveRateCouriers.find((c) => c.isRecommended) ||
+        positiveRateCouriers.slice().sort((a, b) => a.rate - b.rate)[0] ||
+        fastest;
+      const shippingCharge =
+        rateCourier && Number.isFinite(rateCourier.rate) && rateCourier.rate > 0
+          ? Math.round(rateCourier.rate)
+          : 0;
+
       const codAvailable = parsedCouriers.some((c) => c.cod);
       const validDays = parsedCouriers.map((c) => c.days).filter((d) => d !== null);
       const minDays = validDays.length ? Math.min(...validDays) : null;
@@ -5320,6 +5482,10 @@ async function handleShiprocketApi(request, env, url) {
         city: fastest.city || "",
         state: fastest.state || "",
         codAvailable,
+        cod: codFlag === "1",
+        weight,
+        shippingCharge,
+        recommendedCourier: rateCourier?.name || fastest.name || "",
         estimatedDaysMin: minDays,
         estimatedDaysMax: maxDays,
         estimatedDeliveryDate: fastest.etd || "",
@@ -6106,6 +6272,59 @@ function sanitizeIntegrationForClient(provider, raw, extras = {}) {
   return { provider, enabled: false, configured: false };
 }
 
+async function buildPublicIntegrationStatus(env) {
+  const hasEnvGeminiKey = Boolean(
+    (typeof env?.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim()) ||
+    env?.HAS_ENV_GEMINI_KEY
+  );
+
+  const [
+    general,
+    razorpayRaw,
+    geminiRaw,
+    shiprocketCfg,
+    whatsappCfg
+  ] = await Promise.all([
+    loadGeneralSettingsDoc(env).catch(() => null),
+    loadPrivateIntegrationDoc(env, "razorpay").catch(() => null),
+    loadPrivateIntegrationDoc(env, "gemini").catch(() => null),
+    loadShiprocketConfig(env).catch(() => defaultShiprocketConfig(env)),
+    loadWhatsappConfig(env).catch(() => ({}))
+  ]);
+
+  const shiprocket = Boolean(
+    shiprocketCfg?.enabled &&
+    String(shiprocketCfg?.email || "").trim() &&
+    String(shiprocketCfg?.password || "").trim()
+  );
+
+  const razorpayKeyId = String(
+    razorpayRaw
+      ? (razorpayRaw.enabled !== false ? razorpayRaw.keyId || "" : "")
+      : (general?.razorpayKeyId || "")
+  ).trim();
+  const razorpay = Boolean(razorpayKeyId);
+
+  const geminiApiKey = String(geminiRaw?.apiKey || "").trim();
+  const gemini = Boolean(
+    geminiRaw
+      ? (geminiRaw.enabled !== false && (geminiApiKey || hasEnvGeminiKey))
+      : hasEnvGeminiKey
+  );
+  const geminiStorefrontChat = Boolean(gemini && geminiRaw?.enableStorefrontChat !== false);
+  const geminiAdmin = Boolean(gemini && geminiRaw?.enableAdminCopywriter !== false);
+  const whatsapp = Boolean(isWhatsappConnected(whatsappCfg));
+
+  return {
+    shiprocket,
+    razorpay,
+    gemini,
+    geminiStorefrontChat,
+    geminiAdmin,
+    whatsapp
+  };
+}
+
 async function handleIntegrationsApi(request, env, url) {
   if (!env?.DB) {
     return json({ error: "Database is not configured." }, 503);
@@ -6380,9 +6599,7 @@ async function handleIntegrationsApi(request, env, url) {
       if (enabled) {
         try {
           const token = await loginShiprocket(email, password);
-          if (email !== existing.email || !/^\d{6}$/.test(String(existing.pickupPincode || ""))) {
-            detectedPickup = await fetchShiprocketPrimaryPickup(token);
-          }
+          detectedPickup = await fetchShiprocketPrimaryPickup(token);
         } catch (err) {
           return json(
             {
@@ -6410,6 +6627,7 @@ async function handleIntegrationsApi(request, env, url) {
         password,
         pickupLocation: resolvedPickupLocation,
         pickupPincode: resolvedPickupPincode,
+        pickupVerified: Boolean(detectedPickup?.pickupLocation),
         defaultWeight: Number(existing.defaultWeight ?? 0.5) || 0.5,
         defaultLength: Number(existing.defaultLength ?? 15) || 15,
         defaultBreadth: Number(existing.defaultBreadth ?? 12) || 12,

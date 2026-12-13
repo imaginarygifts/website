@@ -10,7 +10,24 @@ document.addEventListener("DOMContentLoaded", init);
 
 let orderId = null;
 let orderData = null;
+let orderItemProducts = {};
 let autoRefreshedOnce = false;
+let shiprocketConfigured = false;
+
+async function checkShiprocketIntegration() {
+  try {
+    const resp = await fetch("/api/integrations/public", {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await resp.json().catch(() => null);
+    shiprocketConfigured = Boolean(resp.ok && data?.shiprocket);
+  } catch {
+    shiprocketConfigured = false;
+  }
+  return shiprocketConfigured;
+}
 
 function escapeHtml(str) {
   return String(str ?? "")
@@ -78,11 +95,16 @@ async function loadOrder() {
     }
 
     orderData = snap.data();
+    await Promise.all([
+      loadOrderProductsLookup(orderData),
+      checkShiprocketIntegration()
+    ]);
     renderOrder(orderData);
 
-    // Auto-check Shiprocket status once on open if order is synced and not yet delivered/cancelled
+    // Auto-check Shiprocket status once on open if Shiprocket is configured and order is synced and not yet delivered/cancelled
     const status = String(orderData.orderStatus || "").toLowerCase();
     if (
+      shiprocketConfigured &&
       !autoRefreshedOnce &&
       (orderData.shiprocket?.orderId || orderData.shiprocket?.shipmentId) &&
       status !== "delivered" &&
@@ -205,6 +227,7 @@ function renderOrder(o) {
 }
 
 function renderShiprocketSection(o) {
+  const card = document.getElementById("shiprocketViewCard") || document.querySelector(".shiprocket-view-card");
   const box = document.getElementById("shiprocketBox");
   const shipBtn = document.getElementById("srShipBtn");
   const waTrackBtn = document.getElementById("srWaTrackBtn");
@@ -219,24 +242,39 @@ function renderShiprocketSection(o) {
   const safeTrackingUrl = safeHttpUrl(sr?.trackingUrl);
   const safeLabelUrl = safeHttpUrl(sr?.labelUrl);
   const hasPhone = Boolean(cleanPhoneDigits(o.customer?.phone));
+  const hasDims = hasOrderEnteredDimensions(o);
+  const hasHistoricalSr = Boolean(sr?.orderId || sr?.shipmentId || sr?.awbCode || safeTrackingUrl || safeLabelUrl);
+
+  if (card) {
+    card.classList.toggle("hidden", !(shiprocketConfigured || hasHistoricalSr));
+  }
+  if (!shiprocketConfigured && !hasHistoricalSr) {
+    return;
+  }
 
   if (shipBtn) {
-    shipBtn.classList.toggle("hidden", isTerminal || Boolean(sr?.awbCode));
+    shipBtn.classList.toggle("hidden", !shiprocketConfigured || isTerminal || Boolean(sr?.awbCode));
+    shipBtn.textContent = hasDims ? "Ship Now" : "Enter Dimension";
+    shipBtn.classList.toggle("is-needs-dims", !hasDims);
   }
   if (waTrackBtn) {
     waTrackBtn.classList.toggle("hidden", !(hasPhone && (sr?.awbCode || safeTrackingUrl)));
   }
   if (pushBtn) {
-    pushBtn.classList.toggle("hidden", isSynced || isTerminal);
+    pushBtn.classList.toggle("hidden", !shiprocketConfigured || isSynced || isTerminal);
   }
   if (refreshBtn) {
-    refreshBtn.classList.toggle("hidden", !isSynced);
+    refreshBtn.classList.toggle("hidden", !shiprocketConfigured || !isSynced);
   }
 
   if (!isSynced) {
+    const actionLabel = hasDims ? "Ship Now" : "Enter Dimension";
+    const actionDesc = hasDims
+      ? "to confirm package dimensions, pick a courier, and generate AWB directly"
+      : "to enter package weight &amp; dimensions, pick a courier, and generate AWB directly";
     box.innerHTML = `
       <div class="sr-empty-note">
-        This order has not been shipped yet. Click <b>Ship Now</b> to confirm package dimensions, pick a courier, and generate AWB directly — or click <b>Push to Shiprocket</b> to sync as draft.
+        This order has not been shipped yet. Click <b>${actionLabel}</b> ${actionDesc} — or click <b>Push to Shiprocket</b> to sync as draft.
         ${sr?.lastError ? `<div style="margin-top:8px;color:#fca5a5;">Last error: ${escapeHtml(sr.lastError)}</div>` : ""}
       </div>
     `;
@@ -251,10 +289,12 @@ function renderShiprocketSection(o) {
     ? `<a href="${escapeHtml(safeLabelUrl)}" target="_blank" rel="noopener noreferrer">Download Shipping Label ↗</a>`
     : "Not generated yet";
 
-  const dims = o.packageDimensions;
-  const dimsText = dims?.weight
-    ? `${dims.weight} kg (${dims.length || 15} × ${dims.breadth || 12} × ${dims.height || 10} cm)`
-    : "Not set";
+  const dims = isCompletePackageDims(o.packageDimensions)
+    ? o.packageDimensions
+    : (hasDims ? resolveEnteredSummaryDims(o) : null);
+  const dimsText = dims
+    ? `${dims.weight} kg (${dims.length} × ${dims.breadth} × ${dims.height} cm)`
+    : "Not entered";
 
   box.innerHTML = `
     <div class="sr-info-item">
@@ -582,18 +622,168 @@ function closeShipModal() {
   document.getElementById("ovShipModal")?.classList.add("hidden");
 }
 
+function normalizePositiveDim(val) {
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : 0;
+}
+
+function normalizeDimsCandidate(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const weight = normalizePositiveDim(raw.weight ?? raw.packageWeight);
+  const length = normalizePositiveDim(raw.length ?? raw.packageLength);
+  const breadth = normalizePositiveDim(raw.breadth ?? raw.packageBreadth);
+  const height = normalizePositiveDim(raw.height ?? raw.packageHeight);
+  if (!weight && !length && !breadth && !height) return null;
+  return { weight, length, breadth, height };
+}
+
+function isCompletePackageDims(d) {
+  if (!d || typeof d !== "object") return false;
+  return (
+    Number(d.weight) > 0 &&
+    Number(d.length) > 0 &&
+    Number(d.breadth) > 0 &&
+    Number(d.height) > 0
+  );
+}
+
+function matchSizeVariant(prod, sizeRef) {
+  const sizes = Array.isArray(prod?.variants?.sizes) ? prod.variants.sizes : [];
+  if (!sizes.length || !sizeRef) return null;
+  const targetName = typeof sizeRef === "object"
+    ? String(sizeRef.name || sizeRef.label || "").trim().toLowerCase()
+    : String(sizeRef).trim().toLowerCase();
+  if (!targetName) return null;
+  return sizes.find(s => String(s?.name || s?.label || "").trim().toLowerCase() === targetName) || null;
+}
+
+function resolveItemEnteredDims(item, prodFallback) {
+  const itemDims = normalizeDimsCandidate(item?.packageDimensions) ||
+    normalizeDimsCandidate({
+      weight: item?.packageWeight,
+      length: item?.packageLength,
+      breadth: item?.packageBreadth,
+      height: item?.packageHeight
+    });
+  const sizeObj = item?.variants?.size || item?.size || null;
+  const matchedCatalogSize = matchSizeVariant(prodFallback, sizeObj);
+  const sizeDims =
+    normalizeDimsCandidate(sizeObj && typeof sizeObj === "object" ? (sizeObj.packageDimensions || sizeObj) : null) ||
+    normalizeDimsCandidate(matchedCatalogSize && typeof matchedCatalogSize === "object" ? (matchedCatalogSize.packageDimensions || matchedCatalogSize) : null);
+  const prodDims = normalizeDimsCandidate(prodFallback?.packageDimensions) ||
+    normalizeDimsCandidate({
+      weight: prodFallback?.packageWeight,
+      length: prodFallback?.packageLength,
+      breadth: prodFallback?.packageBreadth,
+      height: prodFallback?.packageHeight
+    });
+
+  const weight = itemDims?.weight || sizeDims?.weight || prodDims?.weight || 0;
+  const length = itemDims?.length || sizeDims?.length || prodDims?.length || 0;
+  const breadth = itemDims?.breadth || sizeDims?.breadth || prodDims?.breadth || 0;
+  const height = itemDims?.height || sizeDims?.height || prodDims?.height || 0;
+  if (!weight && !length && !breadth && !height) return null;
+  return { weight, length, breadth, height };
+}
+
+async function loadOrderProductsLookup(o) {
+  orderItemProducts = {};
+  if (isCompletePackageDims(o?.packageDimensions)) return;
+  const ids = new Set();
+  if (o?.productId) ids.add(String(o.productId).trim());
+  if (Array.isArray(o?.items)) {
+    o.items.forEach(it => {
+      if (it?.productId) ids.add(String(it.productId).trim());
+    });
+  }
+  await Promise.all([...ids].map(async pid => {
+    if (!pid || pid.startsWith("custom-")) return;
+    try {
+      const ps = await getDoc(doc(db, "products", pid));
+      if (ps.exists()) {
+        orderItemProducts[pid] = ps.data() || {};
+      }
+    } catch {
+      // non-fatal
+    }
+  }));
+}
+
+function hasOrderEnteredDimensions(o) {
+  if (isCompletePackageDims(o?.packageDimensions)) return true;
+  const items = Array.isArray(o?.items) && o.items.length
+    ? o.items
+    : [{
+        productId: o?.productId,
+        variants: o?.variants,
+        size: o?.size,
+        packageDimensions: o?.packageDimensions,
+        packageWeight: o?.packageWeight,
+        packageLength: o?.packageLength,
+        packageBreadth: o?.packageBreadth,
+        packageHeight: o?.packageHeight
+      }];
+  return items.length > 0 && items.every(it =>
+    isCompletePackageDims(resolveItemEnteredDims(it, orderItemProducts[it?.productId]))
+  );
+}
+
+function resolveEnteredSummaryDims(o) {
+  if (isCompletePackageDims(o?.packageDimensions)) {
+    return o.packageDimensions;
+  }
+  const items = Array.isArray(o?.items) && o.items.length
+    ? o.items
+    : [{
+        productId: o?.productId,
+        quantity: o?.quantity || 1,
+        variants: o?.variants,
+        size: o?.size,
+        packageDimensions: o?.packageDimensions
+      }];
+  let weightTotal = 0;
+  let maxLen = 0;
+  let maxBreadth = 0;
+  let sumHeight = 0;
+  items.forEach(it => {
+    const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
+    const d = resolveItemEnteredDims(it, orderItemProducts[it?.productId]);
+    if (!d) return;
+    weightTotal += Number(d.weight || 0) * qty;
+    maxLen = Math.max(maxLen, Number(d.length || 0));
+    maxBreadth = Math.max(maxBreadth, Number(d.breadth || 0));
+    sumHeight += Number(d.height || 0) * qty;
+  });
+  return {
+    weight: Math.round(weightTotal * 100) / 100,
+    length: Math.round(maxLen * 100) / 100,
+    breadth: Math.round(maxBreadth * 100) / 100,
+    height: Math.round(sumHeight * 100) / 100
+  };
+}
+
 async function resolveDefaultDimsForView(o) {
-  if (o?.packageDimensions?.weight) {
+  if (isCompletePackageDims(o?.packageDimensions)) {
     return {
-      weight: Number(o.packageDimensions.weight) || 0.5,
-      length: Number(o.packageDimensions.length) || 15,
-      breadth: Number(o.packageDimensions.breadth) || 12,
-      height: Number(o.packageDimensions.height) || 10
+      weight: Number(o.packageDimensions.weight),
+      length: Number(o.packageDimensions.length),
+      breadth: Number(o.packageDimensions.breadth),
+      height: Number(o.packageDimensions.height)
     };
   }
   const items = Array.isArray(o?.items) && o.items.length
     ? o.items
-    : [{ productId: o?.productId, quantity: o?.quantity || 1 }];
+    : [{
+        productId: o?.productId,
+        quantity: o?.quantity || 1,
+        variants: o?.variants,
+        size: o?.size,
+        packageDimensions: o?.packageDimensions,
+        packageWeight: o?.packageWeight,
+        packageLength: o?.packageLength,
+        packageBreadth: o?.packageBreadth,
+        packageHeight: o?.packageHeight
+      }];
 
   let weightTotal = 0;
   let hasWeight = false;
@@ -604,21 +794,22 @@ async function resolveDefaultDimsForView(o) {
 
   for (const it of items) {
     const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
-    let dims = it?.packageDimensions || null;
-    if (!dims && it?.productId) {
+    const pid = String(it?.productId || "").trim();
+    if (pid && !pid.startsWith("custom-") && !orderItemProducts[pid]) {
       try {
-        const ps = await getDoc(doc(db, "products", it.productId));
+        const ps = await getDoc(doc(db, "products", pid));
         if (ps.exists()) {
-          dims = ps.data()?.packageDimensions || null;
+          orderItemProducts[pid] = ps.data() || {};
         }
       } catch {
         // non-fatal
       }
     }
-    const w = Number(dims?.weight ?? it?.packageWeight ?? 0);
-    const l = Number(dims?.length ?? it?.packageLength ?? 0);
-    const b = Number(dims?.breadth ?? it?.packageBreadth ?? 0);
-    const h = Number(dims?.height ?? it?.packageHeight ?? 0);
+    const resolved = resolveItemEnteredDims(it, orderItemProducts[pid]);
+    const w = Number(resolved?.weight || 0);
+    const l = Number(resolved?.length || 0);
+    const b = Number(resolved?.breadth || 0);
+    const h = Number(resolved?.height || 0);
     if (w > 0) {
       weightTotal += w * qty;
       hasWeight = true;
@@ -648,7 +839,11 @@ async function openShipModal() {
   const totalQty = getOrderTotalQty(orderData);
   const isMulti = totalQty > 1;
   const dims = await resolveDefaultDimsForView(orderData);
+  const hasDims = hasOrderEnteredDimensions(orderData);
+  const mustEnterFresh = isMulti || !hasDims;
 
+  const titleEl = document.getElementById("ovShipModalTitle");
+  const subtitleEl = document.getElementById("ovShipModalSubtitle");
   const wEl = document.getElementById("ovShipWeight");
   const lEl = document.getElementById("ovShipLength");
   const bEl = document.getElementById("ovShipBreadth");
@@ -660,16 +855,29 @@ async function openShipModal() {
   const courierSel = document.getElementById("ovShipCourierSelect");
   const courierStatus = document.getElementById("ovCourierStatus");
 
-  if (wEl) { wEl.value = isMulti ? "" : String(dims.weight); wEl.placeholder = `e.g. ${dims.weight}`; }
-  if (lEl) { lEl.value = isMulti ? "" : String(dims.length); lEl.placeholder = `e.g. ${dims.length}`; }
-  if (bEl) { bEl.value = isMulti ? "" : String(dims.breadth); bEl.placeholder = `e.g. ${dims.breadth}`; }
-  if (hEl) { hEl.value = isMulti ? "" : String(dims.height); hEl.placeholder = `e.g. ${dims.height}`; }
+  if (titleEl) {
+    titleEl.textContent = hasDims ? "Ship Order via Shiprocket" : "Enter Package Dimensions & Ship";
+  }
+  if (subtitleEl) {
+    subtitleEl.textContent = hasDims
+      ? "Verify final package weight & box dimensions before generating AWB."
+      : "Package dimensions were not entered on this product. Enter weight & box dimensions below to ship.";
+  }
+
+  if (wEl) { wEl.value = mustEnterFresh ? "" : String(dims.weight); wEl.placeholder = `e.g. ${dims.weight}`; }
+  if (lEl) { lEl.value = mustEnterFresh ? "" : String(dims.length); lEl.placeholder = `e.g. ${dims.length}`; }
+  if (bEl) { bEl.value = mustEnterFresh ? "" : String(dims.breadth); bEl.placeholder = `e.g. ${dims.breadth}`; }
+  if (hEl) { hEl.value = mustEnterFresh ? "" : String(dims.height); hEl.placeholder = `e.g. ${dims.height}`; }
 
   if (warnEl) {
-    warnEl.classList.toggle("hidden", !isMulti);
-    warnEl.innerHTML = isMulti
-      ? `<strong>Multiple quantity (${totalQty} items):</strong> Weigh and measure the combined packed box, re-enter final dimensions below, and confirm before shipping.`
-      : "";
+    warnEl.classList.toggle("hidden", !mustEnterFresh);
+    if (isMulti) {
+      warnEl.innerHTML = `<strong>Multiple quantity (${totalQty} items):</strong> Weigh and measure the combined packed box, re-enter final dimensions below, and confirm before shipping.`;
+    } else if (!hasDims) {
+      warnEl.innerHTML = `<strong>Package dimensions not entered:</strong> Weight and box dimensions were not set on this product. Please enter dimensions below to ship.`;
+    } else {
+      warnEl.innerHTML = "";
+    }
   }
   if (confirmWrap) confirmWrap.classList.toggle("hidden", !isMulti);
   if (confirmCb) confirmCb.checked = !isMulti;

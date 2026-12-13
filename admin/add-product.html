@@ -119,47 +119,23 @@
 
 <div id="shippingSection" class="hidden">
 
-  <h4>Common Shipping</h4>
+  <h4>Delivery Charges</h4>
 
-  <label>Shipping Type</label>
-
-  <select id="shippingType">
-
-    <option value="free">
-      Free Shipping
-    </option>
-
-    <option value="paid">
-      Paid Shipping
-    </option>
-
-  </select>
-
-
-  <div id="commonShippingAmountBox">
-
-    <label>Common Shipping Amount</label>
-
-    <input
-      id="shippingAmount"
-      type="number"
-      min="0"
-      step="1"
-      placeholder="Shipping amount"
-    >
-
-    <small>
-      This amount will be used for all sizes unless a
-      different shipping amount is specified for that size.
+  <div class="payment-check">
+    <label for="freeDelivery">
+      <input type="checkbox" id="freeDelivery">
+      Offer Free Delivery for this product
+    </label>
+    <small style="display:block; opacity:0.75; margin-top:4px;">
+      Default unchecked — live shipping rates are fetched automatically from Shiprocket at checkout.
     </small>
-
   </div>
 
   <hr style="border-color:rgba(255,255,255,0.08); margin:18px 0;">
 
   <h4>Package Weight &amp; Dimensions (Shiprocket)</h4>
   <small style="display:block; opacity:0.75; margin-bottom:10px;">
-    Used for delivery time estimation and shipping directly from your website.
+    Used for delivery time estimation, shipping rates, and direct shipment. Leave blank if dimensions vary by size or will be entered when shipping.
   </small>
 
   <div class="dims-grid">
@@ -253,39 +229,60 @@
   step="1"
 >
 
-<label>
-  Shipping for this Size
-</label>
+<div class="size-dims-box">
+  <label>Weight &amp; Dimensions for this Size (Optional)</label>
+  <small style="display:block; opacity:0.7; margin-bottom:8px;">
+    Overrides product dimensions when this size is selected.
+  </small>
+  <div class="dims-grid">
+    <div>
+      <label for="sizeWeight">Weight (kg)</label>
+      <input
+        id="sizeWeight"
+        type="number"
+        min="0.05"
+        max="100"
+        step="0.01"
+        placeholder="e.g. 0.5"
+      >
+    </div>
 
-<select id="sizeShippingType">
+    <div>
+      <label for="sizeLength">Length (cm)</label>
+      <input
+        id="sizeLength"
+        type="number"
+        min="1"
+        max="300"
+        step="0.1"
+        placeholder="e.g. 15"
+      >
+    </div>
 
-  <option value="common">
-    Use Common Shipping
-  </option>
+    <div>
+      <label for="sizeBreadth">Breadth (cm)</label>
+      <input
+        id="sizeBreadth"
+        type="number"
+        min="1"
+        max="300"
+        step="0.1"
+        placeholder="e.g. 12"
+      >
+    </div>
 
-  <option value="free">
-    Free Shipping
-  </option>
-
-  <option value="paid">
-    Custom Shipping Amount
-  </option>
-
-</select>
-
-<div
-  id="sizeShippingAmountBox"
-  class="hidden"
->
-
-  <input
-    id="sizeShippingAmount"
-    type="number"
-    min="0"
-    step="1"
-    placeholder="Shipping Amount"
-  >
-
+    <div>
+      <label for="sizeHeight">Height (cm)</label>
+      <input
+        id="sizeHeight"
+        type="number"
+        min="1"
+        max="300"
+        step="0.1"
+        placeholder="e.g. 10"
+      >
+    </div>
+  </div>
 </div>
 
 <button
@@ -450,7 +447,8 @@
   <div class="gallery-header">
     <button onclick="closeGalleryPicker()">← Back</button>
     <h3>Select Images</h3>
-    <button onclick="addSelectedImages()">Add Selected</button
+    <button onclick="addSelectedImages()">Add Selected</button>
+  </div>
 
   <div id="galleryBreadcrumbs" class="gallery-breadcrumbs"></div>
 

@@ -3,20 +3,20 @@ HOMEPAGE
 MOBILE FIRST
 ==================================================*/
 
-import { db } from "./cloudflare-api.js";
-
 import {
-    renderYoutubeCarousel
-} from "./youtube-carousel.js";
-
-import {
+    db,
+    storage,
     collection,
     getDocs,
     query,
     where,
     doc,
-    getDoc
+    getDoc,
+    ref,
+    uploadBytes,
+    getDownloadURL
 } from "./cloudflare-api.js";
+import { renderYoutubeCarousel } from "./youtube-carousel.js";
 import { buildProductUrl } from "./seo-utils.js";
 import { addToCart } from "./cart.js";
 
@@ -51,8 +51,8 @@ document.addEventListener(
     }
 );
 
-function buildDefaultCartConfiguration(product) {
-    const config = {
+function buildDefaultCartConfiguration() {
+    return {
         color: null,
         size: null,
         options: {},
@@ -60,46 +60,611 @@ function buildDefaultCartConfiguration(product) {
         customOptionPrices: [],
         imageLinks: {}
     };
+}
 
-    const sizes = Array.isArray(product?.variants?.sizes)
-        ? product.variants.sizes
-        : Array.isArray(product?.sizes)
-            ? product.sizes
-            : [];
-
-    if (sizes.length > 0) {
-        const firstRequired = sizes.find((s) => s && s.required) || sizes[0];
-        if (typeof firstRequired === "string") {
-            config.size = { name: firstRequired, price: 0 };
-        } else if (firstRequired && typeof firstRequired === "object") {
-            config.size = {
-                name: firstRequired.name || firstRequired.label || "",
-                price: Number(firstRequired.price || 0) || 0,
-                shippingMode: firstRequired.shippingMode || "common",
-                shippingAmount: firstRequired.shippingAmount ?? null
-            };
-        }
-    }
-
-    const colors = Array.isArray(product?.variants?.colors)
+function getNormalizedColors(product) {
+    const raw = Array.isArray(product?.variants?.colors)
         ? product.variants.colors
         : Array.isArray(product?.colors)
             ? product.colors
             : [];
+    return raw
+        .map((c) => {
+            if (typeof c === "string") {
+                const name = c.trim();
+                return name ? { name, price: 0, hex: "" } : null;
+            }
+            if (c && typeof c === "object") {
+                return {
+                    ...c,
+                    name: String(c.name || c.label || "").trim(),
+                    price: Number(c.price || 0) || 0,
+                    hex: String(c.hex || c.value || "").trim()
+                };
+            }
+            return null;
+        })
+        .filter((c) => c && c.name);
+}
 
-    if (colors.length > 0) {
-        const firstColor = colors[0];
-        if (typeof firstColor === "string") {
-            config.color = { name: firstColor };
-        } else if (firstColor && typeof firstColor === "object") {
-            config.color = {
-                name: firstColor.name || firstColor.label || "",
-                hex: firstColor.hex || firstColor.value || ""
-            };
+function getNormalizedSizes(product) {
+    const raw = Array.isArray(product?.variants?.sizes)
+        ? product.variants.sizes
+        : Array.isArray(product?.sizes)
+            ? product.sizes
+            : [];
+    return raw
+        .map((s) => {
+            if (typeof s === "string") {
+                const name = s.trim();
+                return name ? { name, price: 0 } : null;
+            }
+            if (s && typeof s === "object") {
+                return {
+                    ...s,
+                    name: String(s.name || s.label || "").trim(),
+                    price: Number(s.price || 0) || 0
+                };
+            }
+            return null;
+        })
+        .filter((s) => s && s.name);
+}
+
+function getNormalizedCustomOptions(product) {
+    return Array.isArray(product?.customOptions)
+        ? product.customOptions.filter((opt) => opt && typeof opt === "object")
+        : [];
+}
+
+function normalizeDropdownChoice(choice) {
+    if (choice && typeof choice === "object") {
+        return {
+            name: String(choice.name ?? choice.label ?? choice.value ?? "").trim(),
+            price: Number(choice.price || 0) || 0
+        };
+    }
+    return {
+        name: String(choice ?? "").trim(),
+        price: 0
+    };
+}
+
+function productRequiresSelectionModal(product) {
+    return (
+        getNormalizedColors(product).length > 0 ||
+        getNormalizedSizes(product).length > 0 ||
+        getNormalizedCustomOptions(product).length > 0
+    );
+}
+
+function computeModalUnitPrice(product, state) {
+    const base = Number(product?.basePrice || 0) || 0;
+    const sale = Number(product?.salePrice || 0) || 0;
+    let total = sale > 0 && sale < base
+        ? sale
+        : (base > 0 ? base : Number(product?.price || product?.pricing?.price || 0) || 0);
+
+    if (state?.color) {
+        total += Number(state.color.price || 0) || 0;
+    }
+    if (state?.size) {
+        total += Number(state.size.price || 0) || 0;
+    }
+    if (state?.options && typeof state.options === "object") {
+        Object.values(state.options).forEach((extra) => {
+            total += Number(extra || 0) || 0;
+        });
+    }
+    return Math.max(0, total);
+}
+
+function validateModalSelections(product, state) {
+    const errors = [];
+    const colors = getNormalizedColors(product);
+    const sizes = getNormalizedSizes(product);
+    const customOptions = getNormalizedCustomOptions(product);
+
+    if (colors.length > 0 && !state.color) {
+        errors.push("Please select a color");
+    }
+
+    if (sizes.length > 0 && !state.size) {
+        errors.push("Please select a size");
+    }
+
+    if (Object.values(state.uploading || {}).some(Boolean)) {
+        errors.push("Please wait for image upload to finish");
+    }
+
+    customOptions.forEach((option, index) => {
+        if (!option?.required) return;
+        const label = option.label || "Required option";
+
+        if (option.type === "text" || option.type === "dropdown") {
+            if (!String(state.optionValues[index] || "").trim()) {
+                errors.push(`Please fill ${label}`);
+            }
+        } else if (option.type === "checkbox") {
+            if (!state.optionValues[index]) {
+                errors.push(`Please select ${label}`);
+            }
+        } else if (option.type === "image") {
+            if (!state.imageLinks[index]) {
+                errors.push(`Please upload ${label}`);
+            }
+        }
+    });
+
+    return errors;
+}
+
+function completeCardAddSuccess(product, sourceButton) {
+    try {
+        if (typeof window.igTrackAddToCart === "function") {
+            window.igTrackAddToCart(product);
+        }
+    } catch {}
+
+    if (sourceButton) {
+        const originalText = sourceButton.dataset.originalLabel || "ADD TO CART";
+        sourceButton.dataset.originalLabel = originalText;
+        sourceButton.classList.add("is-added");
+        sourceButton.textContent = "ADDED TO CART ✓";
+
+        window.setTimeout(() => {
+            sourceButton.classList.remove("is-added");
+            sourceButton.textContent = originalText;
+        }, 1400);
+    }
+
+    if (typeof window.openCartSidebar === "function") {
+        window.openCartSidebar();
+    } else if (typeof window.openCart === "function") {
+        window.openCart();
+    }
+}
+
+let activeVariantModalClose = null;
+
+function ensureHomepageVariantModal() {
+    let overlay = document.getElementById("homeVariantModalOverlay");
+    if (overlay) return overlay;
+
+    overlay = document.createElement("div");
+    overlay.id = "homeVariantModalOverlay";
+    overlay.className = "home-variant-modal-overlay hidden";
+    overlay.setAttribute("role", "dialog");
+    overlay.setAttribute("aria-modal", "true");
+    overlay.setAttribute("aria-labelledby", "homeVariantModalTitle");
+
+    overlay.innerHTML = `
+        <div class="home-variant-modal-box">
+            <div class="home-variant-modal-header">
+                <div class="home-variant-modal-product">
+                    <img id="homeVariantModalImg" class="home-variant-modal-thumb hidden" alt="">
+                    <div class="home-variant-modal-meta">
+                        <h3 id="homeVariantModalTitle">Customize Product</h3>
+                        <div class="home-variant-modal-price-row">
+                            <span id="homeVariantModalPrice" class="home-variant-modal-price">₹0</span>
+                            <span id="homeVariantModalOldPrice" class="home-variant-modal-old-price hidden"></span>
+                        </div>
+                    </div>
+                </div>
+                <button type="button" id="homeVariantModalCloseBtn" class="home-variant-modal-close" aria-label="Close options">×</button>
+            </div>
+
+            <div id="homeVariantModalBody" class="home-variant-modal-body"></div>
+
+            <div id="homeVariantModalErrors" class="home-variant-modal-errors hidden" role="alert"></div>
+
+            <div class="home-variant-modal-footer">
+                <a id="homeVariantModalLink" class="home-variant-modal-details-link" href="#">View Full Details</a>
+                <button type="button" id="homeVariantModalSubmitBtn" class="home-variant-modal-submit">ADD TO CART</button>
+            </div>
+        </div>
+    `;
+
+    document.body.appendChild(overlay);
+    return overlay;
+}
+
+function openHomepageVariantModal(product, sourceButton) {
+    if (typeof activeVariantModalClose === "function") {
+        activeVariantModalClose();
+    }
+
+    const overlay = ensureHomepageVariantModal();
+    const imgEl = document.getElementById("homeVariantModalImg");
+    const titleEl = document.getElementById("homeVariantModalTitle");
+    const priceEl = document.getElementById("homeVariantModalPrice");
+    const oldPriceEl = document.getElementById("homeVariantModalOldPrice");
+    const bodyEl = document.getElementById("homeVariantModalBody");
+    const errorsEl = document.getElementById("homeVariantModalErrors");
+    const closeBtn = document.getElementById("homeVariantModalCloseBtn");
+    const detailsLink = document.getElementById("homeVariantModalLink");
+    const submitBtn = document.getElementById("homeVariantModalSubmitBtn");
+
+    const colors = getNormalizedColors(product);
+    const sizes = getNormalizedSizes(product);
+    const customOptions = getNormalizedCustomOptions(product);
+
+    const state = {
+        color: null,
+        size: null,
+        options: {},
+        optionValues: {},
+        imageLinks: {},
+        uploading: {}
+    };
+
+    const productTitle = String(product?.name || product?.title || "Product");
+    const imageSrc = getProductImage(product);
+
+    if (imgEl) {
+        if (imageSrc) {
+            imgEl.src = imageSrc;
+            imgEl.alt = productTitle;
+            imgEl.classList.remove("hidden");
+        } else {
+            imgEl.removeAttribute("src");
+            imgEl.classList.add("hidden");
         }
     }
 
-    return config;
+    if (titleEl) {
+        titleEl.textContent = productTitle;
+    }
+
+    if (detailsLink) {
+        detailsLink.href = getProductLink(product);
+    }
+
+    const baseCompare = Number(product?.basePrice || product?.comparePrice || product?.mrp || 0) || 0;
+    const baseSale = Number(product?.salePrice || 0) || 0;
+    if (oldPriceEl) {
+        if (baseCompare > 0 && baseSale > 0 && baseSale < baseCompare) {
+            oldPriceEl.textContent = `₹${baseCompare}`;
+            oldPriceEl.classList.remove("hidden");
+        } else {
+            oldPriceEl.textContent = "";
+            oldPriceEl.classList.add("hidden");
+        }
+    }
+
+    const refreshPriceAndErrors = () => {
+        const unitPrice = computeModalUnitPrice(product, state);
+        if (priceEl) {
+            priceEl.textContent = `₹${unitPrice}`;
+        }
+        if (submitBtn) {
+            const isUploading = Object.values(state.uploading).some(Boolean);
+            submitBtn.disabled = isUploading;
+            submitBtn.textContent = isUploading
+                ? "UPLOADING IMAGE..."
+                : `ADD TO CART — ₹${unitPrice}`;
+        }
+    };
+
+    const renderErrors = (list) => {
+        if (!errorsEl) return;
+        if (!list || !list.length) {
+            errorsEl.innerHTML = "";
+            errorsEl.classList.add("hidden");
+            return;
+        }
+        errorsEl.innerHTML = list.map((msg) => `<div>• ${escapeHtml(msg)}</div>`).join("");
+        errorsEl.classList.remove("hidden");
+    };
+
+    let bodyHtml = "";
+
+    if (colors.length > 0) {
+        bodyHtml += `
+            <div class="home-variant-group">
+                <div class="home-variant-label">Color <span class="home-variant-req">*</span></div>
+                <div class="home-variant-chips" data-group="color">
+                    ${colors.map((c, idx) => `
+                        <button type="button" class="home-variant-chip" data-color-index="${idx}">
+                            ${c.hex ? `<span class="home-variant-swatch" style="background:${escapeAttribute(c.hex)}"></span>` : ""}
+                            <span>${escapeHtml(c.name)}</span>
+                            ${Number(c.price || 0) > 0 ? `<small>+₹${escapeHtml(String(c.price))}</small>` : ""}
+                        </button>
+                    `).join("")}
+                </div>
+            </div>
+        `;
+    }
+
+    if (sizes.length > 0) {
+        bodyHtml += `
+            <div class="home-variant-group">
+                <div class="home-variant-label">Size <span class="home-variant-req">*</span></div>
+                <div class="home-variant-chips" data-group="size">
+                    ${sizes.map((s, idx) => `
+                        <button type="button" class="home-variant-chip" data-size-index="${idx}">
+                            <span>${escapeHtml(s.name)}</span>
+                            ${Number(s.price || 0) > 0 ? `<small>+₹${escapeHtml(String(s.price))}</small>` : ""}
+                        </button>
+                    `).join("")}
+                </div>
+            </div>
+        `;
+    }
+
+    customOptions.forEach((option, index) => {
+        const label = String(option.label || "Option");
+        const reqBadge = option.required ? ' <span class="home-variant-req">*</span>' : "";
+        const extraPrice = Number(option.price || 0) || 0;
+
+        if (option.type === "text") {
+            bodyHtml += `
+                <div class="home-variant-group">
+                    <label class="home-variant-label" for="homeOptText_${index}">
+                        ${escapeHtml(label)}${reqBadge}
+                        ${extraPrice > 0 ? `<small class="home-variant-extra">(+₹${escapeHtml(String(extraPrice))})</small>` : ""}
+                    </label>
+                    <input
+                        id="homeOptText_${index}"
+                        type="text"
+                        class="home-variant-input"
+                        data-opt-text="${index}"
+                        placeholder="${escapeAttribute(label)}"
+                    >
+                </div>
+            `;
+        } else if (option.type === "checkbox") {
+            bodyHtml += `
+                <div class="home-variant-group">
+                    <label class="home-variant-checkbox-row" for="homeOptCheck_${index}">
+                        <input id="homeOptCheck_${index}" type="checkbox" data-opt-check="${index}">
+                        <span>
+                            ${escapeHtml(label)}${reqBadge}
+                            ${extraPrice > 0 ? `<small class="home-variant-extra">(+₹${escapeHtml(String(extraPrice))})</small>` : ""}
+                        </span>
+                    </label>
+                </div>
+            `;
+        } else if (option.type === "dropdown") {
+            const choices = Array.isArray(option.choices)
+                ? option.choices.map(normalizeDropdownChoice).filter((c) => c.name)
+                : [];
+            bodyHtml += `
+                <div class="home-variant-group">
+                    <label class="home-variant-label" for="homeOptSelect_${index}">${escapeHtml(label)}${reqBadge}</label>
+                    <select id="homeOptSelect_${index}" class="home-variant-select" data-opt-select="${index}">
+                        <option value="">Select ${escapeHtml(label)}</option>
+                        ${choices.map((c) => `
+                            <option value="${escapeAttribute(c.name)}">
+                                ${escapeHtml(c.name)}${c.price > 0 ? ` (+₹${escapeHtml(String(c.price))})` : ""}
+                            </option>
+                        `).join("")}
+                    </select>
+                </div>
+            `;
+        } else if (option.type === "image") {
+            bodyHtml += `
+                <div class="home-variant-group">
+                    <label class="home-variant-label" for="homeOptFile_${index}">
+                        ${escapeHtml(label)}${reqBadge}
+                        ${extraPrice > 0 ? `<small class="home-variant-extra">(+₹${escapeHtml(String(extraPrice))})</small>` : ""}
+                    </label>
+                    <input
+                        id="homeOptFile_${index}"
+                        type="file"
+                        accept="image/*"
+                        class="home-variant-file"
+                        data-opt-file="${index}"
+                    >
+                    <div id="homeOptUploadStatus_${index}" class="home-variant-upload-status"></div>
+                </div>
+            `;
+        }
+    });
+
+    if (bodyEl) {
+        bodyEl.innerHTML = bodyHtml;
+    }
+
+    renderErrors([]);
+    refreshPriceAndErrors();
+
+    const closeModal = () => {
+        overlay.classList.add("hidden");
+        overlay.classList.remove("show");
+        document.body.classList.remove("home-variant-modal-open");
+        document.removeEventListener("keydown", onKeyDown);
+        overlay.onclick = null;
+        if (closeBtn) closeBtn.onclick = null;
+        if (submitBtn) submitBtn.onclick = null;
+        if (bodyEl) {
+            bodyEl.onclick = null;
+            bodyEl.oninput = null;
+            bodyEl.onchange = null;
+        }
+        activeVariantModalClose = null;
+    };
+
+    const onKeyDown = (e) => {
+        if (e.key === "Escape") {
+            closeModal();
+        }
+    };
+
+    activeVariantModalClose = closeModal;
+
+    overlay.onclick = (e) => {
+        if (e.target === overlay) {
+            closeModal();
+        }
+    };
+
+    if (closeBtn) {
+        closeBtn.onclick = closeModal;
+    }
+
+    document.addEventListener("keydown", onKeyDown);
+
+    if (bodyEl) {
+        bodyEl.onclick = (e) => {
+            const colorBtn = e.target.closest("[data-color-index]");
+            if (colorBtn) {
+                const idx = Number(colorBtn.dataset.colorIndex);
+                state.color = colors[idx] || null;
+                bodyEl.querySelectorAll("[data-color-index]").forEach((el) => el.classList.remove("active"));
+                colorBtn.classList.add("active");
+                renderErrors([]);
+                refreshPriceAndErrors();
+                return;
+            }
+
+            const sizeBtn = e.target.closest("[data-size-index]");
+            if (sizeBtn) {
+                const idx = Number(sizeBtn.dataset.sizeIndex);
+                state.size = sizes[idx] || null;
+                bodyEl.querySelectorAll("[data-size-index]").forEach((el) => el.classList.remove("active"));
+                sizeBtn.classList.add("active");
+                renderErrors([]);
+                refreshPriceAndErrors();
+            }
+        };
+
+        bodyEl.oninput = (e) => {
+            const textInput = e.target.closest("[data-opt-text]");
+            if (!textInput) return;
+            const idx = Number(textInput.dataset.optText);
+            const val = String(textInput.value || "").trim();
+            const option = customOptions[idx];
+            if (!val) {
+                delete state.options[idx];
+                delete state.optionValues[idx];
+            } else {
+                state.options[idx] = Number(option?.price || 0) || 0;
+                state.optionValues[idx] = val;
+            }
+            renderErrors([]);
+            refreshPriceAndErrors();
+        };
+
+        bodyEl.onchange = async (e) => {
+            const checkInput = e.target.closest("[data-opt-check]");
+            if (checkInput) {
+                const idx = Number(checkInput.dataset.optCheck);
+                const option = customOptions[idx];
+                if (checkInput.checked) {
+                    state.options[idx] = Number(option?.price || 0) || 0;
+                    state.optionValues[idx] = "Yes";
+                } else {
+                    delete state.options[idx];
+                    delete state.optionValues[idx];
+                }
+                renderErrors([]);
+                refreshPriceAndErrors();
+                return;
+            }
+
+            const selectInput = e.target.closest("[data-opt-select]");
+            if (selectInput) {
+                const idx = Number(selectInput.dataset.optSelect);
+                const option = customOptions[idx];
+                const selectedVal = String(selectInput.value || "").trim();
+                const choices = Array.isArray(option?.choices)
+                    ? option.choices.map(normalizeDropdownChoice)
+                    : [];
+                const choice = choices.find((c) => c.name === selectedVal);
+                if (!selectedVal || !choice) {
+                    delete state.options[idx];
+                    delete state.optionValues[idx];
+                } else {
+                    state.options[idx] = Number(choice.price || 0) || 0;
+                    state.optionValues[idx] = choice.name;
+                }
+                renderErrors([]);
+                refreshPriceAndErrors();
+                return;
+            }
+
+            const fileInput = e.target.closest("[data-opt-file]");
+            if (fileInput) {
+                const idx = Number(fileInput.dataset.optFile);
+                const file = fileInput.files && fileInput.files[0];
+                const statusEl = document.getElementById(`homeOptUploadStatus_${idx}`);
+                if (!file) return;
+
+                if (file.size > 15 * 1024 * 1024) {
+                    if (statusEl) {
+                        statusEl.innerHTML = '<span class="is-error">File size must be under 15 MB.</span>';
+                    }
+                    fileInput.value = "";
+                    return;
+                }
+
+                const option = customOptions[idx];
+                const safeFileName = String(file.name || "image").replace(/[^a-zA-Z0-9._-]/g, "_");
+                state.uploading[idx] = true;
+                if (statusEl) {
+                    statusEl.innerHTML = `<span class="is-uploading">Uploading ${escapeHtml(file.name)}...</span>`;
+                }
+                refreshPriceAndErrors();
+
+                try {
+                    const storageRef = ref(storage, `custom-images/${Date.now()}-${safeFileName}`);
+                    await uploadBytes(storageRef, file);
+                    const url = await getDownloadURL(storageRef);
+
+                    state.options[idx] = Number(option?.price || 0) || 0;
+                    state.optionValues[idx] = file.name;
+                    state.imageLinks[idx] = url;
+                    delete state.uploading[idx];
+
+                    if (statusEl) {
+                        statusEl.innerHTML = `<span class="is-success">✓ Uploaded: ${escapeHtml(file.name)}</span>`;
+                    }
+                    renderErrors([]);
+                } catch (err) {
+                    console.error("Homepage modal image upload failed:", err);
+                    delete state.uploading[idx];
+                    delete state.imageLinks[idx];
+                    delete state.options[idx];
+                    delete state.optionValues[idx];
+                    if (statusEl) {
+                        statusEl.innerHTML = '<span class="is-error">Upload failed. Please try again.</span>';
+                    }
+                } finally {
+                    refreshPriceAndErrors();
+                }
+            }
+        };
+    }
+
+    if (submitBtn) {
+        submitBtn.onclick = () => {
+            const errors = validateModalSelections(product, state);
+            if (errors.length > 0) {
+                renderErrors(errors);
+                return;
+            }
+
+            const configuration = {
+                color: state.color || null,
+                size: state.size || null,
+                options: state.options || {},
+                optionValues: state.optionValues || {},
+                customOptionPrices: Object.values(state.options || {}),
+                imageLinks: state.imageLinks || {}
+            };
+
+            const added = addToCart(product, configuration, 1);
+            if (added) {
+                closeModal();
+                completeCardAddSuccess(product, sourceButton);
+            }
+        };
+    }
+
+    overlay.classList.remove("hidden");
+    overlay.classList.add("show");
+    document.body.classList.add("home-variant-modal-open");
 }
 
 function setupHomepageAddToCart() {
@@ -119,31 +684,16 @@ function setupHomepageAddToCart() {
         const product = homepageProductLookup.get(productId);
         if (!product) return;
 
-        const config = buildDefaultCartConfiguration(product);
+        if (productRequiresSelectionModal(product)) {
+            openHomepageVariantModal(product, btn);
+            return;
+        }
+
+        const config = buildDefaultCartConfiguration();
         const added = addToCart(product, config, 1);
 
         if (added) {
-            try {
-                if (typeof window.igTrackAddToCart === "function") {
-                    window.igTrackAddToCart(product);
-                }
-            } catch {}
-
-            const originalText = btn.dataset.originalLabel || "ADD TO CART";
-            btn.dataset.originalLabel = originalText;
-            btn.classList.add("is-added");
-            btn.textContent = "ADDED TO CART ✓";
-
-            window.setTimeout(() => {
-                btn.classList.remove("is-added");
-                btn.textContent = originalText;
-            }, 1400);
-
-            if (typeof window.openCartSidebar === "function") {
-                window.openCartSidebar();
-            } else if (typeof window.openCart === "function") {
-                window.openCart();
-            }
+            completeCardAddSuccess(product, btn);
         }
     });
 }

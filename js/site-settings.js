@@ -40,6 +40,7 @@ import {
     mergeUniqueKeywords,
     toAbsoluteUrl
 } from "./seo-utils.js";
+import { getIntegrationStatus } from "./integration-status.js";
 import "./storefront-tracker.js";
 import "./storefront-chat.js";
 import { renderStorefrontFooter } from "./storefront-footer.js";
@@ -930,6 +931,8 @@ export {
 
     getPageContent,
 
-    refreshSiteSettings
+    refreshSiteSettings,
+
+    getIntegrationStatus
 
 };

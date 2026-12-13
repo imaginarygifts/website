@@ -46,6 +46,7 @@ import {
     toAbsoluteUrl,
     truncateSeoText
 } from "./seo-utils.js";
+import { getIntegrationStatus } from "./site-settings.js";
 
 
 /* ==================================================
@@ -95,6 +96,14 @@ let siteSettings = {
 
 let seoSettings = {};
 let productCategoryNames = [];
+let integrationStatus = {
+    shiprocket: false,
+    razorpay: false,
+    gemini: false,
+    geminiStorefrontChat: false,
+    geminiAdmin: false,
+    whatsapp: false
+};
 
 
 /* =========================================
@@ -194,7 +203,7 @@ async function loadSiteSettings() {
 
     try {
 
-        const [generalResult, seoResult] =
+        const [generalResult, seoResult, integResult] =
             await Promise.allSettled([
                 getDoc(
                     doc(
@@ -209,9 +218,17 @@ async function loadSiteSettings() {
                         "settings",
                         "seo"
                     )
-                )
+                ),
+                getIntegrationStatus()
             ]);
 
+
+        if (
+            integResult.status === "fulfilled" &&
+            integResult.value
+        ) {
+            integrationStatus = integResult.value;
+        }
 
         if (
             generalResult.status === "fulfilled" &&
@@ -765,9 +782,11 @@ function updatePageMeta() {
         product.outOfStock === true ||
         (product.stock !== undefined && product.stock !== null && product.stock !== "" && Number(product.stock) <= 0);
 
-    const shippingCost = Number(product.shippingCharge ?? product.shipping ?? 0);
+    const isFreeShipping =
+        product.freeDelivery === true ||
+        product.shipping?.freeDelivery === true;
     const metaBadges = [isOutOfStock ? "Out of Stock" : "In Stock"];
-    if (shippingCost === 0) metaBadges.push("Free Shipping");
+    if (isFreeShipping) metaBadges.push("Free Shipping");
     if (productCategoryNames.length) {
         metaBadges.push(productCategoryNames[0]);
     }
@@ -1867,12 +1886,18 @@ function updateStickyOrderButton() {
 
 
     /* ==================================================
-       BUY NOW
+       BUY NOW (ONLY WHEN RAZORPAY IS INTEGRATED)
     ================================================== */
+
+    const razorpayReady = Boolean(
+        integrationStatus.razorpay &&
+        siteSettings.razorpayKeyId
+    );
 
     if (
         siteSettings.orderButton ===
-        "buyNow"
+        "buyNow" &&
+        razorpayReady
     ) {
 
         button.className =
@@ -2652,6 +2677,10 @@ function(index) {
     recalcPrice();
 
     updateProductCartButton();
+
+    if (typeof window.__recheckProductPincode === "function") {
+        window.__recheckProductPincode();
+    }
 
 };
 
@@ -3769,6 +3798,14 @@ function() {
 
         closeCustomizePopup();
 
+        const waPinEl = document.getElementById("custPincode");
+        if (waPinEl && !waPinEl.value.trim()) {
+            const checkerPin = (document.getElementById("pincodeInput")?.value || localStorage.getItem("lastDeliveryPincode") || "").replace(/\D/g, "").slice(0, 6);
+            if (/^\d{6}$/.test(checkerPin)) {
+                waPinEl.value = checkerPin;
+            }
+        }
+
         document
             .getElementById(
                 "waFormOverlay"
@@ -3954,6 +3991,14 @@ function handleProductAction(mode) {
         mode === "whatsapp"
     ) {
 
+        const waPinEl = document.getElementById("custPincode");
+        if (waPinEl && !waPinEl.value.trim()) {
+            const checkerPin = (document.getElementById("pincodeInput")?.value || localStorage.getItem("lastDeliveryPincode") || "").replace(/\D/g, "").slice(0, 6);
+            if (/^\d{6}$/.test(checkerPin)) {
+                waPinEl.value = checkerPin;
+            }
+        }
+
         document
             .getElementById(
                 "waFormOverlay"
@@ -4047,10 +4092,33 @@ window.orderNow = function() {
    WHATSAPP ORDER SUCCESS POPUP
 ================================================== */
 
-function getProductPackageDimensions(prod = product) {
-    const dims =
+function isProductFreeDelivery(prod = product) {
+    return Boolean(prod?.freeDelivery === true || prod?.shipping?.freeDelivery === true);
+}
+
+function getProductPackageDimensions(prod = product, sizeOverride = selected?.size) {
+    const prodDims =
         prod?.packageDimensions && typeof prod.packageDimensions === "object"
             ? prod.packageDimensions
+            : {};
+
+    const rawSize = sizeOverride || null;
+    const sizeName = String(
+        typeof rawSize === "object"
+            ? (rawSize?.name ?? rawSize?.value ?? rawSize?.label ?? "")
+            : (rawSize ?? "")
+    ).trim().toLowerCase();
+
+    const matchedSize = sizeName && Array.isArray(prod?.variants?.sizes)
+        ? prod.variants.sizes.find(
+            s => String(s?.name || "").trim().toLowerCase() === sizeName
+        ) || null
+        : null;
+
+    const sizeObj = (rawSize && typeof rawSize === "object" ? rawSize : null) || matchedSize || null;
+    const sizeDims =
+        sizeObj?.packageDimensions && typeof sizeObj.packageDimensions === "object"
+            ? sizeObj.packageDimensions
             : {};
 
     const toPos = (v) => {
@@ -4059,11 +4127,55 @@ function getProductPackageDimensions(prod = product) {
     };
 
     return {
-        weight: toPos(dims.weight ?? prod?.packageWeight),
-        length: toPos(dims.length ?? prod?.packageLength),
-        breadth: toPos(dims.breadth ?? prod?.packageBreadth),
-        height: toPos(dims.height ?? prod?.packageHeight)
+        weight: toPos(sizeDims.weight ?? sizeObj?.weight ?? matchedSize?.weight ?? matchedSize?.packageDimensions?.weight ?? prodDims.weight ?? prod?.packageWeight),
+        length: toPos(sizeDims.length ?? sizeObj?.length ?? matchedSize?.length ?? matchedSize?.packageDimensions?.length ?? prodDims.length ?? prod?.packageLength),
+        breadth: toPos(sizeDims.breadth ?? sizeObj?.breadth ?? matchedSize?.breadth ?? matchedSize?.packageDimensions?.breadth ?? prodDims.breadth ?? prod?.packageBreadth),
+        height: toPos(sizeDims.height ?? sizeObj?.height ?? matchedSize?.height ?? matchedSize?.packageDimensions?.height ?? prodDims.height ?? prod?.packageHeight)
     };
+}
+
+function hasAnyPackageDim(d) {
+    return Boolean(d && (d.weight || d.length || d.breadth || d.height));
+}
+
+let lastShiprocketProductRate = { key: "", charge: 0 };
+
+function getShiprocketRateCacheKey(pin, prod = product, sizeObj = selected?.size) {
+    const sizeName = String(typeof sizeObj === "object" ? (sizeObj?.name || "") : (sizeObj || "")).trim();
+    return `${prod?.id || id || ""}|${sizeName}|${String(pin || "").replace(/\D/g, "")}`;
+}
+
+async function fetchShiprocketRateForProduct(pin, prod = product, sizeObj = selected?.size) {
+    if (!integrationStatus.shiprocket || isProductFreeDelivery(prod)) {
+        return { charge: 0, data: null };
+    }
+    const cleanPin = String(pin || "").replace(/\D/g, "").slice(0, 6);
+    if (!/^\d{6}$/.test(cleanPin)) {
+        return { charge: 0, data: null };
+    }
+    const dims = getProductPackageDimensions(prod, sizeObj);
+    const qs = new URLSearchParams({
+        pincode: cleanPin,
+        weight: String(dims.weight || 0.5),
+        length: String(dims.length || 15),
+        breadth: String(dims.breadth || 12),
+        height: String(dims.height || 10),
+        cod: "0"
+    });
+    const resp = await fetch(`/api/shiprocket/serviceability?${qs.toString()}`, {
+        method: "GET",
+        headers: { "Accept": "application/json" }
+    });
+    const data = await resp.json().catch(() => null);
+    if (resp.ok && data?.serviceable) {
+        const charge = Math.max(0, Math.round(Number(data.shippingCharge || 0)));
+        lastShiprocketProductRate = {
+            key: getShiprocketRateCacheKey(cleanPin, prod, sizeObj),
+            charge
+        };
+        return { charge, data };
+    }
+    return { charge: 0, data };
 }
 
 let cachedWaApiConnected = null;
@@ -4601,8 +4713,20 @@ async function() {
            SAVE ORDER VIA SERVER API
         ================================================== */
 
-        const shippingAmount =
-            getSelectedProductShipping();
+        let shippingAmount = 0;
+        if (integrationStatus.shiprocket && !isProductFreeDelivery(product)) {
+            const cachedKey = getShiprocketRateCacheKey(pincode, product, selected?.size);
+            if (lastShiprocketProductRate.key === cachedKey) {
+                shippingAmount = lastShiprocketProductRate.charge;
+            } else {
+                try {
+                    const quote = await fetchShiprocketRateForProduct(pincode, product, selected?.size);
+                    shippingAmount = quote.charge || 0;
+                } catch {
+                    shippingAmount = 0;
+                }
+            }
+        }
 
         const subTotalAmount =
             Math.max(
@@ -4615,7 +4739,8 @@ async function() {
                 (subTotalAmount + shippingAmount) * 100
             ) / 100;
 
-        const pkgDims = getProductPackageDimensions(product);
+        const rawPkgDims = getProductPackageDimensions(product, selected?.size);
+        const pkgDims = hasAnyPackageDim(rawPkgDims) ? rawPkgDims : null;
         const mappedCustomOptions = Object
             .keys(
                 selected.optionValues ||
@@ -4973,60 +5098,20 @@ async function() {
 
 
 function getSelectedProductShipping() {
-
-    const size =
-        selected?.size;
-
-    if (size && typeof size === "object") {
-
-        const sizeType =
-            String(
-                size.shippingMode ??
-                size.shippingType ??
-                size.shipping?.type ??
-                size.shipping?.mode ??
-                ""
-            )
-                .toLowerCase()
-                .trim();
-
-        if (sizeType === "free") {
-            return 0;
-        }
-
-        if (sizeType === "paid") {
-            const amt = Number(
-                size.shippingAmount ??
-                size.shipping?.amount ??
-                0
-            );
-            return Number.isFinite(amt) ? Math.max(0, amt) : 0;
+    if (isProductFreeDelivery(product)) {
+        return 0;
+    }
+    const pin = String(
+        document.getElementById("custPincode")?.value ||
+        document.getElementById("pincodeInput")?.value ||
+        ""
+    ).replace(/\D/g, "");
+    if (/^\d{6}$/.test(pin)) {
+        const key = getShiprocketRateCacheKey(pin, product, selected?.size);
+        if (lastShiprocketProductRate.key === key) {
+            return lastShiprocketProductRate.charge;
         }
     }
-
-    const shipping =
-        product?.shipping || {};
-
-    const commonType =
-        String(
-            shipping.type ??
-            shipping.mode ??
-            product?.shippingType ??
-            product?.shippingMode ??
-            "free"
-        )
-            .toLowerCase()
-            .trim();
-
-    if (commonType === "paid") {
-        const amt = Number(
-            shipping.amount ??
-            product?.shippingAmount ??
-            0
-        );
-        return Number.isFinite(amt) ? Math.max(0, amt) : 0;
-    }
-
     return 0;
 }
 
@@ -5054,6 +5139,11 @@ function() {
 ================================================== */
 
 window.buyNow = function() {
+
+    if (!integrationStatus.razorpay || !siteSettings.razorpayKeyId) {
+        window.orderNow();
+        return;
+    }
 
     handleProductAction(
         "buyNow"
@@ -5278,12 +5368,21 @@ function() {
    PINCODE DELIVERY TIME CHECKER (SHIPROCKET)
 ================================================== */
 
-function initPincodeDeliveryChecker() {
+async function initPincodeDeliveryChecker() {
+    const card = document.getElementById("pincodeDeliveryCard");
     const form = document.getElementById("pincodeCheckForm");
     const input = document.getElementById("pincodeInput");
     const btn = document.getElementById("pincodeCheckBtn");
     const resultEl = document.getElementById("pincodeResult");
     if (!form || !input || !btn || !resultEl) return;
+
+    if (card) card.classList.add("hidden");
+    const status = await getIntegrationStatus();
+    integrationStatus = status;
+    if (!status.shiprocket) {
+        return;
+    }
+    if (card) card.classList.remove("hidden");
 
     const showResult = (type, titleText, detailLines = []) => {
         resultEl.innerHTML = "";
@@ -5320,9 +5419,16 @@ function initPincodeDeliveryChecker() {
         showResult("info", `Checking delivery time for ${pin}...`);
 
         try {
-            const pkgDims = getProductPackageDimensions(product);
-            const weightParam = pkgDims.weight ? `&weight=${encodeURIComponent(pkgDims.weight)}` : "";
-            const resp = await fetch(`/api/shiprocket/serviceability?pincode=${encodeURIComponent(pin)}${weightParam}`, {
+            const pkgDims = getProductPackageDimensions(product, selected?.size);
+            const qs = new URLSearchParams({
+                pincode: pin,
+                weight: String(pkgDims.weight || 0.5),
+                length: String(pkgDims.length || 15),
+                breadth: String(pkgDims.breadth || 12),
+                height: String(pkgDims.height || 10),
+                cod: "0"
+            });
+            const resp = await fetch(`/api/shiprocket/serviceability?${qs.toString()}`, {
                 method: "GET",
                 headers: { "Accept": "application/json" }
             });
@@ -5334,7 +5440,7 @@ function initPincodeDeliveryChecker() {
             }
 
             if (!data?.configured) {
-                showResult("info", data?.message || "Delivery time estimate is not available right now.");
+                showResult("info", "Delivery time estimate is not available right now.");
                 return;
             }
 
@@ -5348,6 +5454,12 @@ function initPincodeDeliveryChecker() {
             } catch {
                 // ignore storage errors
             }
+
+            const srCharge = Math.max(0, Math.round(Number(data.shippingCharge || 0)));
+            lastShiprocketProductRate = {
+                key: getShiprocketRateCacheKey(pin, product, selected?.size),
+                charge: isProductFreeDelivery(product) ? 0 : srCharge
+            };
 
             let etaTitle = "Delivery available to your pincode";
             if (data.estimatedDeliveryDate) {
@@ -5368,6 +5480,11 @@ function initPincodeDeliveryChecker() {
             const details = [];
             const place = [data.city, data.state].filter(Boolean).join(", ");
             details.push(place ? `Delivering to ${place} (${pin})` : `Pincode ${pin} serviceable`);
+            if (isProductFreeDelivery(product)) {
+                details.push("Free Delivery");
+            } else if (srCharge > 0) {
+                details.push(`Estimated shipping: ₹${srCharge}`);
+            }
             details.push(data.codAvailable ? "Cash on Delivery available" : "Prepaid delivery available");
 
             showResult("ok", etaTitle, details);
@@ -5376,6 +5493,14 @@ function initPincodeDeliveryChecker() {
         } finally {
             btn.disabled = false;
             btn.textContent = "Check";
+        }
+    };
+
+    window.__recheckProductPincode = () => {
+        if (!integrationStatus.shiprocket) return;
+        const pin = String(input.value || "").replace(/\D/g, "");
+        if (/^\d{6}$/.test(pin)) {
+            runCheck(pin);
         }
     };
 

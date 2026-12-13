@@ -3,6 +3,12 @@
    Used on Add Product, Edit Product, and Admin Blog pages
    ============================================================================ */
 
+body:not([data-gemini-enabled="true"]) .ai-vision-strip,
+body:not([data-gemini-enabled="true"]) .ai-panel,
+body:not([data-gemini-enabled="true"]) .ai-btn {
+  display: none !important;
+}
+
 .ai-field-head {
   display: flex;
   align-items: center;

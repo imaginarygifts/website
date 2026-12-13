@@ -17,7 +17,33 @@ let tagMap = {};
 let productById = {};
 let activeRange = "today";
 let currentPage = 1;
+let shiprocketConfigured = false;
 const PAGE_SIZE = 25;
+
+async function checkShiprocketConfigured() {
+  try {
+    const resp = await fetch("/api/integrations/public", {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await resp.json().catch(() => null);
+    shiprocketConfigured = Boolean(resp.ok && data?.shiprocket);
+  } catch {
+    shiprocketConfigured = false;
+  }
+
+  const syncBtn = document.getElementById("syncShiprocketBtn");
+  if (syncBtn) syncBtn.classList.toggle("hidden", !shiprocketConfigured);
+
+  const poRow = document.getElementById("poSyncShiprocketRow");
+  if (poRow) poRow.classList.toggle("hidden", !shiprocketConfigured);
+
+  const poCheckbox = document.getElementById("poSyncShiprocket");
+  if (poCheckbox) poCheckbox.checked = shiprocketConfigured;
+
+  return shiprocketConfigured;
+}
 
 const params = new URLSearchParams(window.location.search);
 
@@ -260,7 +286,7 @@ function getOrderTags(o) {
 
   const addTag = (raw) => {
     if (!raw) return;
-    const rawValue = typeof raw === "object"
+    const rawValue = raw && typeof raw === "object"
       ? (raw.name || raw.label || raw.id || "")
       : String(raw);
     const trimmed = rawValue.trim();
@@ -371,8 +397,6 @@ async function loadOrders() {
 }
 
 applyInitialUrlParams();
-await loadLookups();
-await loadOrders();
 
 /* ================= DATE RANGE ================= */
 window.setRange = function (range, btn) {
@@ -601,16 +625,21 @@ function renderOrders() {
     const isTerminal = status === "delivered" || status === "cancelled" || status === "returned";
     const safeTrackingUrl = safeHttpUrl(sr?.trackingUrl);
     const safeLabelUrl = safeHttpUrl(sr?.labelUrl);
-    const dims = o.packageDimensions;
-    const dimsHtml = dims?.weight
-      ? `<span class="order-dims-pill">${escapeHtml(dims.weight)} kg · ${escapeHtml(dims.length || 15)}×${escapeHtml(dims.breadth || 12)}×${escapeHtml(dims.height || 10)} cm</span>`
+    const hasDims = hasOrderEnteredDimensions(o);
+    const resolvedDims = (shiprocketConfigured && hasDims) ? resolveOrderPrefillDims(o) : null;
+    const dimsHtml = shiprocketConfigured
+      ? (resolvedDims
+        ? `<span class="order-dims-pill">${escapeHtml(resolvedDims.weight)} kg · ${escapeHtml(resolvedDims.length)}×${escapeHtml(resolvedDims.breadth)}×${escapeHtml(resolvedDims.height)} cm</span>`
+        : (!isTerminal && !sr?.awbCode
+          ? `<span class="order-dims-pill is-missing">Dimensions not entered</span>`
+          : ""))
       : "";
 
     const srButtons = [];
-    if (!isTerminal && !sr?.awbCode) {
-      srButtons.push(`<button type="button" class="order-sr-ship-btn" data-sr-ship="${escapeHtml(o.id)}">Ship Now</button>`);
+    if (shiprocketConfigured && !isTerminal && !sr?.awbCode) {
+      srButtons.push(`<button type="button" class="order-sr-ship-btn${hasDims ? "" : " is-needs-dims"}" data-sr-ship="${escapeHtml(o.id)}">${hasDims ? "Ship Now" : "Enter Dimension"}</button>`);
     }
-    if (!isTerminal && !(sr?.orderId || sr?.shipmentId)) {
+    if (shiprocketConfigured && !isTerminal && !(sr?.orderId || sr?.shipmentId)) {
       srButtons.push(`<button type="button" class="order-sr-push-btn" data-sr-push="${escapeHtml(o.id)}">Push to Shiprocket</button>`);
     }
     if (safeTrackingUrl) {
@@ -632,7 +661,7 @@ function renderOrders() {
         ? `AWB: ${sr.awbCode}${sr.courierName ? ` (${sr.courierName})` : ""}`
         : `Shiprocket #${sr.orderId || sr.shipmentId}${sr.status ? ` · ${sr.status}` : " · Ready to ship"}`;
       srChipHtml = `<span class="${srChipClass}">${escapeHtml(srText)}</span>`;
-    } else if (sr?.lastError) {
+    } else if (shiprocketConfigured && sr?.lastError) {
       srChipHtml = `<span class="order-sr-chip is-error" title="${escapeHtml(sr.lastError)}">Sync Error</span>`;
     }
 
@@ -786,8 +815,10 @@ function toggleWhatsappBtn() {
   if (checked.length) {
     whatsappBtn.classList.remove("hidden");
     if (bulkShipBtn) {
-      bulkShipBtn.classList.remove("hidden");
-      bulkShipBtn.textContent = `Ship Selected (${checked.length})`;
+      bulkShipBtn.classList.toggle("hidden", !shiprocketConfigured);
+      if (shiprocketConfigured) {
+        bulkShipBtn.textContent = `Ship Selected (${checked.length})`;
+      }
     }
   } else {
     whatsappBtn.classList.add("hidden");
@@ -1077,7 +1108,9 @@ syncShiprocketBtn?.addEventListener("click", () => {
 });
 
 // Auto-detect shipped orders from Shiprocket in background after orders load
-refreshShiprocketStatuses({ manual: false });
+if (shiprocketConfigured) {
+  refreshShiprocketStatuses({ manual: false });
+}
 
 /* ============================================================================
    DIRECT & BULK SHIPPING MODAL + 1-CLICK WHATSAPP TRACKING
@@ -1104,19 +1137,114 @@ function getOrderTotalQty(order) {
   return Math.max(1, Math.round(Number(order?.quantity || 1) || 1));
 }
 
+function normalizePositiveDim(val) {
+  const num = Number(val);
+  return Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : 0;
+}
+
+function normalizeDimsCandidate(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  const weight = normalizePositiveDim(raw.weight ?? raw.packageWeight);
+  const length = normalizePositiveDim(raw.length ?? raw.packageLength);
+  const breadth = normalizePositiveDim(raw.breadth ?? raw.packageBreadth);
+  const height = normalizePositiveDim(raw.height ?? raw.packageHeight);
+  if (!weight && !length && !breadth && !height) return null;
+  return { weight, length, breadth, height };
+}
+
+function isCompletePackageDims(d) {
+  if (!d || typeof d !== "object") return false;
+  return (
+    Number(d.weight) > 0 &&
+    Number(d.length) > 0 &&
+    Number(d.breadth) > 0 &&
+    Number(d.height) > 0
+  );
+}
+
+function matchSizeVariant(prod, sizeRef) {
+  const sizes = Array.isArray(prod?.variants?.sizes) ? prod.variants.sizes : [];
+  if (!sizes.length || !sizeRef) return null;
+  const targetName = typeof sizeRef === "object"
+    ? String(sizeRef.name || sizeRef.label || "").trim().toLowerCase()
+    : String(sizeRef).trim().toLowerCase();
+  if (!targetName) return null;
+  return sizes.find(s => String(s?.name || s?.label || "").trim().toLowerCase() === targetName) || null;
+}
+
+function resolveItemEnteredDims(item, prodFallback) {
+  const itemDims = normalizeDimsCandidate(item?.packageDimensions) ||
+    normalizeDimsCandidate({
+      weight: item?.packageWeight,
+      length: item?.packageLength,
+      breadth: item?.packageBreadth,
+      height: item?.packageHeight
+    });
+  const sizeObj = item?.variants?.size || item?.size || null;
+  const matchedCatalogSize = matchSizeVariant(prodFallback, sizeObj);
+  const sizeDims =
+    normalizeDimsCandidate(sizeObj && typeof sizeObj === "object" ? (sizeObj.packageDimensions || sizeObj) : null) ||
+    normalizeDimsCandidate(matchedCatalogSize && typeof matchedCatalogSize === "object" ? (matchedCatalogSize.packageDimensions || matchedCatalogSize) : null);
+  const prodDims = normalizeDimsCandidate(prodFallback?.packageDimensions) ||
+    normalizeDimsCandidate({
+      weight: prodFallback?.packageWeight,
+      length: prodFallback?.packageLength,
+      breadth: prodFallback?.packageBreadth,
+      height: prodFallback?.packageHeight
+    });
+
+  const weight = itemDims?.weight || sizeDims?.weight || prodDims?.weight || 0;
+  const length = itemDims?.length || sizeDims?.length || prodDims?.length || 0;
+  const breadth = itemDims?.breadth || sizeDims?.breadth || prodDims?.breadth || 0;
+  const height = itemDims?.height || sizeDims?.height || prodDims?.height || 0;
+  if (!weight && !length && !breadth && !height) return null;
+  return { weight, length, breadth, height };
+}
+
+function hasOrderEnteredDimensions(order) {
+  if (isCompletePackageDims(order?.packageDimensions)) {
+    return true;
+  }
+  const items = Array.isArray(order?.items) && order.items.length
+    ? order.items
+    : [{
+        productId: order?.productId,
+        variants: order?.variants,
+        size: order?.size,
+        packageDimensions: order?.packageDimensions,
+        packageWeight: order?.packageWeight,
+        packageLength: order?.packageLength,
+        packageBreadth: order?.packageBreadth,
+        packageHeight: order?.packageHeight
+      }];
+  return items.length > 0 && items.every(it =>
+    isCompletePackageDims(resolveItemEnteredDims(it, productById[it?.productId]))
+  );
+}
+
 function resolveOrderPrefillDims(order) {
-  if (order?.packageDimensions?.weight) {
+  if (isCompletePackageDims(order?.packageDimensions)) {
     return {
-      weight: Number(order.packageDimensions.weight) || 0.5,
-      length: Number(order.packageDimensions.length) || 15,
-      breadth: Number(order.packageDimensions.breadth) || 12,
-      height: Number(order.packageDimensions.height) || 10
+      weight: Number(order.packageDimensions.weight),
+      length: Number(order.packageDimensions.length),
+      breadth: Number(order.packageDimensions.breadth),
+      height: Number(order.packageDimensions.height)
     };
   }
 
   const items = Array.isArray(order?.items) && order.items.length
     ? order.items
-    : [{ productId: order?.productId, quantity: order?.quantity || 1, packageDimensions: order?.packageDimensions }];
+    : [{
+        productId: order?.productId,
+        quantity: order?.quantity || 1,
+        variants: order?.variants,
+        size: order?.size,
+        packageDimensions: order?.packageDimensions,
+        packageWeight: order?.packageWeight,
+        packageLength: order?.packageLength,
+        packageBreadth: order?.packageBreadth,
+        packageHeight: order?.packageHeight
+      }];
 
   let weightTotal = 0;
   let hasWeight = false;
@@ -1127,11 +1255,11 @@ function resolveOrderPrefillDims(order) {
 
   items.forEach(item => {
     const qty = Math.max(1, Math.round(Number(item?.quantity ?? item?.qty ?? 1) || 1));
-    const prodDims = item?.packageDimensions || productById[item?.productId]?.packageDimensions || null;
-    const w = Number(prodDims?.weight ?? item?.packageWeight ?? productById[item?.productId]?.packageWeight ?? 0);
-    const l = Number(prodDims?.length ?? item?.packageLength ?? productById[item?.productId]?.packageLength ?? 0);
-    const b = Number(prodDims?.breadth ?? item?.packageBreadth ?? productById[item?.productId]?.packageBreadth ?? 0);
-    const h = Number(prodDims?.height ?? item?.packageHeight ?? productById[item?.productId]?.packageHeight ?? 0);
+    const resolved = resolveItemEnteredDims(item, productById[item?.productId]);
+    const w = Number(resolved?.weight || 0);
+    const l = Number(resolved?.length || 0);
+    const b = Number(resolved?.breadth || 0);
+    const h = Number(resolved?.height || 0);
     if (w > 0) {
       weightTotal += w * qty;
       hasWeight = true;
@@ -1241,15 +1369,18 @@ function openShipModal(orderIds) {
   showShipModalError("");
 
   const isSingle = candidates.length === 1;
+  const singleNeedsDims = isSingle && !hasOrderEnteredDimensions(candidates[0]);
   if (shipModalTitle) {
     shipModalTitle.textContent = isSingle
-      ? `Ship Order ${candidates[0].orderNumber || ""}`
+      ? `${singleNeedsDims ? "Enter Dimensions & Ship" : "Ship Order"} ${candidates[0].orderNumber || ""}`
       : `Bulk Ship ${candidates.length} Orders`;
   }
   if (shipModalSubtitle) {
     shipModalSubtitle.textContent = isSingle
-      ? "Enter or confirm final packed weight & box dimensions, optionally choose a courier, and generate AWB directly."
-      : "Verify final packed weight & dimensions for each order. Multi-quantity orders require explicit re-confirmation.";
+      ? (singleNeedsDims
+        ? "Package dimensions were not entered on this product. Fill weight & box dimensions below to ship."
+        : "Enter or confirm final packed weight & box dimensions, optionally choose a courier, and generate AWB directly.")
+      : "Verify final packed weight & dimensions for each order. Orders missing dimensions or with multiple items must be entered below.";
   }
   if (submitShipBtn) {
     submitShipBtn.textContent = isSingle ? "Ship Order Now" : `Ship ${candidates.length} Orders Now`;
@@ -1269,6 +1400,8 @@ function openShipModal(orderIds) {
     shipOrdersContainer.innerHTML = candidates.map(order => {
       const totalQty = getOrderTotalQty(order);
       const isMulti = totalQty > 1;
+      const cardHasDims = hasOrderEnteredDimensions(order);
+      const mustEnterFresh = isMulti || !cardHasDims;
       const dims = resolveOrderPrefillDims(order);
       const itemsText = getOrderProducts(order).map(p => p.label).join(", ") || order.productName || "Item";
       const pincode = order.customer?.pincode || "No pincode";
@@ -1287,24 +1420,28 @@ function openShipModal(orderIds) {
             <div class="ship-multi-warning">
               <strong>Multiple quantity (${totalQty} items):</strong> Please weigh and measure the combined packed box, re-enter final dimensions below, and confirm before shipping.
             </div>
-          ` : ""}
+          ` : (!cardHasDims ? `
+            <div class="ship-multi-warning">
+              <strong>Package dimensions not entered:</strong> Weight and box dimensions were not set on this product. Please enter dimensions below to ship.
+            </div>
+          ` : "")}
 
           <div class="ship-dims-grid">
             <div class="om-field">
               <label>Weight (kg) *</label>
-              <input type="number" class="ship-weight" min="0.05" max="100" step="0.01" value="${escapeHtml(isMulti ? "" : dims.weight)}" placeholder="e.g. ${escapeHtml(dims.weight)}" required />
+              <input type="number" class="ship-weight" min="0.05" max="100" step="0.01" value="${escapeHtml(mustEnterFresh ? "" : dims.weight)}" placeholder="e.g. ${escapeHtml(dims.weight)}" required />
             </div>
             <div class="om-field">
               <label>Length (cm) *</label>
-              <input type="number" class="ship-length" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.length)}" placeholder="e.g. ${escapeHtml(dims.length)}" required />
+              <input type="number" class="ship-length" min="1" max="300" step="0.1" value="${escapeHtml(mustEnterFresh ? "" : dims.length)}" placeholder="e.g. ${escapeHtml(dims.length)}" required />
             </div>
             <div class="om-field">
               <label>Breadth (cm) *</label>
-              <input type="number" class="ship-breadth" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.breadth)}" placeholder="e.g. ${escapeHtml(dims.breadth)}" required />
+              <input type="number" class="ship-breadth" min="1" max="300" step="0.1" value="${escapeHtml(mustEnterFresh ? "" : dims.breadth)}" placeholder="e.g. ${escapeHtml(dims.breadth)}" required />
             </div>
             <div class="om-field">
               <label>Height (cm) *</label>
-              <input type="number" class="ship-height" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.height)}" placeholder="e.g. ${escapeHtml(dims.height)}" required />
+              <input type="number" class="ship-height" min="1" max="300" step="0.1" value="${escapeHtml(mustEnterFresh ? "" : dims.height)}" placeholder="e.g. ${escapeHtml(dims.height)}" required />
             </div>
           </div>
 
@@ -1528,6 +1665,7 @@ function getProductListSorted() {
     .map(([id, data]) => {
       const price = Number(data?.salePrice || data?.basePrice || data?.price || 0) || 0;
       const image = data?.image || (Array.isArray(data?.images) ? data.images[0] : "") || "";
+      const normDims = normalizeDimsCandidate(data?.packageDimensions);
       return {
         id,
         name: String(data?.name || "Unnamed Product").trim(),
@@ -1535,7 +1673,7 @@ function getProductListSorted() {
         image,
         categoryId: data?.categoryId || "",
         tags: Array.isArray(data?.tags) ? data.tags : [],
-        packageDimensions: data?.packageDimensions || null
+        packageDimensions: isCompletePackageDims(normDims) ? normDims : null
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1787,7 +1925,7 @@ placeOrderForm?.addEventListener("submit", async e => {
 
   const balanceAmount = Math.max(0, Math.round((totals.finalTotal - paidAmount) * 100) / 100);
   const firstItem = items[0];
-  const wantShiprocketSync = Boolean(poSyncShiprocket?.checked);
+  const wantShiprocketSync = Boolean(shiprocketConfigured && poSyncShiprocket?.checked);
 
   if (submitPlaceOrderBtn) {
     submitPlaceOrderBtn.disabled = true;
@@ -1887,3 +2025,12 @@ placeOrderForm?.addEventListener("submit", async e => {
     }
   }
 });
+
+(async function initOrdersPage() {
+  try {
+    await Promise.all([loadLookups(), checkShiprocketConfigured()]);
+    await loadOrders();
+  } catch (err) {
+    console.error("Failed to initialize orders page:", err);
+  }
+})();

@@ -205,8 +205,7 @@ button {
    INPUTS / SELECT / TEXTAREA
    ========================================================= */
 
-.container input:not([type="checkbox"]),
-.container input:not([type="radio"]),
+.container input:not([type="checkbox"]):not([type="radio"]),
 .container select,
 .container textarea {
   width: 100%;
@@ -244,8 +243,7 @@ button {
   resize: vertical;
 }
 
-.container input:not([type="checkbox"]):focus,
-.container input:not([type="radio"]):focus,
+.container input:not([type="checkbox"]):not([type="radio"]):focus,
 .container select:focus,
 .container textarea:focus {
   border-color: var(--ap-purple);
@@ -261,6 +259,43 @@ button {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px 14px;
+}
+
+.size-dims-box {
+  margin-top: 14px;
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+  border: 1px solid var(--ap-border);
+}
+
+.variant-edit-box,
+.custom-option-edit-box {
+  grid-column: 1 / -1;
+  width: 100%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.variant-item .variant-info,
+.size-item .variant-info {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.variant-dims-tag {
+  font-size: 12px;
+  color: #a5b4fc;
+  background: rgba(99, 102, 241, 0.14);
+  border: 1px solid rgba(99, 102, 241, 0.28);
+  padding: 2px 8px;
+  border-radius: 6px;
 }
 
 @media (max-width: 520px) {
@@ -482,7 +517,7 @@ input[type="number"]::-webkit-outer-spin-button {
 
   overflow-x: auto;
 
-  padding: 10px 2px;
+  padding: 10px 8px;
 
   min-height: 10px;
 
@@ -728,6 +763,20 @@ input[type="number"]::-webkit-outer-spin-button {
   flex-shrink: 0;
 }
 
+.design-thumb-empty {
+  width: 42px;
+  height: 42px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--ap-muted);
+  font-size: 10px;
+}
+
 .design-item span {
   font-size: 13px;
 
@@ -797,6 +846,16 @@ input[type="number"]::-webkit-outer-spin-button {
     );
 }
 
+.accordion:has(.accordion-header) {
+  padding: 0;
+  overflow: hidden;
+}
+
+.accordion-header {
+  padding: 15px 16px;
+  cursor: pointer;
+}
+
 
 /* =========================================================
    ACCORDION CONTENT
@@ -834,13 +893,8 @@ input[type="number"]::-webkit-outer-spin-button {
 
   background: #0e1118;
 
-  border:
+  border-top:
     1px solid rgba(255, 255, 255, 0.06);
-
-  border-top: none;
-
-  border-radius:
-    0 0 14px 14px;
 }
 
 
@@ -1018,7 +1072,8 @@ input[type="number"]::-webkit-outer-spin-button {
    VARIANT ITEM
    ========================================================= */
 
-.variant-item {
+.variant-item,
+.size-item {
   width: 100%;
 
   display: grid;
@@ -1050,12 +1105,18 @@ input[type="number"]::-webkit-outer-spin-button {
     box-shadow 0.2s ease;
 }
 
+.variant-item:has(.variant-edit-box),
+.size-item:has(.variant-edit-box) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 
 /* =========================================================
    VARIANT ITEM HOVER
    ========================================================= */
 
-.variant-item:hover {
+.variant-item:hover,
+.size-item:hover {
   background:
     #191d27;
 
@@ -1093,7 +1154,9 @@ input[type="number"]::-webkit-outer-spin-button {
    DRAG HANDLE
    ========================================================= */
 
-.variant-drag {
+.variant-drag,
+.variant-drag-handle,
+.custom-drag-handle {
   width: 34px;
   height: 36px;
 
@@ -1123,14 +1186,18 @@ input[type="number"]::-webkit-outer-spin-button {
     color 0.2s ease;
 }
 
-.variant-drag:hover {
+.variant-drag:hover,
+.variant-drag-handle:hover,
+.custom-drag-handle:hover {
   color: #fff;
 
   background:
     rgba(255, 255, 255, 0.07);
 }
 
-.variant-drag:active {
+.variant-drag:active,
+.variant-drag-handle:active,
+.custom-drag-handle:active {
   cursor: grabbing;
 }
 
@@ -1209,7 +1276,8 @@ input[type="number"]::-webkit-outer-spin-button {
    VARIANT ACTIONS
    ========================================================= */
 
-.variant-actions {
+.variant-actions,
+.custom-option-actions {
   display: flex;
 
   align-items: center;
@@ -1217,6 +1285,12 @@ input[type="number"]::-webkit-outer-spin-button {
   gap: 6px;
 
   flex-shrink: 0;
+}
+
+.variant-actions .btn-outline,
+.custom-option-actions .btn-outline {
+  margin-top: 0;
+  padding: 7px 12px;
 }
 
 
@@ -1519,6 +1593,19 @@ input[type="number"]::-webkit-outer-spin-button {
   justify-content: space-between;
 
   gap: 10px;
+}
+
+.custom-option-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.custom-dropdown-choice-list {
+  width: 100%;
 }
 
 
@@ -1862,18 +1949,22 @@ input[type="number"]::-webkit-outer-spin-button {
 
   display: flex;
 
+  flex-direction: column;
+
   align-items: center;
 
   justify-content: center;
 
+  gap: 14px;
+
   padding: 20px;
 
   background:
-    rgba(0, 0, 0, 0.72);
+    rgba(0, 0, 0, 0.76);
 
   color: #fff;
 
-  font-size: 17px;
+  font-size: 16px;
 
   text-align: center;
 
@@ -1882,6 +1973,31 @@ input[type="number"]::-webkit-outer-spin-button {
 
 .popup.hidden {
   display: none !important;
+}
+
+.popup-card {
+  max-width: 380px;
+  width: 100%;
+  background: #141822;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 14px;
+  padding: 20px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  box-shadow: 0 18px 45px rgba(0, 0, 0, 0.55);
+}
+
+.popup-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.popup-actions .btn-outline {
+  margin-top: 0;
 }
 
 
@@ -2095,10 +2211,16 @@ input[type="number"]::-webkit-outer-spin-button {
      Variant becomes two-row layout
   ----------------------------------------- */
 
-  .variant-item {
+  .variant-item,
+  .size-item {
     grid-template-columns:
       28px
       minmax(0, 1fr);
+  }
+
+  .variant-item:has(.variant-edit-box),
+  .size-item:has(.variant-edit-box) {
+    grid-template-columns: minmax(0, 1fr);
   }
 
 
@@ -2108,6 +2230,15 @@ input[type="number"]::-webkit-outer-spin-button {
     justify-content: flex-end;
 
     margin-top: 5px;
+  }
+
+  #customList > div {
+    flex-wrap: wrap;
+  }
+
+  .custom-option-actions {
+    width: 100%;
+    justify-content: flex-end;
   }
 
 

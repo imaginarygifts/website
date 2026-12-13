@@ -26,7 +26,8 @@ import {
 } from "./blog-utils.js";
 import {
   createAiPanelController,
-  setFieldValueWithInputEvent
+  setFieldValueWithInputEvent,
+  syncAdminAiVisibility
 } from "./admin-ai.js";
 
 const noticeEl = document.getElementById("blogAdminNotice");
@@ -942,8 +943,10 @@ if (aiBlogBundleBtn && aiBlogBundlePanel) {
 }
 
 resetComposer();
+syncAdminAiVisibility();
 onAuthStateChanged(auth, (user) => {
   if (user) {
+    syncAdminAiVisibility();
     loadAllData();
   }
 });

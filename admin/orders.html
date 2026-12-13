@@ -31,7 +31,7 @@
       <h1>Orders</h1>
     </div>
     <div class="page-header-actions">
-      <button type="button" id="syncShiprocketBtn" class="header-secondary-btn">
+      <button type="button" id="syncShiprocketBtn" class="header-secondary-btn hidden">
         Sync Shiprocket
       </button>
       <button type="button" id="openPlaceOrderBtn" class="header-primary-btn">
@@ -298,8 +298,8 @@ Custom Message
           <input type="text" id="poOrderNotes" placeholder="Custom text, gift note, delivery instruction..." />
         </div>
 
-        <label class="om-checkbox-row">
-          <input type="checkbox" id="poSyncShiprocket" checked />
+        <label id="poSyncShiprocketRow" class="om-checkbox-row hidden">
+          <input type="checkbox" id="poSyncShiprocket" />
           <span>Sync this order to Shiprocket automatically</span>
         </label>
       </div>

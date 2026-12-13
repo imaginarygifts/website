@@ -6,6 +6,27 @@
 const MAX_DIMENSION = 768;
 const MAX_IMAGES = 3;
 
+export async function syncAdminAiVisibility() {
+  try {
+    const resp = await fetch("/api/integrations/public", {
+      method: "GET",
+      cache: "no-store",
+      headers: { Accept: "application/json" }
+    });
+    const data = await resp.json().catch(() => null);
+    const enabled = Boolean(resp.ok && data?.gemini && data?.geminiAdmin);
+    if (document.body) {
+      document.body.dataset.geminiEnabled = enabled ? "true" : "false";
+    }
+    return enabled;
+  } catch {
+    if (document.body) {
+      document.body.dataset.geminiEnabled = "false";
+    }
+    return false;
+  }
+}
+
 function escapeHtml(value) {
   return String(value ?? "")
     .replace(/&/g, "&amp;")
@@ -491,6 +512,7 @@ export function createAiPanelController({
  * Wires the AI Product Copywriting controls on both Add Product and Edit Product pages.
  */
 export function initProductAiAssistant() {
+  syncAdminAiVisibility();
   const nameInput = document.getElementById("name");
   const descInput = document.getElementById("desc");
   const seoKeywordsInput = document.getElementById("seoKeywords");

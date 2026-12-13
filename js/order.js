@@ -57,6 +57,33 @@ let siteSettings = {
 
 };
 
+let integrationStatus = {
+    shiprocket: false,
+    razorpay: false,
+    whatsapp: false
+};
+
+async function loadIntegrationStatus() {
+    try {
+        const resp = await fetch("/api/integrations/public", {
+            method: "GET",
+            cache: "no-store",
+            headers: { Accept: "application/json" }
+        });
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data && typeof data === "object") {
+            integrationStatus = {
+                shiprocket: Boolean(data.shiprocket),
+                razorpay: Boolean(data.razorpay),
+                whatsapp: Boolean(data.whatsapp)
+            };
+        }
+    } catch {
+        // fail closed
+    }
+    return integrationStatus;
+}
+
 
 /*
    All checkout items.
@@ -373,7 +400,8 @@ async function loadOrder() {
 
         await Promise.all([
             loadSiteSettings(),
-            checkWhatsappApiConnected()
+            checkWhatsappApiConnected(),
+            loadIntegrationStatus()
         ]);
 
 
@@ -482,7 +510,7 @@ async function loadOrder() {
 
 
         /*
-           Calculate everything.
+           Calculate everything and initialize Shiprocket shipping quote.
         */
 
         recalcPrice();
@@ -496,6 +524,9 @@ async function loadOrder() {
         */
 
         renderCheckoutNote();
+
+        setupShippingQuoteListeners();
+        await fetchLiveShippingQuote({ silent: true });
 
 
         console.log(
@@ -980,347 +1011,273 @@ function calculateSubtotal() {
 
 
 /* ======================================================
-   SHIPPING HELPERS
+   SHIPPING HELPERS (SHIPROCKET + FREE DELIVERY)
 ====================================================== */
 
+function isProductFreeDelivery(product) {
+    return Boolean(
+        product?.freeDelivery === true ||
+        product?.shipping?.freeDelivery === true
+    );
+}
 
-/*
-   Find selected size shipping.
+function resolveItemPackageDimensions(item) {
+    const product = item?.product || {};
+    const prodDims =
+        product?.packageDimensions && typeof product.packageDimensions === "object"
+            ? product.packageDimensions
+            : {};
 
-   Supports:
-   shippingType
-   shippingAmount
-
-   on size object.
-*/
-
-function getSizeShipping(
-    item
-) {
-
-    const rawSize =
-        item.size;
-
-
-    if (!rawSize) {
-
-        return null;
-
-    }
-
-
-    const directSize =
+    const rawSize = item?.size || null;
+    const sizeName = String(
         typeof rawSize === "object"
-            ? rawSize
+            ? (rawSize?.name ?? rawSize?.value ?? rawSize?.label ?? "")
+            : (rawSize ?? "")
+    ).trim().toLowerCase();
+
+    const productSizes = product?.variants?.sizes || product?.sizes || [];
+    const matchedSize =
+        sizeName && Array.isArray(productSizes)
+            ? productSizes.find(
+                s => String(s?.name || "").trim().toLowerCase() === sizeName
+            ) || null
             : null;
 
-
-    const sizeName =
-        String(
-            typeof rawSize === "object"
-                ? (rawSize.name ?? rawSize.value ?? rawSize.label ?? "")
-                : rawSize
-        ).trim();
-
-
-    let matchedProductSize = null;
-
-    if (sizeName) {
-
-        const productSizes =
-            item.product?.variants?.sizes ||
-            item.product?.sizes ||
-            [];
-
-        if (Array.isArray(productSizes)) {
-
-            matchedProductSize =
-                productSizes.find(
-                    s =>
-                        String(s?.name || "").trim() ===
-                        sizeName
-                ) || null;
-
-        }
-
-    }
-
-
-    const sizeSource =
-        matchedProductSize || directSize;
-
-
-    if (!sizeSource) {
-
-        return null;
-
-    }
-
-
-    const type =
-        String(
-            sizeSource.shippingMode ??
-            sizeSource.shippingType ??
-            sizeSource.shipping?.type ??
-            sizeSource.shipping?.mode ??
-            directSize?.shippingMode ??
-            directSize?.shippingType ??
-            ""
-        )
-            .toLowerCase()
-            .trim();
-
-
-    /*
-       No override means common shipping.
-    */
-
-    if (!type) {
-
-        return null;
-
-    }
-
-
-    if (
-        type === "free"
-    ) {
-
-        return {
-
-            type: "free",
-
-            amount: 0
-
-        };
-
-    }
-
-
-    if (
-        type === "paid"
-    ) {
-
-        let amt =
-            Number(
-                sizeSource.shippingAmount ??
-                sizeSource.shipping?.amount ??
-                directSize?.shippingAmount ??
-                0
-            );
-
-        if (!Number.isFinite(amt)) {
-            amt = 0;
-        }
-
-        return {
-
-            type: "paid",
-
-            amount:
-                Math.max(
-                    amt,
-                    0
-                )
-
-        };
-
-    }
-
-
-    /*
-       Explicit common.
-    */
-
-    if (
-        type === "common"
-    ) {
-
-        return {
-
-            type: "common",
-
-            amount: 0
-
-        };
-
-    }
-
-
-    return null;
-
-}
-
-
-/*
-   Get product common shipping.
-*/
-
-function getProductShipping(
-    product
-) {
-
-    const shipping =
-        product?.shipping ||
-        {};
-
-
-    /*
-       Some older product structures may
-       store shippingType directly.
-    */
-
-    const type =
-        String(
-            shipping.type ??
-            shipping.mode ??
-            product.shippingType ??
-            product.shippingMode ??
-            "free"
-        )
-            .toLowerCase()
-            .trim();
-
-
-    let amount =
-        Number(
-            shipping.amount ??
-            shipping.shippingAmount ??
-            product.shippingAmount ??
-            0
-        );
-
-
-    if (
-        !Number.isFinite(
-            amount
-        )
-    ) {
-
-        amount = 0;
-
-    }
-
-
-    if (
-        type === "free"
-    ) {
-
-        return {
-
-            type: "free",
-
-            amount: 0
-
-        };
-
-    }
-
-
-    if (
-        type === "paid"
-    ) {
-
-        return {
-
-            type: "paid",
-
-            amount:
-                Math.max(
-                    amount,
-                    0
-                )
-
-        };
-
-    }
-
-
-    return {
-
-        type: "free",
-
-        amount: 0
-
+    const sizeObj = (rawSize && typeof rawSize === "object" ? rawSize : null) || matchedSize || null;
+    const sizeDims =
+        sizeObj?.packageDimensions && typeof sizeObj.packageDimensions === "object"
+            ? sizeObj.packageDimensions
+            : {};
+
+    const toPosDim = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
     };
 
+    const resolved = {
+        weight: toPosDim(sizeDims.weight ?? sizeObj?.weight ?? matchedSize?.weight ?? matchedSize?.packageDimensions?.weight ?? prodDims.weight ?? product?.packageWeight),
+        length: toPosDim(sizeDims.length ?? sizeObj?.length ?? matchedSize?.length ?? matchedSize?.packageDimensions?.length ?? prodDims.length ?? product?.packageLength),
+        breadth: toPosDim(sizeDims.breadth ?? sizeObj?.breadth ?? matchedSize?.breadth ?? matchedSize?.packageDimensions?.breadth ?? prodDims.breadth ?? product?.packageBreadth),
+        height: toPosDim(sizeDims.height ?? sizeObj?.height ?? matchedSize?.height ?? matchedSize?.packageDimensions?.height ?? prodDims.height ?? product?.packageHeight)
+    };
+
+    if (!resolved.weight && !resolved.length && !resolved.breadth && !resolved.height) {
+        return null;
+    }
+
+    return resolved;
 }
 
+let liveShippingQuote = {
+    key: "",
+    shipping: 0,
+    loading: false,
+    fetched: false,
+    serviceable: true,
+    eta: "",
+    courier: "",
+    message: ""
+};
 
-/*
-   Get shipping for one item.
-*/
+function getOrderShiprocketRequestParams() {
+    let totalWeight = 0;
+    let maxLength = 0;
+    let maxBreadth = 0;
+    let sumHeight = 0;
+    let hasNonFree = false;
 
-function getItemShipping(
-    item
-) {
+    orderItems.forEach(item => {
+        if (isProductFreeDelivery(item.product)) return;
+        hasNonFree = true;
+        const qty = Math.max(1, Number(item.quantity || 1));
+        const dims = resolveItemPackageDimensions(item) || {};
+        totalWeight += (dims.weight || 0.5) * qty;
+        maxLength = Math.max(maxLength, dims.length || 15);
+        maxBreadth = Math.max(maxBreadth, dims.breadth || 12);
+        sumHeight += (dims.height || 10) * qty;
+    });
 
-    const product =
-        item.product ||
-        {};
+    const isCod = selectedPaymentMode === "cod";
+    return {
+        hasNonFree,
+        weight: Math.round(Math.max(0.05, totalWeight) * 100) / 100,
+        length: Math.round(Math.max(1, maxLength) * 100) / 100,
+        breadth: Math.round(Math.max(1, maxBreadth) * 100) / 100,
+        height: Math.round(Math.max(1, Math.min(300, sumHeight)) * 100) / 100,
+        cod: isCod ? 1 : 0
+    };
+}
 
+function getOrderShippingQuoteKey(pin, params) {
+    return `${String(pin || "").replace(/\D/g, "")}:${params.cod}:${params.weight}:${params.length}x${params.breadth}x${params.height}`;
+}
 
-    const sizeShipping =
-        getSizeShipping(
-            item
-        );
+function getLiveShippingDisplayText(amountValue) {
+    if (!integrationStatus.shiprocket) {
+        return "FREE";
+    }
+    const params = getOrderShiprocketRequestParams();
+    if (calculateFreeShipping()) {
+        return "FREE";
+    }
+    if (!params.hasNonFree) {
+        return "FREE";
+    }
+    if (liveShippingQuote.loading) {
+        return "Calculating...";
+    }
+    if (!liveShippingQuote.fetched) {
+        return "Enter pincode";
+    }
+    if (!liveShippingQuote.serviceable) {
+        return "Unavailable";
+    }
+    if (amountValue <= 0) {
+        return "FREE";
+    }
+    return "₹" + formatMoney(amountValue);
+}
 
+let shippingQuoteListenersAttached = false;
+function setupShippingQuoteListeners() {
+    if (shippingQuoteListenersAttached) return;
+    shippingQuoteListenersAttached = true;
 
-    /*
-       Size has FREE
-    */
+    const pinInput = document.getElementById("custPincode");
+    if (!pinInput) return;
 
-    if (
-        sizeShipping?.type ===
-        "free"
-    ) {
+    try {
+        const savedPin = localStorage.getItem("lastDeliveryPincode") || "";
+        if (!pinInput.value.trim() && /^\d{6}$/.test(savedPin)) {
+            pinInput.value = savedPin;
+        }
+    } catch {
+        // ignore
+    }
 
+    const onPinChange = () => {
+        const cleanPin = String(pinInput.value || "").replace(/\D/g, "").slice(0, 6);
+        if (pinInput.value !== cleanPin) {
+            pinInput.value = cleanPin;
+        }
+        if (/^\d{6}$/.test(cleanPin)) {
+            fetchLiveShippingQuote({ silent: true });
+        } else {
+            liveShippingQuote = {
+                ...liveShippingQuote,
+                key: "",
+                shipping: 0,
+                loading: false,
+                fetched: false,
+                serviceable: true
+            };
+            recalcPrice();
+            updateAdvancePaymentInfo();
+        }
+    };
+
+    pinInput.addEventListener("input", onPinChange);
+    pinInput.addEventListener("change", onPinChange);
+}
+
+async function fetchLiveShippingQuote({ force = false, silent = false } = {}) {
+    const params = getOrderShiprocketRequestParams();
+    if (!integrationStatus.shiprocket || !params.hasNonFree) {
+        liveShippingQuote = {
+            key: "free",
+            shipping: 0,
+            loading: false,
+            fetched: true,
+            serviceable: true,
+            eta: "",
+            courier: "",
+            message: ""
+        };
+        recalcPrice();
+        updateAdvancePaymentInfo();
         return 0;
-
     }
 
-
-    /*
-       Size has custom paid shipping
-    */
-
-    if (
-        sizeShipping?.type ===
-        "paid"
-    ) {
-
-        return Math.max(
-            Number(
-                sizeShipping.amount ||
-                0
-            ),
-            0
-        );
-
+    const pinInput = document.getElementById("custPincode");
+    const cleanPin = String(pinInput?.value || "").replace(/\D/g, "").slice(0, 6);
+    if (!/^\d{6}$/.test(cleanPin)) {
+        liveShippingQuote = {
+            ...liveShippingQuote,
+            key: "",
+            shipping: 0,
+            loading: false,
+            fetched: false
+        };
+        recalcPrice();
+        return 0;
     }
 
+    const reqKey = getOrderShippingQuoteKey(cleanPin, params);
+    if (!force && liveShippingQuote.fetched && liveShippingQuote.key === reqKey) {
+        return liveShippingQuote.shipping;
+    }
 
-    /*
-       Size = common
-       or no size override.
+    liveShippingQuote.loading = true;
+    recalcPrice();
 
-       Use common product shipping.
-    */
+    try {
+        const qs = new URLSearchParams({
+            pincode: cleanPin,
+            weight: String(params.weight),
+            length: String(params.length),
+            breadth: String(params.breadth),
+            height: String(params.height),
+            cod: String(params.cod)
+        });
+        const resp = await fetch(`/api/shiprocket/serviceability?${qs.toString()}`, {
+            method: "GET",
+            headers: { "Accept": "application/json" }
+        });
+        const data = await resp.json().catch(() => null);
 
-    const commonShipping =
-        getProductShipping(
-            product
-        );
+        if (resp.ok && data?.serviceable) {
+            const charge = Math.max(0, Math.round(Number(data.shippingCharge || 0)));
+            try {
+                localStorage.setItem("lastDeliveryPincode", cleanPin);
+            } catch {
+                // ignore
+            }
+            liveShippingQuote = {
+                key: reqKey,
+                shipping: charge,
+                loading: false,
+                fetched: true,
+                serviceable: true,
+                eta: data.estimatedDeliveryDate || "",
+                courier: data.recommendedCourier || data.fastestCourier || "",
+                message: ""
+            };
+        } else {
+            liveShippingQuote = {
+                key: reqKey,
+                shipping: 0,
+                loading: false,
+                fetched: true,
+                serviceable: Boolean(data?.configured === false),
+                eta: "",
+                courier: "",
+                message: data?.message || ""
+            };
+            if (!silent && data && data.configured && data.serviceable === false) {
+                console.warn("Shiprocket pincode unserviceable:", data.message);
+            }
+        }
+    } catch {
+        liveShippingQuote = {
+            ...liveShippingQuote,
+            loading: false,
+            fetched: false
+        };
+    }
 
-
-    return Math.max(
-        Number(
-            commonShipping.amount ||
-            0
-        ),
-        0
-    );
-
+    recalcPrice();
+    updateAdvancePaymentInfo();
+    return liveShippingQuote.shipping;
 }
 
 
@@ -1329,47 +1286,35 @@ function getItemShipping(
 ====================================================== */
 
 function calculateOriginalShipping() {
+    const params = getOrderShiprocketRequestParams();
 
-    originalShipping = 0;
+    if (!params.hasNonFree || !liveShippingQuote.fetched) {
+        originalShipping = 0;
+        orderItems.forEach(item => {
+            item.originalShipping = 0;
+        });
+        return;
+    }
 
+    originalShipping = Math.max(0, Math.round(Number(liveShippingQuote.shipping || 0) * 100) / 100);
 
-    orderItems.forEach(
-        item => {
+    const nonFreeSubtotal = orderItems.reduce((sum, item) => {
+        if (isProductFreeDelivery(item.product)) return sum;
+        return sum + Math.max(0, Number(item.calculatedSubtotal || 0));
+    }, 0);
 
-            const unitShipping =
-                getItemShipping(
-                    item
-                );
+    const nonFreeCount = orderItems.filter(it => !isProductFreeDelivery(it.product)).length;
 
-
-            const quantity =
-                Math.max(
-                    Number(
-                        item.quantity ||
-                        1
-                    ),
-                    1
-                );
-
-
-            item.originalShipping =
-                unitShipping *
-                quantity;
-
-
-            originalShipping +=
-                item.originalShipping;
-
+    orderItems.forEach(item => {
+        if (isProductFreeDelivery(item.product)) {
+            item.originalShipping = 0;
+            return;
         }
-    );
-
-
-    originalShipping =
-        Math.round(
-            originalShipping *
-            100
-        ) / 100;
-
+        const share = nonFreeSubtotal > 0
+            ? Math.max(0, Number(item.calculatedSubtotal || 0)) / nonFreeSubtotal
+            : (nonFreeCount > 0 ? 1 / nonFreeCount : 0);
+        item.originalShipping = Math.round(originalShipping * share * 100) / 100;
+    });
 }
 
 
@@ -2045,14 +1990,7 @@ function recalcPrice() {
     if (shippingElement) {
 
         shippingElement.innerText =
-            shippingAmount === 0
-                ?
-                "FREE"
-                :
-                "₹" +
-                formatMoney(
-                    shippingAmount
-                );
+            getLiveShippingDisplayText(shippingAmount);
 
     }
 
@@ -2064,14 +2002,12 @@ function recalcPrice() {
 
     if (summaryShippingEl) {
 
-        if (shippingAmount === 0 && originalShipping > 0) {
+        if (shippingAmount === 0 && originalShipping > 0 && calculateFreeShipping()) {
             summaryShippingEl.innerHTML =
                 `<span style="text-decoration:line-through;opacity:0.6;margin-right:6px;">₹${formatMoney(originalShipping)}</span>FREE`;
-        } else if (shippingAmount === 0) {
-            summaryShippingEl.textContent = "FREE";
         } else {
             summaryShippingEl.textContent =
-                "₹" + formatMoney(shippingAmount);
+                getLiveShippingDisplayText(shippingAmount);
         }
 
     }
@@ -2397,13 +2333,6 @@ function renderSummary() {
                 );
 
 
-            const itemShipping =
-                Number(
-                    item.originalShipping ||
-                    0
-                );
-
-
             const wrapper =
                 document.createElement(
                     "div"
@@ -2603,15 +2532,11 @@ function renderSummary() {
 
                 <div>
 
-                    Shipping:
+                    Delivery:
                     ${
-                        itemShipping > 0
-                            ?
-                            `₹${formatMoney(
-                                itemShipping
-                            )}`
-                            :
-                            "FREE"
+                        isProductFreeDelivery(product)
+                            ? "FREE"
+                            : "Shiprocket (by pincode)"
                     }
 
                 </div>
@@ -2678,15 +2603,7 @@ function renderSummary() {
         </b>
 
         <span id="summaryTotalShipping">
-            ${
-                originalShipping > 0
-                    ?
-                    `₹${formatMoney(
-                        originalShipping
-                    )}`
-                    :
-                    "FREE"
-            }
+            ${escapeHtml(getLiveShippingDisplayText(shippingAmount))}
         </span>
 
     `;
@@ -2716,9 +2633,14 @@ function setupPaymentModes() {
        your existing product payment settings.
     */
 
+    const razorpayReady = Boolean(
+        integrationStatus.razorpay &&
+        siteSettings.razorpayKeyId
+    );
+
     const modes = {
 
-        online: orderItems.some(
+        online: razorpayReady && orderItems.some(
             item =>
                 item.product
                     ?.paymentSettings
@@ -2734,7 +2656,7 @@ function setupPaymentModes() {
                     ?.enabled
         ),
 
-        advance: orderItems.some(
+        advance: razorpayReady && orderItems.some(
             item =>
                 item.product
                     ?.paymentSettings
@@ -2743,6 +2665,10 @@ function setupPaymentModes() {
         )
 
     };
+
+    if (!modes.online && !modes.cod && !modes.advance) {
+        modes.cod = true;
+    }
 
 
     const onlineLabel =
@@ -2886,6 +2812,9 @@ function setupPaymentModes() {
 
 
                         await loadCoupons();
+
+
+                        await fetchLiveShippingQuote({ silent: true });
 
 
                         recalcPrice();
@@ -4331,20 +4260,7 @@ async function saveOrder(
                     {};
 
 
-                const dims =
-                    product.packageDimensions && typeof product.packageDimensions === "object"
-                        ? product.packageDimensions
-                        : {};
-                const toPosDim = (v) => {
-                    const n = Number(v);
-                    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
-                };
-                const itemPackageDimensions = {
-                    weight: toPosDim(dims.weight ?? product.packageWeight),
-                    length: toPosDim(dims.length ?? product.packageLength),
-                    breadth: toPosDim(dims.breadth ?? product.packageBreadth),
-                    height: toPosDim(dims.height ?? product.packageHeight)
-                };
+                const itemPackageDimensions = resolveItemPackageDimensions(item);
 
                 return {
 
@@ -5148,6 +5064,12 @@ async function() {
 
         orderSubmitting =
             true;
+
+        if (integrationStatus.shiprocket && getOrderShiprocketRequestParams().hasNonFree && !calculateFreeShipping()) {
+            await fetchLiveShippingQuote({ force: true, silent: true });
+            recalcPrice();
+            updateAdvancePaymentInfo();
+        }
 
 
         /*

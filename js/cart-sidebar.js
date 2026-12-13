@@ -25,6 +25,8 @@ import {
     removeCartItem
 } from "./cart.js";
 
+import { getIntegrationStatus } from "./site-settings.js";
+
 
 /* ============================================================
    SITE SETTINGS
@@ -48,6 +50,24 @@ let cartSubtotalElement = null;
 let cartShippingElement = null;
 let cartTotalElement = null;
 let cartWhatsAppFormOverlay = null;
+
+let integrationStatus = {
+    shiprocket: false,
+    razorpay: false,
+    gemini: false,
+    geminiStorefrontChat: false,
+    geminiAdmin: false,
+    whatsapp: false
+};
+
+async function syncCartIntegrationStatus() {
+    try {
+        integrationStatus = await getIntegrationStatus();
+    } catch {
+        // keep current
+    }
+    return integrationStatus;
+}
 
 
 /* ============================================================
@@ -297,215 +317,223 @@ function getConfigurationHtml(item) {
    SHIPPING
    ============================================================ */
 
-function getCommonProductShipping(product) {
-
-    const shipping =
-        product?.shipping || {};
-
-    let type =
-        shipping.type ??
-        shipping.mode ??
-        shipping.shippingType ??
-        shipping.shippingMode ??
-        product?.shippingType ??
-        product?.shippingMode ??
-        "free";
-
-    let amount =
-        Number(
-            shipping.amount ??
-            shipping.shippingAmount ??
-            product?.shippingAmount ??
-            0
-        );
-
-    if (!Number.isFinite(amount)) {
-        amount = 0;
-    }
-
-    type =
-        String(
-            type || "free"
-        )
-            .toLowerCase()
-            .trim();
-
-
-    if (type === "common") {
-
-        type =
-            amount > 0
-                ? "paid"
-                : "free";
-    }
-
-
-    if (type !== "paid") {
-        amount = 0;
-    }
-
-
-    return {
-        type,
-
-        amount:
-            Math.max(
-                0,
-                amount
-            )
-    };
+function isProductFreeDelivery(product) {
+    return Boolean(
+        product?.freeDelivery === true ||
+        product?.shipping?.freeDelivery === true
+    );
 }
 
+function resolveCartItemPackageDimensions(item) {
+    const product = getProductSnapshot(item);
+    const prodDims =
+        product?.packageDimensions && typeof product.packageDimensions === "object"
+            ? product.packageDimensions
+            : {};
 
-function getSelectedSizeShipping(item) {
-
-    const product =
-        getProductSnapshot(item);
-
-    const selectedSizeName =
-        getSizeValue(item);
-
+    const selectedSizeName = String(getSizeValue(item) || "").trim().toLowerCase();
     const directSize =
         item?.size && typeof item.size === "object"
             ? item.size
             : null;
+    const prodSizes = product?.variants?.sizes || product?.sizes || [];
+    const matchedSize =
+        selectedSizeName && Array.isArray(prodSizes)
+            ? prodSizes.find(
+                s => String(s?.name || "").trim().toLowerCase() === selectedSizeName
+            ) || null
+            : null;
 
-    let selectedSize = null;
+    const sizeObj = directSize || matchedSize || null;
+    const sizeDims =
+        sizeObj?.packageDimensions && typeof sizeObj.packageDimensions === "object"
+            ? sizeObj.packageDimensions
+            : {};
 
-    if (selectedSizeName) {
+    const toPos = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+    };
 
-        const sizes =
-            product?.variants?.sizes ||
-            product?.sizes ||
-            [];
+    const resolved = {
+        weight: toPos(sizeDims.weight ?? sizeObj?.weight ?? matchedSize?.weight ?? matchedSize?.packageDimensions?.weight ?? prodDims.weight ?? product?.packageWeight),
+        length: toPos(sizeDims.length ?? sizeObj?.length ?? matchedSize?.length ?? matchedSize?.packageDimensions?.length ?? prodDims.length ?? product?.packageLength),
+        breadth: toPos(sizeDims.breadth ?? sizeObj?.breadth ?? matchedSize?.breadth ?? matchedSize?.packageDimensions?.breadth ?? prodDims.breadth ?? product?.packageBreadth),
+        height: toPos(sizeDims.height ?? sizeObj?.height ?? matchedSize?.height ?? matchedSize?.packageDimensions?.height ?? prodDims.height ?? product?.packageHeight)
+    };
 
-        if (Array.isArray(sizes)) {
-
-            selectedSize =
-                sizes.find(size =>
-                    String(
-                        size?.name || ""
-                    ).trim() ===
-                    selectedSizeName
-                ) || null;
-        }
-    }
-
-    const sizeSource =
-        selectedSize || directSize;
-
-    if (!sizeSource) {
+    if (!resolved.weight && !resolved.length && !resolved.breadth && !resolved.height) {
         return null;
     }
 
-    const type =
-        String(
-            sizeSource.shippingMode ??
-            sizeSource.shippingType ??
-            sizeSource.shipping?.type ??
-            sizeSource.shipping?.mode ??
-            directSize?.shippingMode ??
-            directSize?.shippingType ??
-            "common"
-        )
-            .toLowerCase()
-            .trim();
-
-
-    let amount =
-        Number(
-            sizeSource.shippingAmount ??
-            sizeSource.shipping?.amount ??
-            directSize?.shippingAmount ??
-            0
-        );
-
-    if (!Number.isFinite(amount)) {
-        amount = 0;
-    }
-
-
-    if (type === "free") {
-
-        return {
-            type: "free",
-            amount: 0
-        };
-    }
-
-
-    if (type === "paid") {
-
-        return {
-            type: "paid",
-
-            amount:
-                Math.max(
-                    0,
-                    amount
-                )
-        };
-    }
-
-
-    return null;
+    return resolved;
 }
 
+function hasNonFreeCartItems(items = getCartItems()) {
+    return items.some(item => !isProductFreeDelivery(getProductSnapshot(item)));
+}
 
-function getCartItemShipping(item) {
+function getCartShiprocketParams(items = getCartItems()) {
+    let totalWeight = 0;
+    let maxLength = 0;
+    let maxBreadth = 0;
+    let sumHeight = 0;
+    let hasNonFree = false;
 
-    const quantity =
-        Math.max(
-            1,
-            Number(
-                item?.quantity || 1
-            )
-        );
-
-
-    const sizeShipping =
-        getSelectedSizeShipping(item);
-
-
-    if (sizeShipping) {
-
-        return (
-            sizeShipping.amount *
-            quantity
-        );
+    for (const item of items) {
+        const prod = getProductSnapshot(item);
+        if (isProductFreeDelivery(prod)) continue;
+        hasNonFree = true;
+        const qty = Math.max(1, Number(item?.quantity || 1));
+        const d = resolveCartItemPackageDimensions(item) || {};
+        totalWeight += (d.weight || 0.5) * qty;
+        maxLength = Math.max(maxLength, d.length || 15);
+        maxBreadth = Math.max(maxBreadth, d.breadth || 12);
+        sumHeight += (d.height || 10) * qty;
     }
 
+    return {
+        hasNonFree,
+        weight: Math.round(Math.max(0.05, totalWeight) * 100) / 100,
+        length: Math.round(Math.max(1, maxLength) * 100) / 100,
+        breadth: Math.round(Math.max(1, maxBreadth) * 100) / 100,
+        height: Math.round(Math.max(1, Math.min(300, sumHeight)) * 100) / 100
+    };
+}
 
-    const commonShipping =
-        getCommonProductShipping(
-            getProductSnapshot(item)
-        );
+let cartShiprocketQuote = {
+    key: "",
+    charge: 0,
+    ready: false,
+    serviceable: true,
+    eta: "",
+    message: ""
+};
 
+function getCartQuoteKey(pin, items = getCartItems()) {
+    const sig = items.map(it => `${getProductId(it)}:${getSizeValue(it)}:${Number(it?.quantity || 1)}`).join("|");
+    return `${String(pin || "").replace(/\D/g, "")}::${sig}`;
+}
 
-    return (
-        commonShipping.amount *
-        quantity
-    );
+async function fetchCartShiprocketQuote(pincode, items = getCartItems()) {
+    const cleanPin = String(pincode || "").replace(/\D/g, "").slice(0, 6);
+    await syncCartIntegrationStatus();
+    if (!integrationStatus.shiprocket) {
+        cartShiprocketQuote = {
+            key: "",
+            charge: 0,
+            ready: false,
+            serviceable: true,
+            eta: "",
+            message: ""
+        };
+        return cartShiprocketQuote;
+    }
+
+    const params = getCartShiprocketParams(items);
+    if (!params.hasNonFree) {
+        cartShiprocketQuote = {
+            key: getCartQuoteKey(cleanPin, items),
+            charge: 0,
+            ready: true,
+            serviceable: true,
+            eta: "",
+            message: "Free delivery on all items"
+        };
+        return cartShiprocketQuote;
+    }
+
+    if (!/^\d{6}$/.test(cleanPin)) {
+        return { key: "", charge: 0, ready: false, serviceable: true, eta: "", message: "" };
+    }
+
+    const key = getCartQuoteKey(cleanPin, items);
+    if (cartShiprocketQuote.key === key && cartShiprocketQuote.ready) {
+        return cartShiprocketQuote;
+    }
+
+    const qs = new URLSearchParams({
+        pincode: cleanPin,
+        weight: String(params.weight),
+        length: String(params.length),
+        breadth: String(params.breadth),
+        height: String(params.height),
+        cod: "0"
+    });
+
+    const resp = await fetch(`/api/shiprocket/serviceability?${qs.toString()}`, {
+        method: "GET",
+        headers: { "Accept": "application/json" }
+    });
+    const data = await resp.json().catch(() => null);
+    if (resp.ok && data?.serviceable) {
+        const charge = Math.max(0, Math.round(Number(data.shippingCharge || 0)));
+        const eta = data.estimatedDeliveryDate
+            ? `Est. ${data.estimatedDeliveryDate}`
+            : data.estimatedDaysMin
+                ? `${data.estimatedDaysMin}${data.estimatedDaysMax && data.estimatedDaysMax > data.estimatedDaysMin ? `–${data.estimatedDaysMax}` : ""} days`
+                : "";
+        cartShiprocketQuote = {
+            key,
+            charge,
+            ready: true,
+            serviceable: true,
+            eta,
+            message: charge > 0 ? `Shiprocket Shipping: ₹${charge}${eta ? ` (${eta})` : ""}` : `Delivery available${eta ? ` (${eta})` : ""}`
+        };
+        try {
+            localStorage.setItem("lastDeliveryPincode", cleanPin);
+        } catch {
+            // ignore
+        }
+        return cartShiprocketQuote;
+    }
+
+    cartShiprocketQuote = {
+        key: "",
+        charge: 0,
+        ready: false,
+        serviceable: false,
+        eta: "",
+        message: data?.message || "Delivery rate unavailable for this pincode right now."
+    };
+    return cartShiprocketQuote;
+}
+
+function getCartItemShipping(item) {
+    return 0;
 }
 
 
 function calculateCartTotals(
-    items = getCartItems()
+    items = getCartItems(),
+    liveShippingOverride = null
 ) {
 
     let subtotal = 0;
-    let shipping = 0;
-
 
     items.forEach(item => {
-
         subtotal +=
             getCartItemTotal(item);
-
-        shipping +=
-            getCartItemShipping(item);
     });
 
+    const hasNonFree = integrationStatus.shiprocket && hasNonFreeCartItems(items);
+    let shipping = 0;
+
+    if (hasNonFree) {
+        if (typeof liveShippingOverride === "number" && Number.isFinite(liveShippingOverride)) {
+            shipping = Math.max(0, liveShippingOverride);
+        } else {
+            const activePin = String(
+                document.getElementById("cartCustomerPincode")?.value ||
+                localStorage.getItem("lastDeliveryPincode") ||
+                ""
+            ).replace(/\D/g, "");
+            if (/^\d{6}$/.test(activePin) && cartShiprocketQuote.ready && cartShiprocketQuote.key === getCartQuoteKey(activePin, items)) {
+                shipping = cartShiprocketQuote.charge;
+            }
+        }
+    }
 
     return {
 
@@ -520,6 +548,16 @@ function calculateCartTotals(
                 0,
                 shipping
             ),
+
+        hasNonFree,
+
+        hasLiveShipping:
+            !hasNonFree ||
+            (typeof liveShippingOverride === "number" && Number.isFinite(liveShippingOverride)) ||
+            (cartShiprocketQuote.ready && cartShiprocketQuote.key === getCartQuoteKey(
+                String(document.getElementById("cartCustomerPincode")?.value || localStorage.getItem("lastDeliveryPincode") || "").replace(/\D/g, ""),
+                items
+            )),
 
         total:
             Math.max(
@@ -1058,9 +1096,9 @@ function renderCartSidebar() {
                             <div class="cart-item-shipping">
 
                                 ${
-                                    shipping <= 0
-                                        ? "Free Shipping"
-                                        : `Shipping: ₹${formatMoney(shipping)}`
+                                    isProductFreeDelivery(getProductSnapshot(item))
+                                        ? "Free Delivery"
+                                        : (integrationStatus.shiprocket ? "Shiprocket Delivery" : "Standard Delivery")
                                 }
 
                             </div>
@@ -1084,11 +1122,13 @@ function renderCartSidebar() {
 
 
     cartShippingElement.textContent =
-        totals.shipping <= 0
+        !totals.hasNonFree
             ? "FREE"
-            : `₹${formatMoney(
-                totals.shipping
-            )}`;
+            : !totals.hasLiveShipping
+                ? "At checkout"
+                : totals.shipping <= 0
+                    ? "FREE"
+                    : `₹${formatMoney(totals.shipping)}`;
 
 
     cartTotalElement.textContent =
@@ -1202,6 +1242,10 @@ function openCartSidebar() {
 
     renderCartSidebar();
 
+    syncCartIntegrationStatus().then(() => {
+        renderCartSidebar();
+    }).catch(() => {});
+
 
     document.body.classList.add(
         "cart-sidebar-open"
@@ -1296,14 +1340,16 @@ async function loadSiteSettings() {
 
     try {
 
-        const snapshot =
-            await getDoc(
+        const [snapshot] = await Promise.all([
+            getDoc(
                 doc(
                     db,
                     "settings",
                     "general"
                 )
-            );
+            ),
+            syncCartIntegrationStatus()
+        ]);
 
 
         if (snapshot.exists()) {
@@ -1578,6 +1624,11 @@ function createCartWhatsAppForm() {
                         required
                     >
 
+                    <div
+                        id="cartWhatsAppShippingStatus"
+                        style="margin-top:6px;font-size:12px;color:#a5b4fc;min-height:16px;"
+                    ></div>
+
                 </div>
 
 
@@ -1633,6 +1684,34 @@ function createCartWhatsAppForm() {
     );
 
 
+    const pinInputEl = document.getElementById("cartCustomerPincode");
+    pinInputEl?.addEventListener("input", async () => {
+        pinInputEl.value = pinInputEl.value.replace(/\D/g, "").slice(0, 6);
+        const statusEl = document.getElementById("cartWhatsAppShippingStatus");
+        if (!integrationStatus.shiprocket) {
+            if (statusEl) statusEl.textContent = "";
+            return;
+        }
+        const items = getCartItems();
+        if (!hasNonFreeCartItems(items)) {
+            if (statusEl) statusEl.textContent = "Delivery: FREE";
+            return;
+        }
+        if (pinInputEl.value.length === 6) {
+            if (statusEl) statusEl.textContent = "Checking Shiprocket shipping rate...";
+            try {
+                const quote = await fetchCartShiprocketQuote(pinInputEl.value, items);
+                if (statusEl) statusEl.textContent = quote.message || "";
+                renderCartSidebar();
+            } catch {
+                if (statusEl) statusEl.textContent = "Shipping rate will be confirmed shortly.";
+            }
+        } else if (statusEl) {
+            statusEl.textContent = "Enter 6-digit pincode to calculate Shiprocket shipping.";
+        }
+    });
+
+
     document
         .getElementById(
             "cartWhatsAppForm"
@@ -1661,12 +1740,40 @@ async function openCartWhatsAppForm() {
 
     createCartWhatsAppForm();
 
-    const submitBtn = document.getElementById("cartWhatsAppSubmitButton");
-    const connected = await isCartWhatsappApiConnected();
+    const [connected] = await Promise.all([
+        isCartWhatsappApiConnected(),
+        syncCartIntegrationStatus()
+    ]);
     if (submitBtn) {
         submitBtn.innerHTML = connected
             ? `<span>Place Order</span><i class="fa-solid fa-check"></i>`
             : `<span>Continue to WhatsApp</span><i class="fa-brands fa-whatsapp"></i>`;
+    }
+
+    const pinInputEl = document.getElementById("cartCustomerPincode");
+    const statusEl = document.getElementById("cartWhatsAppShippingStatus");
+    try {
+        const savedPin = localStorage.getItem("lastDeliveryPincode") || "";
+        if (pinInputEl && !pinInputEl.value && /^\d{6}$/.test(savedPin)) {
+            pinInputEl.value = savedPin;
+        }
+    } catch {
+        // ignore
+    }
+
+    const items = getCartItems();
+    if (!integrationStatus.shiprocket) {
+        if (statusEl) statusEl.textContent = "";
+    } else if (!hasNonFreeCartItems(items)) {
+        if (statusEl) statusEl.textContent = "Delivery: FREE";
+    } else if (pinInputEl && /^\d{6}$/.test(pinInputEl.value)) {
+        if (statusEl) statusEl.textContent = "Checking Shiprocket shipping rate...";
+        fetchCartShiprocketQuote(pinInputEl.value, items).then(q => {
+            if (statusEl) statusEl.textContent = q.message || "";
+            renderCartSidebar();
+        }).catch(() => {});
+    } else if (statusEl) {
+        statusEl.textContent = "Enter 6-digit pincode to calculate Shiprocket shipping.";
     }
 
     cartWhatsAppFormOverlay?.classList.add(
@@ -1814,9 +1921,14 @@ async function checkoutFromCart() {
 
         await loadSiteSettings();
 
+        const razorpayReady = Boolean(
+            integrationStatus.razorpay &&
+            siteSettings.razorpayKeyId
+        );
 
         if (
-            siteSettings.orderButton === "buyNow"
+            siteSettings.orderButton === "buyNow" &&
+            razorpayReady
         ) {
 
             const checkoutItems =
@@ -2118,10 +2230,10 @@ function buildWhatsAppProductBlock(
 
 
     block +=
-        `Shipping: ${
-            shipping <= 0
+        `Delivery: ${
+            isProductFreeDelivery(getProductSnapshot(item))
                 ? "FREE"
-                : `₹${formatMoney(shipping)}`
+                : (integrationStatus.shiprocket ? "Shiprocket" : "Standard")
         }\n`;
 
 
@@ -2575,21 +2687,7 @@ function buildOrderItems(items) {
                         shipping
                     ),
 
-                packageDimensions: (() => {
-                    const dims = product?.packageDimensions && typeof product.packageDimensions === "object"
-                        ? product.packageDimensions
-                        : {};
-                    const w = Number(dims.weight ?? product?.packageWeight);
-                    const l = Number(dims.length ?? product?.packageLength);
-                    const b = Number(dims.breadth ?? product?.packageBreadth);
-                    const h = Number(dims.height ?? product?.packageHeight);
-                    return {
-                        weight: Number.isFinite(w) && w > 0 ? Math.round(w * 100) / 100 : null,
-                        length: Number.isFinite(l) && l > 0 ? Math.round(l * 100) / 100 : null,
-                        breadth: Number.isFinite(b) && b > 0 ? Math.round(b * 100) / 100 : null,
-                        height: Number.isFinite(h) && h > 0 ? Math.round(h * 100) / 100 : null
-                    };
-                })(),
+                packageDimensions: resolveCartItemPackageDimensions(item),
 
                 productLink:
                     productId
@@ -2907,9 +3005,20 @@ async function submitCartWhatsAppForm(
         }
 
 
+        let liveShipping = 0;
+        if (integrationStatus.shiprocket && hasNonFreeCartItems(items)) {
+            try {
+                const quote = await fetchCartShiprocketQuote(customer.pincode, items);
+                liveShipping = Number(quote?.charge || 0);
+            } catch {
+                liveShipping = 0;
+            }
+        }
+
         const totals =
             calculateCartTotals(
-                items
+                items,
+                liveShipping
             );
 
         const created = await saveCartOrder(
