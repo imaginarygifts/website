@@ -110,11 +110,19 @@ export function sanitizeImages(rawImages: unknown): AiImageInput[] {
   return valid;
 }
 
-function getGenAiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
+export interface GeminiIntegrationOverride {
+  enabled?: boolean;
+  apiKey?: string;
+  model?: string;
+  enableAdminCopywriter?: boolean;
+  enableStorefrontChat?: boolean;
+}
+
+function getGenAiClient(apiKeyOverride?: string): GoogleGenAI {
+  const apiKey = apiKeyOverride?.trim() || process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     const err = new Error(
-      'Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.'
+      'Gemini API key is not configured on the server. Add it in Admin > API Integrations or GEMINI_API_KEY.'
     ) as Error & { status?: number };
     err.status = 503;
     throw err;
@@ -380,7 +388,21 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
   };
 }
 
-export async function generateAdminAiCopy(rawRequest: AiGenerateRequest): Promise<AiGenerateResult> {
+export async function generateAdminAiCopy(
+  rawRequest: AiGenerateRequest,
+  geminiOverride?: GeminiIntegrationOverride
+): Promise<AiGenerateResult> {
+  if (geminiOverride && geminiOverride.enabled === false) {
+    const err = new Error('Gemini AI integration is disabled in API Integrations.') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+  if (geminiOverride && geminiOverride.enableAdminCopywriter === false) {
+    const err = new Error('Admin AI copywriter is disabled in API Integrations.') as Error & { status?: number };
+    err.status = 403;
+    throw err;
+  }
+
   const validModes: AiGenerateMode[] = [
     'product-title',
     'product-description',
@@ -414,7 +436,7 @@ export async function generateAdminAiCopy(rawRequest: AiGenerateRequest): Promis
     throw err;
   }
 
-  const ai = getGenAiClient();
+  const ai = getGenAiClient(geminiOverride?.apiKey);
   const { systemInstruction, userPrompt, responseSchema } = buildPromptAndSchema(
     rawRequest,
     images.length
@@ -431,11 +453,13 @@ export async function generateAdminAiCopy(rawRequest: AiGenerateRequest): Promis
   }
   parts.push({ text: userPrompt });
 
+  const activeModel = geminiOverride?.model?.trim() || GEMINI_MODEL;
+
   let lastError: unknown = null;
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
       const response = await ai.models.generateContent({
-        model: GEMINI_MODEL,
+        model: activeModel,
         contents: { parts },
         config: {
           systemInstruction,
@@ -824,8 +848,14 @@ function selectRelevantProducts(
 
 export async function generateStorefrontChatReply(
   rawReq: StorefrontChatRequest,
-  snapshot: StorefrontSnapshot
+  snapshot: StorefrontSnapshot,
+  geminiOverride?: GeminiIntegrationOverride
 ): Promise<StorefrontChatResponse> {
+  if (geminiOverride && (geminiOverride.enabled === false || geminiOverride.enableStorefrontChat === false)) {
+    const err = new Error('Storefront AI assistant is currently disabled.') as Error & { status?: number };
+    err.status = 503;
+    throw err;
+  }
   const message = cleanString(rawReq?.message, 600);
   if (!message) {
     const err = new Error('Please type a question first.') as Error & { status?: number };
@@ -994,10 +1024,11 @@ export async function generateStorefrontChatReply(
     required: ['reply', 'recommendedProductIds', 'followUpQuestions'],
   };
 
-  const ai = getGenAiClient();
+  const ai = getGenAiClient(geminiOverride?.apiKey);
+  const primaryModel = geminiOverride?.model?.trim() || GEMINI_MODEL;
 
   const modelsToTry = [
-    { model: GEMINI_MODEL, useThinking: true },
+    { model: primaryModel, useThinking: !primaryModel.includes('lite') },
     { model: GEMINI_FALLBACK_MODEL, useThinking: false },
   ];
 

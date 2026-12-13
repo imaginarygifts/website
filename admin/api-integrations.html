@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>API Integrations — Imaginary Gifts Admin</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../css/admin-sidebar.css">
+  <link rel="stylesheet" href="../css/admin-suite.css">
+  <link rel="stylesheet" href="../css/api-integrations.css">
+</head>
+<body>
+
+<header class="suite-topbar">
+  <div class="suite-topbar-left">
+    <button type="button" class="admin-hamburger-btn" data-admin-menu-toggle aria-label="Open menu">
+      <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <line x1="3" y1="6" x2="21" y2="6"></line>
+        <line x1="3" y1="12" x2="21" y2="12"></line>
+        <line x1="3" y1="18" x2="21" y2="18"></line>
+      </svg>
+    </button>
+    <div class="suite-page-heading">
+      <h1 class="suite-page-title">API Integrations</h1>
+      <span class="suite-page-subtitle">Required credentials for Razorpay, Gemini, Shiprocket, Firebase &amp; WhatsApp protected by Admin ID &amp; Password verification</span>
+    </div>
+  </div>
+
+  <div class="suite-topbar-actions">
+    <a href="settings.html" class="btn">Store Settings</a>
+    <a href="dashboard.html" class="btn hide-mobile">Dashboard</a>
+  </div>
+</header>
+
+<main class="suite-container">
+  <div id="globalNotice" class="suite-notice hidden"></div>
+
+  <!-- KPI Summary Strip -->
+  <section class="kpi-grid cols-4" aria-label="API integration summary">
+    <div class="kpi-card">
+      <span class="kpi-label">Total Integrations</span>
+      <span class="kpi-value" id="kpiTotalApis">5</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Active &amp; Connected</span>
+      <span class="kpi-value" id="kpiActiveApis">0</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Configured (Paused)</span>
+      <span class="kpi-value" id="kpiPausedApis">0</span>
+    </div>
+    <div class="kpi-card">
+      <span class="kpi-label">Security Gate</span>
+      <span class="kpi-value" style="font-size:15px;color:#34d399;">Admin Re-Auth</span>
+    </div>
+  </section>
+
+  <!-- Filter Tabs & Security Pill -->
+  <div class="integrations-filter-bar">
+    <div class="integrations-tabs" role="tablist" aria-label="Filter integrations">
+      <button type="button" class="integration-tab-btn active" data-filter="all">All APIs (5)</button>
+      <button type="button" class="integration-tab-btn" data-filter="payments">Payments</button>
+      <button type="button" class="integration-tab-btn" data-filter="ai">Gemini AI</button>
+      <button type="button" class="integration-tab-btn" data-filter="shipping">Shipping</button>
+      <button type="button" class="integration-tab-btn" data-filter="messaging">Messaging</button>
+      <button type="button" class="integration-tab-btn" data-filter="whatsapp">WhatsApp</button>
+    </div>
+
+    <div class="reauth-security-pill">
+      <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" stroke="currentColor" aria-hidden="true">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span>Admin ID &amp; Password required to add or modify keys</span>
+    </div>
+  </div>
+
+  <!-- Integration Cards Grid -->
+  <section class="integrations-grid" id="integrationsGrid">
+
+    <!-- 1. RAZORPAY (KEY ID ONLY) -->
+    <article class="integration-card" data-category="payments" data-provider="razorpay">
+      <div class="integration-card-head">
+        <div class="integration-brand">
+          <div class="integration-icon icon-razorpay">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2"></rect>
+              <line x1="2" y1="10" x2="22" y2="10"></line>
+            </svg>
+          </div>
+          <div class="integration-title-block">
+            <div class="integration-title-row">
+              <h2 class="integration-title">Razorpay Payments</h2>
+              <span class="integration-cat-tag">Payments</span>
+            </div>
+            <p class="integration-desc">Online checkout gateway. Only your Razorpay Key ID is required.</p>
+          </div>
+        </div>
+        <span class="integration-status" id="status-razorpay">Not Connected</span>
+      </div>
+
+      <div class="integration-card-body">
+        <label class="integration-toggle-row">
+          <span>
+            Enable Razorpay Integration
+            <small>Activates online checkout using your Razorpay Key ID.</small>
+          </span>
+          <input type="checkbox" id="rzpEnabled" checked>
+        </label>
+
+        <div class="int-field">
+          <label for="rzpKeyId">
+            <span>Razorpay Key ID <span class="req-mark">*</span></span>
+          </label>
+          <input type="text" id="rzpKeyId" class="int-input" placeholder="rzp_live_xxxxxxxxxxxxx" autocomplete="off" required>
+        </div>
+
+        <div class="card-feedback" id="msg-razorpay"></div>
+      </div>
+
+      <div class="integration-card-foot">
+        <span class="integration-updated" id="updated-razorpay">Not saved yet</span>
+        <div class="integration-actions">
+          <button type="button" class="btn btn-sm" data-test-provider="razorpay">Validate Key</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="razorpay">Disconnect</button>
+          <button type="button" class="btn btn-sm btn-primary" data-save-provider="razorpay">Save / Add API</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 2. GOOGLE GEMINI AI (API KEY ONLY) -->
+    <article class="integration-card" data-category="ai" data-provider="gemini">
+      <div class="integration-card-head">
+        <div class="integration-brand">
+          <div class="integration-icon icon-gemini">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2l2.4 7.2L22 12l-7.6 2.8L12 22l-2.4-7.2L2 12l7.6-2.8z"></path>
+            </svg>
+          </div>
+          <div class="integration-title-block">
+            <div class="integration-title-row">
+              <h2 class="integration-title">Google Gemini AI</h2>
+              <span class="integration-cat-tag">AI</span>
+            </div>
+            <p class="integration-desc">Powers admin AI copywriting and the storefront assistant.</p>
+          </div>
+        </div>
+        <span class="integration-status" id="status-gemini">Not Connected</span>
+      </div>
+
+      <div class="integration-card-body">
+        <label class="integration-toggle-row">
+          <span>
+            Enable Gemini AI Services
+            <small>Turns Gemini-powered AI features on or off.</small>
+          </span>
+          <input type="checkbox" id="geminiEnabled" checked>
+        </label>
+
+        <div class="int-field">
+          <label for="geminiApiKey">
+            <span>Gemini API Key <span class="req-mark">*</span></span>
+            <span class="saved-badge" id="hint-geminiApiKey"></span>
+          </label>
+          <div class="secret-input-wrap">
+            <input type="password" id="geminiApiKey" class="int-input" placeholder="AIzaSy..." autocomplete="new-password">
+            <button type="button" class="secret-eye-btn" data-toggle-secret="geminiApiKey" aria-label="Show or hide secret"></button>
+          </div>
+        </div>
+
+        <span class="int-hint" id="geminiEnvNote">API key is stored privately on the server and never exposed to customers.</span>
+        <div class="card-feedback" id="msg-gemini"></div>
+      </div>
+
+      <div class="integration-card-foot">
+        <span class="integration-updated" id="updated-gemini">Not saved yet</span>
+        <div class="integration-actions">
+          <button type="button" class="btn btn-sm" data-test-provider="gemini">Test API</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="gemini">Disconnect</button>
+          <button type="button" class="btn btn-sm btn-primary" data-save-provider="gemini">Save / Add API</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 3. SHIPROCKET (API USER EMAIL + PASSWORD ONLY) -->
+    <article class="integration-card" data-category="shipping" data-provider="shiprocket">
+      <div class="integration-card-head">
+        <div class="integration-brand">
+          <div class="integration-icon icon-shiprocket">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="1" y="3" width="15" height="13" rx="2"></rect>
+              <polygon points="16 8 20 8 23 11 23 16 16 16 16 8"></polygon>
+              <circle cx="5.5" cy="18.5" r="2.5"></circle>
+              <circle cx="18.5" cy="18.5" r="2.5"></circle>
+            </svg>
+          </div>
+          <div class="integration-title-block">
+            <div class="integration-title-row">
+              <h2 class="integration-title">Shiprocket Shipping</h2>
+              <span class="integration-cat-tag">Shipping</span>
+            </div>
+            <p class="integration-desc">Connect with your Shiprocket API user email and password.</p>
+          </div>
+        </div>
+        <span class="integration-status" id="status-shiprocket">Not Connected</span>
+      </div>
+
+      <div class="integration-card-body">
+        <label class="integration-toggle-row">
+          <span>
+            Enable Shiprocket Integration
+            <small>Activates pincode delivery estimates and order sync.</small>
+          </span>
+          <input type="checkbox" id="srEnabled">
+        </label>
+
+        <div class="field-grid-2">
+          <div class="int-field">
+            <label for="srEmail">
+              <span>API User Email <span class="req-mark">*</span></span>
+            </label>
+            <input type="email" id="srEmail" class="int-input" placeholder="api-user@yourdomain.com" autocomplete="off" required>
+          </div>
+          <div class="int-field">
+            <label for="srPassword">
+              <span>API Password <span class="req-mark">*</span></span>
+              <span class="saved-badge" id="hint-srPassword"></span>
+            </label>
+            <div class="secret-input-wrap">
+              <input type="password" id="srPassword" class="int-input" placeholder="Enter Shiprocket password" autocomplete="new-password">
+              <button type="button" class="secret-eye-btn" data-toggle-secret="srPassword" aria-label="Show or hide secret"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-feedback" id="msg-shiprocket"></div>
+      </div>
+
+      <div class="integration-card-foot">
+        <span class="integration-updated" id="updated-shiprocket">Not saved yet</span>
+        <div class="integration-actions">
+          <button type="button" class="btn btn-sm" data-test-provider="shiprocket">Test API</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="shiprocket">Disconnect</button>
+          <button type="button" class="btn btn-sm btn-primary" data-save-provider="shiprocket">Save / Add API</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 4. FIREBASE CLOUD MESSAGING (REQUIRED FCM INPUTS ONLY) -->
+    <article class="integration-card" data-category="messaging" data-provider="firebase">
+      <div class="integration-card-head">
+        <div class="integration-brand">
+          <div class="integration-icon icon-firebase">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
+              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
+            </svg>
+          </div>
+          <div class="integration-title-block">
+            <div class="integration-title-row">
+              <h2 class="integration-title">Firebase Messaging (FCM)</h2>
+              <span class="integration-cat-tag">Messaging</span>
+            </div>
+            <p class="integration-desc">Required Firebase Cloud Messaging credentials for web push notifications.</p>
+          </div>
+        </div>
+        <span class="integration-status" id="status-firebase">Not Connected</span>
+      </div>
+
+      <div class="integration-card-body">
+        <label class="integration-toggle-row">
+          <span>
+            Enable Firebase Messaging
+            <small>Activates FCM credentials for push notifications.</small>
+          </span>
+          <input type="checkbox" id="fbEnabled">
+        </label>
+
+        <div class="field-grid-2">
+          <div class="int-field">
+            <label for="fbProjectId">
+              <span>Firebase Project ID <span class="req-mark">*</span></span>
+            </label>
+            <input type="text" id="fbProjectId" class="int-input" placeholder="my-store-project" autocomplete="off" required>
+          </div>
+          <div class="int-field">
+            <label for="fbSenderId">
+              <span>Messaging Sender ID <span class="req-mark">*</span></span>
+            </label>
+            <input type="text" id="fbSenderId" class="int-input" placeholder="123456789012" autocomplete="off" required>
+          </div>
+        </div>
+
+        <div class="int-field">
+          <label for="fbVapidKey">
+            <span>Web Push VAPID Public Key <span class="req-mark">*</span></span>
+          </label>
+          <input type="text" id="fbVapidKey" class="int-input" placeholder="BEl62iUYgUivxIkv..." autocomplete="off" required>
+        </div>
+
+        <div class="int-field">
+          <label for="fbPrivateKey">
+            <span>Service Account Private Key / FCM Server Key <span class="req-mark">*</span></span>
+            <span class="saved-badge" id="hint-fbPrivateKey"></span>
+          </label>
+          <textarea id="fbPrivateKey" class="int-textarea" placeholder="Paste private key or FCM server key (stored server-side only)"></textarea>
+        </div>
+
+        <div class="card-feedback" id="msg-firebase"></div>
+      </div>
+
+      <div class="integration-card-foot">
+        <span class="integration-updated" id="updated-firebase">Not saved yet</span>
+        <div class="integration-actions">
+          <button type="button" class="btn btn-sm" data-test-provider="firebase">Validate</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="firebase">Disconnect</button>
+          <button type="button" class="btn btn-sm btn-primary" data-save-provider="firebase">Save / Add API</button>
+        </div>
+      </div>
+    </article>
+
+    <!-- 5. WHATSAPP BUSINESS CLOUD API (REQUIRED INPUTS ONLY) -->
+    <article class="integration-card" data-category="whatsapp" data-provider="whatsapp">
+      <div class="integration-card-head">
+        <div class="integration-brand">
+          <div class="integration-icon icon-whatsapp">
+            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"></path>
+            </svg>
+          </div>
+          <div class="integration-title-block">
+            <div class="integration-title-row">
+              <h2 class="integration-title">WhatsApp Business API</h2>
+              <span class="integration-cat-tag">WhatsApp</span>
+            </div>
+            <p class="integration-desc">Connect Meta WhatsApp Cloud API using your Phone Number ID and Access Token.</p>
+          </div>
+        </div>
+        <span class="integration-status" id="status-whatsapp">Not Connected</span>
+      </div>
+
+      <div class="integration-card-body">
+        <label class="integration-toggle-row">
+          <span>
+            Enable WhatsApp Cloud API
+            <small>Activates Meta Graph API credentials for WhatsApp messaging.</small>
+          </span>
+          <input type="checkbox" id="waEnabled">
+        </label>
+
+        <div class="field-grid-2">
+          <div class="int-field">
+            <label for="waPhoneNumberId">
+              <span>Phone Number ID <span class="req-mark">*</span></span>
+            </label>
+            <input type="text" id="waPhoneNumberId" class="int-input" placeholder="105928374651234" autocomplete="off" inputmode="numeric" required>
+          </div>
+          <div class="int-field">
+            <label for="waAccessToken">
+              <span>Permanent Access Token <span class="req-mark">*</span></span>
+              <span class="saved-badge" id="hint-waAccessToken"></span>
+            </label>
+            <div class="secret-input-wrap">
+              <input type="password" id="waAccessToken" class="int-input" placeholder="EAA..." autocomplete="new-password">
+              <button type="button" class="secret-eye-btn" data-toggle-secret="waAccessToken" aria-label="Show or hide secret"></button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-feedback" id="msg-whatsapp"></div>
+      </div>
+
+      <div class="integration-card-foot">
+        <span class="integration-updated" id="updated-whatsapp">Not saved yet</span>
+        <div class="integration-actions">
+          <button type="button" class="btn btn-sm" data-test-provider="whatsapp">Test API</button>
+          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="whatsapp">Disconnect</button>
+          <button type="button" class="btn btn-sm btn-primary" data-save-provider="whatsapp">Save / Add API</button>
+        </div>
+      </div>
+    </article>
+
+  </section>
+</main>
+
+<!-- ADMIN ID & PASSWORD RE-CONFIRMATION MODAL -->
+<div
+  id="reauthModal"
+  class="reauth-modal-backdrop hidden"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="reauthModalTitle"
+>
+  <div class="reauth-modal-card">
+    <div class="reauth-modal-top">
+      <div class="reauth-shield">
+        <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+          <path d="M9 12l2 2 4-4"></path>
+        </svg>
+      </div>
+      <div>
+        <h3 id="reauthModalTitle" class="reauth-modal-title">Confirm Admin Credentials</h3>
+        <p id="reauthModalSubtitle" class="reauth-modal-subtitle">
+          Re-enter your Admin ID and Password to authorize saving API credentials.
+        </p>
+      </div>
+    </div>
+
+    <div class="reauth-admin-hint">
+      Signed-in administrator: <strong id="reauthSignedInLabel">Admin</strong>
+    </div>
+
+    <form id="reauthForm" class="reauth-form">
+      <div class="int-field">
+        <label for="reauthAdminId">Admin ID (Email or Username)</label>
+        <input
+          type="text"
+          id="reauthAdminId"
+          class="int-input"
+          placeholder="Enter your admin email or username"
+          autocomplete="username"
+          required
+        >
+      </div>
+
+      <div class="int-field">
+        <label for="reauthAdminPassword">Admin Password</label>
+        <div class="secret-input-wrap">
+          <input
+            type="password"
+            id="reauthAdminPassword"
+            class="int-input"
+            placeholder="Enter your admin password"
+            autocomplete="current-password"
+            required
+          >
+          <button type="button" class="secret-eye-btn" data-toggle-secret="reauthAdminPassword" aria-label="Show or hide password"></button>
+        </div>
+      </div>
+
+      <div id="reauthModalError" class="reauth-error"></div>
+
+      <div class="reauth-actions">
+        <button type="button" id="reauthCancelBtn" class="btn">Cancel</button>
+        <button type="submit" id="reauthConfirmBtn" class="btn btn-primary">Verify &amp; Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script type="module" src="../js/guard.js"></script>
+<script type="module" src="../js/admin-sidebar.js"></script>
+<script type="module" src="../js/api-integrations.js"></script>
+</body>
+</html>

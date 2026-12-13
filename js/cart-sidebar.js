@@ -14,11 +14,10 @@ import { db } from "./cloudflare-api.js";
 
 import {
     doc,
-    getDoc,
-    addDoc,
-    collection,
-    runTransaction
+    getDoc
 } from "./cloudflare-api.js";
+
+import { createStoreOrder } from "./order-api.js";
 
 import {
     getCart,
@@ -1645,10 +1644,30 @@ function createCartWhatsAppForm() {
 }
 
 
-function openCartWhatsAppForm() {
+async function isCartWhatsappApiConnected() {
+    try {
+        const resp = await fetch("/api/whatsapp/status", {
+            method: "GET",
+            cache: "no-store"
+        });
+        const data = await resp.json().catch(() => null);
+        return Boolean(resp.ok && data?.connected);
+    } catch {
+        return false;
+    }
+}
+
+async function openCartWhatsAppForm() {
 
     createCartWhatsAppForm();
 
+    const submitBtn = document.getElementById("cartWhatsAppSubmitButton");
+    const connected = await isCartWhatsappApiConnected();
+    if (submitBtn) {
+        submitBtn.innerHTML = connected
+            ? `<span>Place Order</span><i class="fa-solid fa-check"></i>`
+            : `<span>Continue to WhatsApp</span><i class="fa-brands fa-whatsapp"></i>`;
+    }
 
     cartWhatsAppFormOverlay?.classList.add(
         "show"
@@ -1705,7 +1724,8 @@ async function buildCartCheckoutItems(items) {
                 (
                     !fullProduct.paymentSettings ||
                     !fullProduct.shipping ||
-                    !Array.isArray(fullProduct.customOptions)
+                    !Array.isArray(fullProduct.customOptions) ||
+                    !fullProduct.packageDimensions
                 )
             ) {
 
@@ -2555,6 +2575,21 @@ function buildOrderItems(items) {
                         shipping
                     ),
 
+                packageDimensions: (() => {
+                    const dims = product?.packageDimensions && typeof product.packageDimensions === "object"
+                        ? product.packageDimensions
+                        : {};
+                    const w = Number(dims.weight ?? product?.packageWeight);
+                    const l = Number(dims.length ?? product?.packageLength);
+                    const b = Number(dims.breadth ?? product?.packageBreadth);
+                    const h = Number(dims.height ?? product?.packageHeight);
+                    return {
+                        weight: Number.isFinite(w) && w > 0 ? Math.round(w * 100) / 100 : null,
+                        length: Number.isFinite(l) && l > 0 ? Math.round(l * 100) / 100 : null,
+                        breadth: Number.isFinite(b) && b > 0 ? Math.round(b * 100) / 100 : null,
+                        height: Number.isFinite(h) && h > 0 ? Math.round(h * 100) / 100 : null
+                    };
+                })(),
 
                 productLink:
                     productId
@@ -2575,9 +2610,67 @@ function buildOrderItems(items) {
    This is the main fix for the admin Orders page.
    ============================================================ */
 
+function aggregateCartOrderPackageDimensions(orderItems) {
+    let totalWeight = 0;
+    let hasWeight = false;
+    let maxLength = 0;
+    let maxBreadth = 0;
+    let maxHeight = 0;
+
+    for (const item of orderItems) {
+        const qty = Math.max(1, Number(item?.quantity || 1));
+        const d = item?.packageDimensions || {};
+        if (Number(d.weight) > 0) {
+            totalWeight += Number(d.weight) * qty;
+            hasWeight = true;
+        }
+        if (Number(d.length) > maxLength) maxLength = Number(d.length);
+        if (Number(d.breadth) > maxBreadth) maxBreadth = Number(d.breadth);
+        if (Number(d.height) > maxHeight) maxHeight = Number(d.height);
+    }
+
+    if (!hasWeight && !maxLength && !maxBreadth && !maxHeight) {
+        return null;
+    }
+
+    return {
+        weight: hasWeight ? Math.round(totalWeight * 100) / 100 : null,
+        length: maxLength > 0 ? Math.round(maxLength * 100) / 100 : null,
+        breadth: maxBreadth > 0 ? Math.round(maxBreadth * 100) / 100 : null,
+        height: maxHeight > 0 ? Math.round(maxHeight * 100) / 100 : null
+    };
+}
+
+function showCartOrderSuccessPopup(orderNumber, autoSent) {
+    document.getElementById("cartWaSuccessOverlay")?.remove();
+    const overlay = document.createElement("div");
+    overlay.id = "cartWaSuccessOverlay";
+    overlay.style.cssText = "position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(0,0,0,0.72);backdrop-filter:blur(5px);";
+
+    const box = document.createElement("div");
+    box.style.cssText = "width:min(380px,100%);padding:30px 24px;border-radius:20px;background:#1b1b1f;color:#fff;text-align:center;box-shadow:0 20px 60px rgba(0,0,0,0.45);";
+
+    const msg = autoSent
+        ? "Thank you! Your order confirmation has been sent automatically to your WhatsApp."
+        : "Thank you! Your order has been received successfully.";
+
+    box.innerHTML = `
+        <div style="width:68px;height:68px;margin:0 auto 16px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:#20d879;color:#fff;font-size:40px;font-weight:700;">✓</div>
+        <h2 style="margin:0 0 10px;font-size:22px;font-weight:700;color:#fff;">Order Placed Successfully!</h2>
+        <p style="margin:0 auto 18px;color:#c9c9ce;font-size:15px;line-height:1.45;">${escapeHtml(msg)}</p>
+        <div style="margin-bottom:22px;font-size:15px;color:#dddddf;">Order No: <strong style="color:#fff;">${escapeHtml(orderNumber)}</strong></div>
+        <button type="button" id="cartWaSuccessCloseBtn" style="width:100%;height:46px;border:none;border-radius:12px;background:#20d879;color:#fff;font-size:15px;font-weight:700;cursor:pointer;">Continue Shopping</button>
+    `;
+
+    overlay.appendChild(box);
+    document.body.appendChild(overlay);
+    document.getElementById("cartWaSuccessCloseBtn")?.addEventListener("click", () => {
+        overlay.remove();
+    });
+}
+
 async function saveCartOrder(
     customer,
-    orderNumber,
     items,
     totals
 ) {
@@ -2587,31 +2680,14 @@ async function saveCartOrder(
             items
         );
 
-
-    /*
-       The existing admin Order Details page
-       still reads the old top-level product fields.
-
-       Therefore we populate them from the
-       first cart item.
-
-       The complete cart is still stored
-       inside order.items.
-    */
-
     const firstItem =
         orderItems[0] ||
         null;
 
+    const packageDimensions =
+        aggregateCartOrderPackageDimensions(orderItems);
 
     const orderData = {
-
-        orderNumber,
-
-
-        /* ====================================================
-           CUSTOMER
-           ==================================================== */
 
         customer: {
 
@@ -2629,30 +2705,21 @@ async function saveCartOrder(
 
         },
 
-
-        /* ====================================================
-           LEGACY / ADMIN TOP-LEVEL FIELDS
-           ==================================================== */
-
         productId:
             firstItem?.productId ||
             null,
-
 
         productName:
             firstItem?.productName ||
             "",
 
-
         productImage:
             firstItem?.productImage ||
             "",
 
-
         categoryId:
             firstItem?.categoryId ||
             null,
-
 
         tags:
             Array.isArray(
@@ -2661,7 +2728,6 @@ async function saveCartOrder(
                 ? firstItem.tags
                 : [],
 
-
         variants:
             firstItem?.variants ||
             {
@@ -2669,28 +2735,18 @@ async function saveCartOrder(
                 size: null
             },
 
-
         customOptions:
             firstItem?.customOptions ||
             [],
-
 
         productLink:
             firstItem?.productLink ||
             "",
 
-
-        /* ====================================================
-           COMPLETE CART
-           ==================================================== */
-
         items:
             orderItems,
 
-
-        /* ====================================================
-           PRICING
-           ==================================================== */
+        packageDimensions,
 
         pricing: {
 
@@ -2699,27 +2755,20 @@ async function saveCartOrder(
                     totals.subtotal
                 ),
 
-            /*
-               Keep lowercase alias too.
-            */
-
             subtotal:
                 Number(
                     totals.subtotal
                 ),
-
 
             shipping:
                 Number(
                     totals.shipping
                 ),
 
-
             finalAmount:
                 Number(
                     totals.total
                 ),
-
 
             totalAmount:
                 Number(
@@ -2727,11 +2776,6 @@ async function saveCartOrder(
                 )
 
         },
-
-
-        /* ====================================================
-           PAYMENT
-           ==================================================== */
 
         payment: {
 
@@ -2754,46 +2798,26 @@ async function saveCartOrder(
 
         },
 
-
-        /* ====================================================
-           ORDER META
-           ==================================================== */
-
         orderStatus:
             "pending",
 
-
         source:
             "cart-whatsapp",
-
 
         companyName:
             siteSettings.companyName ||
             "Imaginary Gifts",
 
-
         orderPrefix:
             siteSettings.orderPrefix ||
             "IG",
-
 
         createdAt:
             Date.now()
 
     };
 
-
-    const orderRef =
-        await addDoc(
-            collection(
-                db,
-                "orders"
-            ),
-            orderData
-        );
-
-
-    return orderRef.id;
+    return createStoreOrder(orderData);
 }
 
 
@@ -2861,17 +2885,9 @@ async function submitCartWhatsAppForm(
 
     try {
 
-        /*
-           Load latest settings first.
-        */
-
         await loadSiteSettings();
 
-
-        /*
-           Validate WhatsApp before creating
-           the Firestore order.
-        */
+        const waConnected = await isCartWhatsappApiConnected();
 
         const whatsappNumber =
             String(
@@ -2883,7 +2899,7 @@ async function submitCartWhatsAppForm(
             );
 
 
-        if (!whatsappNumber) {
+        if (!waConnected && !whatsappNumber) {
 
             throw new Error(
                 "WhatsApp number is not configured in Site Settings."
@@ -2896,60 +2912,15 @@ async function submitCartWhatsAppForm(
                 items
             );
 
-
-        /*
-           Generate unique order number.
-        */
-
-        const orderNumber =
-            await generateOrderNumber();
-
-
-        /*
-           Save corrected order structure.
-        */
-
-        await saveCartOrder(
-
+        const created = await saveCartOrder(
             customer,
-
-            orderNumber,
-
             items,
-
             totals
-
         );
 
+        const orderNumber = created.orderNumber;
+        const autoSent = Boolean(created.whatsappAutoSent || waConnected);
 
-        /*
-           Build complete WhatsApp message.
-        */
-
-        const message =
-            buildCartWhatsAppMessage(
-
-                customer,
-
-                orderNumber,
-
-                items,
-
-                totals
-
-            );
-
-
-        const whatsappUrl =
-            `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-                message
-            )}`;
-
-
-        /*
-           Clear cart ONLY after the Firestore
-           order has successfully been saved.
-        */
 
         items.forEach(
             item => {
@@ -2976,12 +2947,27 @@ async function submitCartWhatsAppForm(
         renderCartSidebar();
 
 
-        /*
-           Open WhatsApp.
-        */
+        if (!autoSent && whatsappNumber) {
 
-        window.location.href =
-            whatsappUrl;
+            const message =
+                buildCartWhatsAppMessage(
+                    customer,
+                    orderNumber,
+                    items,
+                    totals
+                );
+
+            const whatsappUrl =
+                `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+                    message
+                )}`;
+
+            window.location.href =
+                whatsappUrl;
+            return;
+        }
+
+        showCartOrderSuccessPopup(orderNumber, autoSent);
 
     }
     catch (error) {

@@ -13,16 +13,17 @@ import {
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
-import worker from './src/worker.js';
+import worker, { sendOrderConfirmationWhatsapp } from './src/worker.js';
 import {
   buildStorefrontChatMeta,
   generateAdminAiCopy,
   generateStorefrontChatReply,
   normalizeStorefrontSnapshot,
   type AiGenerateRequest,
+  type GeminiIntegrationOverride,
   type StorefrontChatRequest,
   type StorefrontSnapshot,
-} from './src/ai-service.js';
+} from './src/ai-service.ts';
 
 const ROOT_DIR = process.cwd();
 
@@ -94,6 +95,9 @@ interface WorkerEnv {
   BUCKET: R2BucketBinding;
   ASSETS: { fetch(request: Request): Promise<Response> };
   SETUP_KEY?: string;
+  GEMINI_API_KEY?: string;
+  HAS_ENV_GEMINI_KEY?: boolean;
+  REAUTH_VERIFIED_ADMIN_ID?: string;
   SHIPROCKET_EMAIL?: string;
   SHIPROCKET_PASSWORD?: string;
   SHIPROCKET_WEBHOOK_SECRET?: string;
@@ -677,6 +681,8 @@ const envBindings: WorkerEnv = {
     : createLocalR2(),
   ASSETS: createAssetsBinding(),
   SETUP_KEY: process.env.SETUP_KEY,
+  GEMINI_API_KEY: process.env.GEMINI_API_KEY,
+  HAS_ENV_GEMINI_KEY: Boolean(process.env.GEMINI_API_KEY?.trim()),
   SHIPROCKET_EMAIL: process.env.SHIPROCKET_EMAIL,
   SHIPROCKET_PASSWORD: process.env.SHIPROCKET_PASSWORD,
   SHIPROCKET_WEBHOOK_SECRET: process.env.SHIPROCKET_WEBHOOK_SECRET,
@@ -820,42 +826,286 @@ async function shouldFallbackBlogProxy(
   }
 
   if (req.path.startsWith('/api/shiprocket/')) {
+    return upstream.status === 404 || upstream.status === 405 || upstream.status === 502;
+  }
+
+  if (req.path === '/api/integrations' || req.path.startsWith('/api/integrations/')) {
     return upstream.status === 404 || upstream.status === 405;
   }
 
   return false;
 }
 
-async function hydrateRemoteOrdersIntoLocalDb(
+async function loadSavedGeminiIntegration(): Promise<GeminiIntegrationOverride | undefined> {
+  try {
+    const row = await envBindings.DB.prepare(
+      `SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'gemini'`
+    ).first();
+    if (!row?.data) return undefined;
+    const parsed = JSON.parse(String(row.data)) as GeminiIntegrationOverride;
+    return parsed && typeof parsed === 'object' ? parsed : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+async function hydrateGeneralAndShiprocketForIntegrations(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  dbBinding: D1DatabaseBinding
+): Promise<void> {
+  try {
+    const [genRes, srRes] = await Promise.all([
+      fetch(`${workerBaseUrl}/api/data/settings/general`, {
+        headers: { 'x-requested-with': 'XMLHttpRequest' },
+      }).catch(() => null),
+      incomingCookieHeader
+        ? fetch(`${workerBaseUrl}/api/shiprocket/settings`, {
+            headers: {
+              cookie: incomingCookieHeader,
+              'x-requested-with': 'XMLHttpRequest',
+            },
+          }).catch(() => null)
+        : Promise.resolve(null),
+    ]);
+
+    const nowIso = new Date().toISOString();
+    if (genRes && genRes.ok) {
+      const genData = (await genRes.json().catch(() => null)) as Record<string, unknown> | null;
+      if (genData && typeof genData === 'object') {
+        const copy = { ...genData };
+        delete copy.id;
+        await dbBinding
+          .prepare(
+            `INSERT INTO documents (collection, id, data, created_at, updated_at)
+             VALUES ('settings', 'general', ?, ?, ?)
+             ON CONFLICT(collection, id) DO UPDATE SET
+               data = excluded.data,
+               updated_at = excluded.updated_at`
+          )
+          .bind(JSON.stringify(copy), nowIso, nowIso)
+          .run();
+      }
+    }
+
+    if (srRes && srRes.ok) {
+      const srData = (await srRes.json().catch(() => null)) as Record<string, unknown> | null;
+      if (srData && typeof srData === 'object') {
+        const existingRow = await dbBinding
+          .prepare(`SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'shiprocket'`)
+          .first();
+        if (!existingRow?.data) {
+          const initialSr = {
+            enabled: Boolean(srData.enabled),
+            autoSyncOrders: srData.autoSyncOrders !== false,
+            email: String(srData.email || ''),
+            password: '',
+            pickupLocation: String(srData.pickupLocation || 'Primary'),
+            pickupPincode: String(srData.pickupPincode || ''),
+            defaultWeight: Number(srData.defaultWeight ?? 0.5) || 0.5,
+            defaultLength: Number(srData.defaultLength ?? 15) || 15,
+            defaultBreadth: Number(srData.defaultBreadth ?? 12) || 12,
+            defaultHeight: Number(srData.defaultHeight ?? 10) || 10,
+            webhookSecret: '',
+            updatedAt: String(srData.updatedAt || ''),
+          };
+          await dbBinding
+            .prepare(
+              `INSERT INTO documents (collection, id, data, created_at, updated_at)
+               VALUES ('privateIntegrations', 'shiprocket', ?, ?, ?)
+               ON CONFLICT(collection, id) DO NOTHING`
+            )
+            .bind(JSON.stringify(initialSr), nowIso, nowIso)
+            .run();
+        }
+      }
+    }
+  } catch {
+    // Non-fatal hydration
+  }
+}
+
+async function hasLocalShiprocketConfig(dbBinding: D1DatabaseBinding): Promise<boolean> {
+  try {
+    const row = await dbBinding
+      .prepare(`SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'shiprocket'`)
+      .first();
+    if (!row?.data) return false;
+    const parsed = JSON.parse(String(row.data)) as {
+      enabled?: boolean;
+      email?: string;
+      password?: string;
+    };
+    return Boolean(parsed && typeof parsed === 'object' && parsed.email && parsed.password);
+  } catch {
+    return false;
+  }
+}
+
+async function syncShiprocketConfigToRemoteWorker(
   workerBaseUrl: string,
   incomingCookieHeader: string,
   dbBinding: D1DatabaseBinding,
-  singleOrderId?: string
+  isDelete: boolean
 ): Promise<void> {
-  if (!incomingCookieHeader) return;
+  if (!workerBaseUrl || !incomingCookieHeader) return;
   try {
-    const endpoint = singleOrderId
-      ? `${workerBaseUrl}/api/data/orders/${encodeURIComponent(singleOrderId)}`
-      : `${workerBaseUrl}/api/data/orders?orderBy=createdAt&orderDirection=desc&limit=100`;
+    let bodyPayload: Record<string, unknown> | null = null;
+    if (isDelete) {
+      bodyPayload = { enabled: false, email: '', clearPassword: true };
+    } else {
+      const row = await dbBinding
+        .prepare(`SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'shiprocket'`)
+        .first();
+      if (row?.data) {
+        const parsed = JSON.parse(String(row.data)) as Record<string, unknown>;
+        bodyPayload = {
+          enabled: Boolean(parsed.enabled),
+          autoSyncOrders: parsed.autoSyncOrders !== false,
+          email: String(parsed.email || ''),
+          password: String(parsed.password || ''),
+          pickupLocation: String(parsed.pickupLocation || 'Primary'),
+          pickupPincode: String(parsed.pickupPincode || ''),
+        };
+      }
+    }
+    if (!bodyPayload) return;
+    await fetch(`${workerBaseUrl}/api/shiprocket/settings`, {
+      method: 'POST',
+      headers: {
+        cookie: incomingCookieHeader,
+        'content-type': 'application/json',
+        'x-requested-with': 'XMLHttpRequest',
+      },
+      body: JSON.stringify(bodyPayload),
+    });
+  } catch {
+    // Non-fatal remote sync
+  }
+}
 
-    const resp = await fetch(endpoint, {
+async function verifyRemoteAdminCredentials(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  adminId: string,
+  adminPassword: string
+): Promise<{ ok: true; adminId: string } | { ok: false; status: number; error: string }> {
+  try {
+    const meRes = await fetch(`${workerBaseUrl}/api/auth/me`, {
       method: 'GET',
       headers: {
         cookie: incomingCookieHeader,
         'x-requested-with': 'XMLHttpRequest',
       },
     });
-    if (!resp.ok) return;
-    const data = (await resp.json().catch(() => null)) as
-      | { items?: Array<Record<string, unknown>>; id?: string }
-      | null;
-    if (!data) return;
+    const meData = (await meRes.json().catch(() => null)) as {
+      user?: { id?: string; uid?: string; email?: string; username?: string } | null;
+    } | null;
+    const sessionUser = meRes.ok ? meData?.user : null;
+    const sessionId = sessionUser?.id || sessionUser?.uid;
+    if (!sessionId) {
+      return { ok: false, status: 401, error: 'Admin authentication required.' };
+    }
 
-    const list: Array<Record<string, unknown>> = singleOrderId
-      ? (data.id ? [data as Record<string, unknown>] : [])
-      : Array.isArray(data.items)
-        ? data.items
+    const normalized = adminId.trim().toLowerCase();
+    const matchesUser =
+      normalized === String(sessionUser?.email || '').trim().toLowerCase() ||
+      normalized === String(sessionUser?.username || '').trim().toLowerCase() ||
+      adminId.trim() === String(sessionId).trim();
+
+    if (!matchesUser) {
+      return {
+        ok: false,
+        status: 403,
+        error: 'Admin ID does not match the currently signed-in administrator.',
+      };
+    }
+
+    const loginRes = await fetch(`${workerBaseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-requested-with': 'XMLHttpRequest',
+      },
+      body: JSON.stringify({
+        email: adminId.trim(),
+        password: adminPassword,
+      }),
+    });
+
+    const loginData = (await loginRes.json().catch(() => null)) as {
+      user?: { id?: string; uid?: string } | null;
+    } | null;
+    const verifiedId = loginData?.user?.id || loginData?.user?.uid;
+    if (!loginRes.ok || !verifiedId || verifiedId !== sessionId) {
+      return {
+        ok: false,
+        status: 401,
+        error: 'Incorrect admin password. Integration changes were not saved.',
+      };
+    }
+
+    return { ok: true, adminId: sessionId };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      error: 'Unable to verify admin credentials against authentication server.',
+    };
+  }
+}
+
+async function hydrateRemoteOrdersIntoLocalDb(
+  workerBaseUrl: string,
+  incomingCookieHeader: string,
+  dbBinding: D1DatabaseBinding,
+  singleOrderIds?: string | string[]
+): Promise<void> {
+  if (!incomingCookieHeader) return;
+  try {
+    const requestedIds = Array.isArray(singleOrderIds)
+      ? singleOrderIds.map((id) => String(id || '').trim()).filter(Boolean)
+      : singleOrderIds
+        ? [String(singleOrderIds).trim()].filter(Boolean)
         : [];
+    const uniqueIds = Array.from(new Set(requestedIds));
+
+    let list: Array<Record<string, unknown>> = [];
+    if (uniqueIds.length > 0) {
+      const fetched = await Promise.all(
+        uniqueIds.map(async (orderId) => {
+          try {
+            const resp = await fetch(`${workerBaseUrl}/api/data/orders/${encodeURIComponent(orderId)}`, {
+              method: 'GET',
+              headers: {
+                cookie: incomingCookieHeader,
+                'x-requested-with': 'XMLHttpRequest',
+              },
+            });
+            if (!resp.ok) return null;
+            const item = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
+            return item && item.id ? item : null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      list = fetched.filter((x): x is Record<string, unknown> => Boolean(x));
+    } else {
+      const resp = await fetch(
+        `${workerBaseUrl}/api/data/orders?orderBy=createdAt&orderDirection=desc&limit=100`,
+        {
+          method: 'GET',
+          headers: {
+            cookie: incomingCookieHeader,
+            'x-requested-with': 'XMLHttpRequest',
+          },
+        }
+      );
+      if (!resp.ok) return;
+      const data = (await resp.json().catch(() => null)) as { items?: Array<Record<string, unknown>> } | null;
+      list = Array.isArray(data?.items) ? data.items : [];
+    }
 
     for (const item of list) {
       const docId = String(item.id || '').trim();
@@ -876,7 +1126,7 @@ async function hydrateRemoteOrdersIntoLocalDb(
         .run();
     }
   } catch (err) {
-    console.warn('Could not hydrate remote orders for Shiprocket fallback:', err);
+    console.warn('Could not hydrate remote orders for Shiprocket:', err);
   }
 }
 
@@ -890,6 +1140,22 @@ async function persistUpdatedOrderToRemoteWorker(
   if (!docId) return;
   const copy = { ...order };
   delete copy.id;
+  const patchPayload: Record<string, unknown> = {};
+  for (const key of [
+    'orderStatus',
+    'shiprocket',
+    'packageDimensions',
+    'packageWeight',
+    'packageLength',
+    'packageBreadth',
+    'packageHeight',
+    'shippedAt',
+    'updatedAt',
+  ]) {
+    if (copy[key] !== undefined) {
+      patchPayload[key] = copy[key];
+    }
+  }
   try {
     await fetch(`${workerBaseUrl}/api/data/orders/${encodeURIComponent(docId)}`, {
       method: 'PATCH',
@@ -898,11 +1164,7 @@ async function persistUpdatedOrderToRemoteWorker(
         'content-type': 'application/json',
         'x-requested-with': 'XMLHttpRequest',
       },
-      body: JSON.stringify({
-        orderStatus: copy.orderStatus,
-        shiprocket: copy.shiprocket,
-        updatedAt: copy.updatedAt,
-      }),
+      body: JSON.stringify(patchPayload),
     });
   } catch (err) {
     console.warn('Could not sync Shiprocket update back to remote Worker:', err);
@@ -1082,7 +1344,8 @@ app.use(async (req, res) => {
       }
 
       try {
-        const result = await generateAdminAiCopy(payload);
+        const geminiOverride = await loadSavedGeminiIntegration();
+        const result = await generateAdminAiCopy(payload, geminiOverride);
         res.setHeader('cache-control', 'no-store');
         res.status(200).json(result);
       } catch (aiError: unknown) {
@@ -1139,8 +1402,11 @@ app.use(async (req, res) => {
       }
 
       try {
-        const snapshot = await loadCachedStorefrontSnapshot();
-        const chatReply = await generateStorefrontChatReply(chatPayload, snapshot);
+        const [snapshot, geminiOverride] = await Promise.all([
+          loadCachedStorefrontSnapshot(),
+          loadSavedGeminiIntegration(),
+        ]);
+        const chatReply = await generateStorefrontChatReply(chatPayload, snapshot, geminiOverride);
         res.setHeader('cache-control', 'no-store');
         res.status(200).json(chatReply);
       } catch (aiError: unknown) {
@@ -1152,10 +1418,92 @@ app.use(async (req, res) => {
       return;
     }
 
+    const isLocalWhatsappRoute =
+      req.path === '/api/whatsapp/status' || req.path.startsWith('/api/whatsapp/');
+
+    const isLocalShiprocketIntercept =
+      Boolean(cfWorkerUrl) &&
+      req.path.startsWith('/api/shiprocket/') &&
+      req.path !== '/api/shiprocket/webhook' &&
+      (await hasLocalShiprocketConfig(envBindings.DB));
+
+    if (isLocalShiprocketIntercept) {
+      const cookieHeader = headers.get('cookie') || '';
+      if (cookieHeader && req.path !== '/api/shiprocket/serviceability') {
+        await syncRemoteAdminSessionToLocalDb(cfWorkerUrl, cookieHeader, envBindings.DB);
+      }
+
+      const isOrderShiprocketRoute =
+        req.path === '/api/shiprocket/orders/sync' ||
+        req.path === '/api/shiprocket/orders/refresh' ||
+        req.path === '/api/shiprocket/orders/couriers' ||
+        req.path === '/api/shiprocket/orders/ship';
+
+      if (isOrderShiprocketRoute) {
+        let parsedBody: {
+          orderId?: string;
+          orders?: Array<{ orderId?: string }>;
+        } = {};
+        try {
+          if (Buffer.isBuffer(requestBody)) {
+            parsedBody = JSON.parse(requestBody.toString('utf-8') || '{}') as {
+              orderId?: string;
+              orders?: Array<{ orderId?: string }>;
+            };
+          }
+        } catch {
+          parsedBody = {};
+        }
+
+        const targetOrderIds: string[] = [];
+        if (parsedBody.orderId) targetOrderIds.push(String(parsedBody.orderId));
+        if (Array.isArray(parsedBody.orders)) {
+          for (const entry of parsedBody.orders) {
+            if (entry?.orderId) targetOrderIds.push(String(entry.orderId));
+          }
+        }
+
+        await hydrateRemoteOrdersIntoLocalDb(
+          cfWorkerUrl,
+          cookieHeader,
+          envBindings.DB,
+          targetOrderIds.length ? targetOrderIds : undefined
+        );
+      }
+
+      const localReq = new Request(fullUrl, {
+        method: req.method,
+        headers,
+        body: requestBody,
+      });
+      const localRes = await worker.fetch(localReq, envBindings);
+
+      if (isOrderShiprocketRoute) {
+        const payload = (await localRes.clone().json().catch(() => null)) as {
+          order?: Record<string, unknown>;
+          results?: Array<{ updated?: boolean; ok?: boolean; order?: Record<string, unknown> }>;
+        } | null;
+
+        if (payload?.order && typeof payload.order === 'object') {
+          await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, payload.order);
+        } else if (Array.isArray(payload?.results)) {
+          for (const item of payload.results) {
+            if (item?.order && typeof item.order === 'object') {
+              await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, item.order);
+            }
+          }
+        }
+      }
+
+      await sendWebResponse(res, localRes, isHttps);
+      return;
+    }
+
     // Optional: proxy /api/* and /media/* directly to an existing deployed Cloudflare Worker
-    // (keep /api/og-image local so WhatsApp OG image proxy works immediately before Worker redeploy)
+    // (keep /api/og-image and /api/whatsapp/* local so local integration settings work immediately)
     if (
       cfWorkerUrl &&
+      !isLocalWhatsappRoute &&
       req.path !== '/api/og-image' &&
       (req.path.startsWith('/api/') || req.path.startsWith('/media/'))
     ) {
@@ -1174,6 +1522,53 @@ app.use(async (req, res) => {
 
       const useLocalFallback = await shouldFallbackBlogProxy(req, requestBody, upstream);
       if (!useLocalFallback) {
+        if (req.path === '/api/orders/create' && req.method === 'POST' && upstream.ok) {
+          const orderPayload = (await upstream.clone().json().catch(() => null)) as {
+            id?: string;
+            order?: Record<string, unknown>;
+            whatsappAutoSent?: boolean;
+          } | null;
+          if (orderPayload?.id) {
+            let parsedReqBody: Record<string, unknown> = {};
+            try {
+              if (Buffer.isBuffer(requestBody)) {
+                parsedReqBody = JSON.parse(requestBody.toString('utf-8') || '{}') as Record<string, unknown>;
+              }
+            } catch {
+              parsedReqBody = {};
+            }
+            const waResult = await sendOrderConfirmationWhatsapp(
+              envBindings,
+              String(orderPayload.id),
+              orderPayload.order || parsedReqBody
+            ).catch(() => ({ sent: false }));
+            const autoSent = Boolean(waResult?.sent || orderPayload.whatsappAutoSent);
+            const mergedOrder =
+              orderPayload.order && typeof orderPayload.order === 'object'
+                ? {
+                    ...orderPayload.order,
+                    whatsappAutoSent: autoSent,
+                    ...(autoSent ? { whatsappOrderNotifiedAt: new Date().toISOString() } : {}),
+                  }
+                : orderPayload.order;
+            const outHeaders = new Headers(upstream.headers);
+            outHeaders.delete('content-length');
+            outHeaders.set('content-type', 'application/json; charset=utf-8');
+            const patchedRes = new Response(
+              JSON.stringify({
+                ...orderPayload,
+                whatsappAutoSent: autoSent,
+                ...(mergedOrder ? { order: mergedOrder } : {}),
+              }),
+              {
+                status: upstream.status,
+                headers: outHeaders,
+              }
+            );
+            await sendWebResponse(res, patchedRes, isHttps);
+            return;
+          }
+        }
         await sendWebResponse(res, upstream, isHttps);
         return;
       }
@@ -1185,23 +1580,145 @@ app.use(async (req, res) => {
         await syncRemoteAdminSessionToLocalDb(cfWorkerUrl, cookieHeader, envBindings.DB);
       }
 
+      if (req.path === '/api/integrations' || req.path.startsWith('/api/integrations/')) {
+        if (req.method === 'GET') {
+          await hydrateGeneralAndShiprocketForIntegrations(
+            cfWorkerUrl,
+            cookieHeader,
+            envBindings.DB
+          );
+        }
+
+        let requestEnv: WorkerEnv = envBindings;
+        const isMutatingProvider =
+          (req.method === 'POST' || req.method === 'DELETE') &&
+          /^\/api\/integrations\/[a-z0-9-]+$/i.test(req.path);
+
+        if (isMutatingProvider) {
+          const sessionToken = extractCookieValue(cookieHeader, 'session');
+          const localAdminRow = sessionToken
+            ? await envBindings.DB.prepare(
+                `SELECT a.id, a.password_hash FROM sessions s JOIN admins a ON a.id = s.admin_id WHERE s.id = ?`
+              )
+                .bind(sessionToken)
+                .first()
+            : null;
+
+          if (localAdminRow && localAdminRow.password_hash === 'remote-session-only') {
+            let parsedAuthBody: { adminId?: string; adminPassword?: string } = {};
+            try {
+              if (Buffer.isBuffer(requestBody)) {
+                parsedAuthBody = JSON.parse(requestBody.toString('utf-8') || '{}') as {
+                  adminId?: string;
+                  adminPassword?: string;
+                };
+              }
+            } catch {
+              parsedAuthBody = {};
+            }
+
+            const adminIdInput = typeof parsedAuthBody.adminId === 'string' ? parsedAuthBody.adminId.trim() : '';
+            const adminPasswordInput =
+              typeof parsedAuthBody.adminPassword === 'string' ? parsedAuthBody.adminPassword : '';
+
+            if (!adminIdInput || !adminPasswordInput) {
+              res.status(400).json({
+                error: 'Please re-enter your Admin ID (email/username) and Password to confirm.',
+              });
+              return;
+            }
+
+            const remoteAuth = await verifyRemoteAdminCredentials(
+              cfWorkerUrl,
+              cookieHeader,
+              adminIdInput,
+              adminPasswordInput
+            );
+            if (!remoteAuth.ok) {
+              res.status(remoteAuth.status).json({ error: remoteAuth.error });
+              return;
+            }
+            requestEnv = {
+              ...envBindings,
+              REAUTH_VERIFIED_ADMIN_ID: remoteAuth.adminId,
+            };
+          }
+        }
+
+        const localReq = new Request(fullUrl, {
+          method: req.method,
+          headers,
+          body: requestBody,
+        });
+        const localRes = await worker.fetch(localReq, requestEnv);
+
+        if (localRes.ok && isMutatingProvider && cookieHeader) {
+          const payload = (await localRes.clone().json().catch(() => null)) as {
+            generalPatch?: Record<string, unknown> | null;
+          } | null;
+          if (payload?.generalPatch && typeof payload.generalPatch === 'object') {
+            try {
+              await fetch(`${cfWorkerUrl}/api/data/settings/general`, {
+                method: 'PATCH',
+                headers: {
+                  cookie: cookieHeader,
+                  'content-type': 'application/json',
+                  'x-requested-with': 'XMLHttpRequest',
+                },
+                body: JSON.stringify(payload.generalPatch),
+              });
+            } catch {
+              // Non-fatal sync
+            }
+          }
+          if (req.path.toLowerCase() === '/api/integrations/shiprocket') {
+            await syncShiprocketConfigToRemoteWorker(
+              cfWorkerUrl,
+              cookieHeader,
+              envBindings.DB,
+              req.method === 'DELETE'
+            );
+          }
+        }
+
+        await sendWebResponse(res, localRes, isHttps);
+        return;
+      }
+
       if (
         req.path === '/api/shiprocket/orders/sync' ||
-        req.path === '/api/shiprocket/orders/refresh'
+        req.path === '/api/shiprocket/orders/refresh' ||
+        req.path === '/api/shiprocket/orders/couriers' ||
+        req.path === '/api/shiprocket/orders/ship'
       ) {
-        let parsedBody: { orderId?: string } = {};
+        let parsedBody: {
+          orderId?: string;
+          orders?: Array<{ orderId?: string }>;
+        } = {};
         try {
           if (Buffer.isBuffer(requestBody)) {
-            parsedBody = JSON.parse(requestBody.toString('utf-8') || '{}') as { orderId?: string };
+            parsedBody = JSON.parse(requestBody.toString('utf-8') || '{}') as {
+              orderId?: string;
+              orders?: Array<{ orderId?: string }>;
+            };
           }
         } catch {
           parsedBody = {};
         }
+
+        const targetOrderIds: string[] = [];
+        if (parsedBody.orderId) targetOrderIds.push(String(parsedBody.orderId));
+        if (Array.isArray(parsedBody.orders)) {
+          for (const entry of parsedBody.orders) {
+            if (entry?.orderId) targetOrderIds.push(String(entry.orderId));
+          }
+        }
+
         await hydrateRemoteOrdersIntoLocalDb(
           cfWorkerUrl,
           cookieHeader,
           envBindings.DB,
-          parsedBody.orderId
+          targetOrderIds.length ? targetOrderIds : undefined
         );
 
         const localReq = new Request(fullUrl, {
@@ -1211,19 +1728,17 @@ app.use(async (req, res) => {
         });
         const localRes = await worker.fetch(localReq, envBindings);
 
-        if (localRes.ok) {
-          const payload = (await localRes.clone().json().catch(() => null)) as {
-            order?: Record<string, unknown>;
-            results?: Array<{ updated?: boolean; order?: Record<string, unknown> }>;
-          } | null;
+        const payload = (await localRes.clone().json().catch(() => null)) as {
+          order?: Record<string, unknown>;
+          results?: Array<{ updated?: boolean; ok?: boolean; order?: Record<string, unknown> }>;
+        } | null;
 
-          if (payload?.order && typeof payload.order === 'object') {
-            await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, payload.order);
-          } else if (Array.isArray(payload?.results)) {
-            for (const item of payload.results) {
-              if (item?.updated && item.order) {
-                await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, item.order);
-              }
+        if (payload?.order && typeof payload.order === 'object') {
+          await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, payload.order);
+        } else if (Array.isArray(payload?.results)) {
+          for (const item of payload.results) {
+            if (item?.order && typeof item.order === 'object') {
+              await persistUpdatedOrderToRemoteWorker(cfWorkerUrl, cookieHeader, item.order);
             }
           }
         }

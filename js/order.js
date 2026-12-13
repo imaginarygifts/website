@@ -144,6 +144,23 @@ let orderNumber = null;
 */
 let orderSubmitting = false;
 
+let whatsappApiConnected = false;
+
+async function checkWhatsappApiConnected() {
+    try {
+        const resp = await fetch("/api/whatsapp/status", {
+            method: "GET",
+            cache: "no-store"
+        });
+        const data = await resp.json().catch(() => null);
+        whatsappApiConnected = Boolean(resp.ok && data?.connected);
+        return whatsappApiConnected;
+    } catch {
+        whatsappApiConnected = false;
+        return false;
+    }
+}
+
 
 /*
    Common checkout note.
@@ -354,7 +371,10 @@ async function loadOrder() {
 
     try {
 
-        await loadSiteSettings();
+        await Promise.all([
+            loadSiteSettings(),
+            checkWhatsappApiConnected()
+        ]);
 
 
         const raw =
@@ -705,7 +725,8 @@ async function hydrateOrderItems() {
                 (
                     product.paymentSettings &&
                     product.shipping &&
-                    Array.isArray(product.customOptions)
+                    Array.isArray(product.customOptions) &&
+                    product.packageDimensions
                 )
             ) {
                 return;
@@ -4310,6 +4331,21 @@ async function saveOrder(
                     {};
 
 
+                const dims =
+                    product.packageDimensions && typeof product.packageDimensions === "object"
+                        ? product.packageDimensions
+                        : {};
+                const toPosDim = (v) => {
+                    const n = Number(v);
+                    return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+                };
+                const itemPackageDimensions = {
+                    weight: toPosDim(dims.weight ?? product.packageWeight),
+                    length: toPosDim(dims.length ?? product.packageLength),
+                    breadth: toPosDim(dims.breadth ?? product.packageBreadth),
+                    height: toPosDim(dims.height ?? product.packageHeight)
+                };
+
                 return {
 
                     productId:
@@ -4353,6 +4389,8 @@ async function saveOrder(
                             item.originalShipping ||
                             0
                         ),
+
+                    packageDimensions: itemPackageDimensions,
 
 
                     variants: {
@@ -4445,6 +4483,33 @@ async function saveOrder(
         {};
 
 
+    const orderPackageDimensions = (() => {
+        let totalWeight = 0;
+        let hasWeight = false;
+        let maxLength = 0;
+        let maxBreadth = 0;
+        let maxHeight = 0;
+        for (const it of items) {
+            const qty = Math.max(1, Number(it?.quantity || 1));
+            const d = it?.packageDimensions || {};
+            if (Number(d.weight) > 0) {
+                totalWeight += Number(d.weight) * qty;
+                hasWeight = true;
+            }
+            if (Number(d.length) > maxLength) maxLength = Number(d.length);
+            if (Number(d.breadth) > maxBreadth) maxBreadth = Number(d.breadth);
+            if (Number(d.height) > maxHeight) maxHeight = Number(d.height);
+        }
+        if (!hasWeight && !maxLength && !maxBreadth && !maxHeight) return null;
+        return {
+            weight: hasWeight ? Math.round(totalWeight * 100) / 100 : null,
+            length: maxLength > 0 ? Math.round(maxLength * 100) / 100 : null,
+            breadth: maxBreadth > 0 ? Math.round(maxBreadth * 100) / 100 : null,
+            height: maxHeight > 0 ? Math.round(maxHeight * 100) / 100 : null
+        };
+    })();
+
+
     const order = {
 
         orderNumber:
@@ -4458,6 +4523,8 @@ async function saveOrder(
         */
 
         items,
+
+        packageDimensions: orderPackageDimensions,
 
 
         /*
@@ -4761,6 +4828,10 @@ async function saveOrder(
         created.orderNumber;
 
 
+    order.whatsappAutoSent =
+        Boolean(created.whatsappAutoSent || whatsappApiConnected);
+
+
     if (
         orderData?.fromCart ||
         orderData?.source === "cart"
@@ -4800,8 +4871,11 @@ function showOrderSuccess(
     order
 ) {
 
-    let message =
-        "Thank you! Your order has been received successfully.";
+    const autoSent = Boolean(order?.whatsappAutoSent || whatsappApiConnected);
+
+    let message = autoSent
+        ? "Thank you! Your order has been received and confirmation was sent automatically to your WhatsApp."
+        : "Thank you! Your order has been received successfully.";
 
 
     if (
@@ -4812,7 +4886,7 @@ function showOrderSuccess(
         message =
             `Your advance payment was received successfully. Balance ₹${formatMoney(
                 order.payment.balanceAmount
-            )} will be payable on COD.`;
+            )} will be payable on COD.${autoSent ? " Confirmation details were sent automatically to your WhatsApp." : ""}`;
 
     }
 
@@ -5102,9 +5176,11 @@ async function() {
             }
 
 
-            sendWhatsApp(
-                order
-            );
+            if (!order.whatsappAutoSent && !whatsappApiConnected) {
+                sendWhatsApp(
+                    order
+                );
+            }
 
 
             orderSubmitting =
@@ -5729,9 +5805,11 @@ async function startPayment(
                         }
 
 
-                        sendWhatsApp(
-                            order
-                        );
+                        if (!order.whatsappAutoSent && !whatsappApiConnected) {
+                            sendWhatsApp(
+                                order
+                            );
+                        }
 
 
                         showOrderSuccess(

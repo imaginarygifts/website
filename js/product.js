@@ -4047,7 +4047,44 @@ window.orderNow = function() {
    WHATSAPP ORDER SUCCESS POPUP
 ================================================== */
 
-function showWhatsAppOrderSuccess(orderNumber) {
+function getProductPackageDimensions(prod = product) {
+    const dims =
+        prod?.packageDimensions && typeof prod.packageDimensions === "object"
+            ? prod.packageDimensions
+            : {};
+
+    const toPos = (v) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : null;
+    };
+
+    return {
+        weight: toPos(dims.weight ?? prod?.packageWeight),
+        length: toPos(dims.length ?? prod?.packageLength),
+        breadth: toPos(dims.breadth ?? prod?.packageBreadth),
+        height: toPos(dims.height ?? prod?.packageHeight)
+    };
+}
+
+let cachedWaApiConnected = null;
+async function isWhatsappApiConnected() {
+    if (cachedWaApiConnected !== null) {
+        return cachedWaApiConnected;
+    }
+    try {
+        const resp = await fetch("/api/whatsapp/status", {
+            method: "GET",
+            cache: "no-store"
+        });
+        const data = await resp.json().catch(() => null);
+        cachedWaApiConnected = Boolean(resp.ok && data?.connected);
+        return cachedWaApiConnected;
+    } catch {
+        return false;
+    }
+}
+
+function showWhatsAppOrderSuccess(orderNumber, autoSent = false) {
 
     /* ==================================================
        REMOVE EXISTING POPUP
@@ -4068,6 +4105,9 @@ function showWhatsAppOrderSuccess(orderNumber) {
     overlay.id =
         "waSuccessOverlay";
 
+    const statusCopy = autoSent
+        ? "Thank you! Your order confirmation has been sent automatically to your WhatsApp."
+        : "Thank you! Your order has been received successfully.";
 
     overlay.innerHTML = `
 
@@ -4095,8 +4135,7 @@ function showWhatsAppOrderSuccess(orderNumber) {
 
             <p>
 
-                Thank you! Your order has been received
-                successfully.
+                ${escapeHtml(statusCopy)}
 
             </p>
 
@@ -4509,8 +4548,10 @@ async function() {
     }
 
 
+    const waConnected = await isWhatsappApiConnected();
+
     /* ==================================================
-       WHATSAPP NUMBER
+       WHATSAPP NUMBER (required only for manual redirect)
     ================================================== */
 
     const whatsappNumber =
@@ -4525,6 +4566,7 @@ async function() {
 
 
     if (
+        !waConnected &&
         !whatsappNumber
     ) {
 
@@ -4540,62 +4582,6 @@ async function() {
     try {
 
         /* ==================================================
-           ORDER NUMBER
-        ================================================== */
-
-        const counterRef =
-            doc(
-                db,
-                "counters",
-                "orders"
-            );
-
-
-        const counterSnap =
-            await getDoc(
-                counterRef
-            );
-
-
-        let nextNumber =
-            1001;
-
-
-        if (
-            counterSnap.exists()
-        ) {
-
-            nextNumber =
-                (
-                    counterSnap.data().current ||
-                    1000
-                ) + 1;
-
-
-            await updateDoc(
-                counterRef,
-                {
-                    current:
-                        nextNumber
-                }
-            );
-
-        }
-
-        else {
-
-            await setDoc(
-                counterRef,
-                {
-                    current:
-                        nextNumber
-                }
-            );
-
-        }
-
-
-        /* ==================================================
            ORDER PREFIX
         ================================================== */
 
@@ -4608,15 +4594,11 @@ async function() {
                     /\s+/g,
                     ""
                 )
-                .toUpperCase();
-
-
-        const orderNumber =
-            `${prefix}-${nextNumber}`;
+                .toUpperCase() || "IG";
 
 
         /* ==================================================
-           SAVE ORDER
+           SAVE ORDER VIA SERVER API
         ================================================== */
 
         const shippingAmount =
@@ -4633,10 +4615,37 @@ async function() {
                 (subTotalAmount + shippingAmount) * 100
             ) / 100;
 
+        const pkgDims = getProductPackageDimensions(product);
+        const mappedCustomOptions = Object
+            .keys(
+                selected.optionValues ||
+                {}
+            )
+            .map(
+                index => ({
 
-        const orderData = {
+                    label:
+                        product
+                            .customOptions?.[index]
+                            ?.label ||
+                        "",
 
-            orderNumber,
+
+                    value:
+                        selected
+                            .optionValues?.[index] ||
+                        "",
+
+
+                    image:
+                        selected
+                            .imageLinks?.[index] ||
+                        null
+
+                })
+            );
+
+        const orderPayload = {
 
             customer: {
 
@@ -4687,36 +4696,27 @@ async function() {
             },
 
 
-            customOptions:
+            customOptions: mappedCustomOptions,
 
-                Object
-                    .keys(
-                        selected.optionValues ||
-                        {}
-                    )
-                    .map(
-                        index => ({
+            items: [
+                {
+                    productId: id,
+                    productName: product.name,
+                    productImage: product.images?.[0] || "",
+                    quantity: 1,
+                    unitPrice: subTotalAmount,
+                    subtotal: subTotalAmount,
+                    shipping: shippingAmount,
+                    variants: {
+                        color: selected.color || null,
+                        size: selected.size || null
+                    },
+                    customOptions: mappedCustomOptions,
+                    packageDimensions: pkgDims
+                }
+            ],
 
-                            label:
-                                product
-                                    .customOptions?.[index]
-                                    ?.label ||
-                                "",
-
-
-                            value:
-                                selected
-                                    .optionValues?.[index] ||
-                                "",
-
-
-                            image:
-                                selected
-                                    .imageLinks?.[index] ||
-                                null
-
-                        })
-                    ),
+            packageDimensions: pkgDims,
 
 
             pricing: {
@@ -4772,6 +4772,9 @@ async function() {
                 "",
 
 
+            orderPrefix: prefix,
+
+
             productLink:
                 location.href,
 
@@ -4782,164 +4785,146 @@ async function() {
         };
 
 
-        await addDoc(
-            collection(
-                db,
-                "orders"
-            ),
-            orderData
-        );
+        const created = await createStoreOrder(orderPayload);
+        const orderNumber = created.orderNumber;
+        const autoSent = Boolean(created.whatsappAutoSent || waConnected);
 
 
         /* ==================================================
-           WHATSAPP MESSAGE
+           MANUAL WHATSAPP REDIRECT ONLY WHEN API NOT CONNECTED
         ================================================== */
 
-        const companyName =
-            siteSettings.companyName ||
-            "Store";
+        if (!autoSent && whatsappNumber) {
+
+            const companyName =
+                siteSettings.companyName ||
+                "Store";
 
 
-        let message =
-            `🛍 *New Order — ${companyName}*\n\n`;
+            let message =
+                `🛍 *New Order — ${companyName}*\n\n`;
 
-
-        message +=
-            `🧾 *Order No:* ${orderNumber}\n\n`;
-
-
-        message +=
-            `👤 *Name:* ${name}\n`;
-
-
-        message +=
-            `📞 *Mobile:* ${phone}\n`;
-
-
-        message +=
-            `🏠 *Address:* ${address}\n`;
-
-
-        message +=
-            `📮 *Pincode:* ${pincode}\n\n`;
-
-
-        message +=
-            `📦 *Product:* ${product.name}\n`;
-
-
-        /* COLOR */
-
-        if (
-            selected.color
-        ) {
 
             message +=
-                `🎨 Color: ${selected.color.name}\n`;
+                `🧾 *Order No:* ${orderNumber}\n\n`;
 
-        }
-
-
-        /* SIZE */
-
-        if (
-            selected.size
-        ) {
 
             message +=
-                `📏 Size: ${selected.size.name}\n`;
+                `👤 *Name:* ${name}\n`;
 
-        }
-
-
-        /* OPTIONS */
-
-        if (
-            Object.keys(
-                selected.optionValues
-            ).length
-        ) {
 
             message +=
-                `\n⚙ *Options:*\n`;
+                `📞 *Mobile:* ${phone}\n`;
 
 
-            Object
-                .keys(
+            message +=
+                `🏠 *Address:* ${address}\n`;
+
+
+            message +=
+                `📮 *Pincode:* ${pincode}\n\n`;
+
+
+            message +=
+                `📦 *Product:* ${product.name}\n`;
+
+
+            if (
+                selected.color
+            ) {
+
+                message +=
+                    `🎨 Color: ${selected.color.name}\n`;
+
+            }
+
+
+            if (
+                selected.size
+            ) {
+
+                message +=
+                    `📏 Size: ${selected.size.name}\n`;
+
+            }
+
+
+            if (
+                Object.keys(
                     selected.optionValues
-                )
-                .forEach(
-                    index => {
+                ).length
+            ) {
 
-                        const option =
-                            product
-                                .customOptions?.[index];
+                message +=
+                    `\n⚙ *Options:*\n`;
 
 
-                        if (
-                            !option
-                        ) {
+                Object
+                    .keys(
+                        selected.optionValues
+                    )
+                    .forEach(
+                        index => {
 
-                            return;
-
-                        }
-
-
-                        message +=
-                            `- ${option.label}: ${selected.optionValues[index]}\n`;
+                            const option =
+                                product
+                                    .customOptions?.[index];
 
 
-                        if (
-                            selected.imageLinks[index]
-                        ) {
+                            if (
+                                !option
+                            ) {
+
+                                return;
+
+                            }
+
 
                             message +=
-                                `  Image: ${selected.imageLinks[index]}\n`;
+                                `- ${option.label}: ${selected.optionValues[index]}\n`;
+
+
+                            if (
+                                selected.imageLinks[index]
+                            ) {
+
+                                message +=
+                                    `  Image: ${selected.imageLinks[index]}\n`;
+
+                            }
 
                         }
+                    );
 
-                    }
-                );
+            }
+
+
+            message +=
+                `\n💰 *Subtotal:* ₹${subTotalAmount}\n`;
+
+            message +=
+                `🚚 *Shipping:* ${shippingAmount <= 0 ? "FREE" : `₹${shippingAmount}`}\n`;
+
+            message +=
+                `💵 *Total:* ₹${grandTotalAmount}\n`;
+
+
+            message +=
+                `🔗 Product Link:\n${location.href}`;
+
+
+            const whatsappUrl =
+                `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
+                    message
+                )}`;
+
+
+            window.open(
+                whatsappUrl,
+                "_blank"
+            );
 
         }
-
-
-        /* TOTAL */
-
-        message +=
-            `\n💰 *Subtotal:* ₹${subTotalAmount}\n`;
-
-        message +=
-            `🚚 *Shipping:* ${shippingAmount <= 0 ? "FREE" : `₹${shippingAmount}`}\n`;
-
-        message +=
-            `💵 *Total:* ₹${grandTotalAmount}\n`;
-
-
-        /* PRODUCT LINK */
-
-        message +=
-            `🔗 Product Link:\n${location.href}`;
-
-
-        /* ==================================================
-           WHATSAPP URL
-        ================================================== */
-
-        const whatsappUrl =
-            `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(
-                message
-            )}`;
-
-
-        /* ==================================================
-           OPEN WHATSAPP
-        ================================================== */
-
-        window.open(
-            whatsappUrl,
-            "_blank"
-        );
 
 
         /* ==================================================
@@ -4960,7 +4945,8 @@ async function() {
         ================================================== */
 
         showWhatsAppOrderSuccess(
-            orderNumber
+            orderNumber,
+            autoSent
         );
 
     }
@@ -5334,7 +5320,9 @@ function initPincodeDeliveryChecker() {
         showResult("info", `Checking delivery time for ${pin}...`);
 
         try {
-            const resp = await fetch(`/api/shiprocket/serviceability?pincode=${encodeURIComponent(pin)}`, {
+            const pkgDims = getProductPackageDimensions(product);
+            const weightParam = pkgDims.weight ? `&weight=${encodeURIComponent(pkgDims.weight)}` : "";
+            const resp = await fetch(`/api/shiprocket/serviceability?pincode=${encodeURIComponent(pin)}${weightParam}`, {
                 method: "GET",
                 headers: { "Accept": "application/json" }
             });

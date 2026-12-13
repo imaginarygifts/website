@@ -257,6 +257,18 @@ button {
     0 0 0 2px rgba(150, 47, 191, 0.12);
 }
 
+.dims-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+@media (max-width: 520px) {
+  .dims-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
 
 /* =========================================================
    SELECT OPTION

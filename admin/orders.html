@@ -126,16 +126,16 @@
       placeholder="Search by Order ID, Customer, Phone, Product"
     />
     <div class="select-all-row">
-  <label class="select-all-label">
-    <input type="checkbox" id="selectAllOrders">
-    <span>Select All</span>
-  </label>
+      <label class="select-all-label">
+        <input type="checkbox" id="selectAllOrders">
+        <span>Select All</span>
+      </label>
 
-<button id="whatsappBtn" class="wa-btn hidden">
-WhatsApp
-</button>
-
-</div>
+      <div class="select-all-actions">
+        <button type="button" id="bulkShipBtn" class="bulk-ship-btn hidden">Ship Selected</button>
+        <button type="button" id="whatsappBtn" class="wa-btn hidden">WhatsApp</button>
+      </div>
+    </div>
 
   </div>
   
@@ -309,6 +309,44 @@ Custom Message
       <div class="order-modal-footer">
         <button type="button" id="cancelPlaceOrderBtn" class="header-secondary-btn">Cancel</button>
         <button type="submit" id="submitPlaceOrderBtn" class="header-primary-btn">Place Order</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- DIRECT / BULK SHIPROCKET SHIPMENT MODAL -->
+<div id="shipModal" class="order-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="shipModalTitle">
+  <div class="order-modal-card ship-modal-card">
+    <div class="order-modal-header">
+      <div>
+        <h2 id="shipModalTitle">Ship Orders via Shiprocket</h2>
+        <p id="shipModalSubtitle">Confirm package weight &amp; box dimensions before generating AWB &amp; scheduling pickup.</p>
+      </div>
+      <button type="button" id="closeShipModalBtn" class="order-modal-close" aria-label="Close">&times;</button>
+    </div>
+
+    <form id="shipForm" class="order-modal-body" novalidate>
+      <div id="shipOrdersContainer" class="ship-orders-list"></div>
+
+      <div id="shipCourierSection" class="om-section hidden">
+        <div class="om-section-head">
+          <div class="om-section-title">Courier Selection (Optional)</div>
+          <button type="button" id="shipFetchCouriersBtn" class="om-small-btn">Check Available Couriers</button>
+        </div>
+        <div class="om-field">
+          <label for="shipCourierSelect">Courier Partner</label>
+          <select id="shipCourierSelect">
+            <option value="">Auto-select Best / Recommended Courier</option>
+          </select>
+        </div>
+        <div id="shipCourierStatus" class="ship-courier-status"></div>
+      </div>
+
+      <div id="shipErrorMsg" class="om-error-msg hidden"></div>
+
+      <div class="order-modal-footer">
+        <button type="button" id="cancelShipModalBtn" class="header-secondary-btn">Cancel</button>
+        <button type="submit" id="submitShipBtn" class="header-primary-btn">Ship Orders Now</button>
       </div>
     </form>
   </div>

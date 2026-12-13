@@ -902,6 +902,26 @@ function addToCart(
                     product.shippingAmount ??
                     null,
 
+                packageDimensions:
+                    product.packageDimensions ??
+                    null,
+
+                packageWeight:
+                    product.packageWeight ??
+                    null,
+
+                packageLength:
+                    product.packageLength ??
+                    null,
+
+                packageBreadth:
+                    product.packageBreadth ??
+                    null,
+
+                packageHeight:
+                    product.packageHeight ??
+                    null,
+
                 paymentSettings:
                     product.paymentSettings ??
                     null,

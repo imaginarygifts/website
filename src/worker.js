@@ -334,6 +334,172 @@ async function updateCounter(env, docId, payload, isPatch) {
   return json({ id: docId, ...merged });
 }
 
+/* WHATSAPP CLOUD API HELPERS (CONDITIONAL AUTO-MESSAGING) */
+
+async function loadWhatsappConfig(env) {
+  if (!env?.DB) return null;
+  try {
+    const row = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'whatsapp'"
+    ).first();
+    if (!row?.data) return null;
+    const parsed = JSON.parse(row.data);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function isWhatsappConnected(cfg) {
+  return Boolean(
+    cfg &&
+    cfg.enabled === true &&
+    /^\d{5,30}$/.test(String(cfg.phoneNumberId || "").trim()) &&
+    String(cfg.accessToken || "").trim()
+  );
+}
+
+function formatWhatsappRecipient(rawPhone) {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  if (digits.length === 10) return `91${digits}`;
+  if (digits.length === 11 && digits.startsWith("0")) return `91${digits.slice(1)}`;
+  if (digits.length === 12 && digits.startsWith("91")) return digits;
+  if (digits.length >= 10 && digits.length <= 15) return digits;
+  return "";
+}
+
+async function sendWhatsappTextMessage(env, rawPhone, messageText) {
+  const cfg = await loadWhatsappConfig(env);
+  if (!isWhatsappConnected(cfg)) {
+    return { sent: false, reason: "not_connected" };
+  }
+
+  const recipient = formatWhatsappRecipient(rawPhone);
+  if (!recipient) {
+    return { sent: false, reason: "invalid_phone" };
+  }
+
+  const phoneNumberId = String(cfg.phoneNumberId).trim();
+  const accessToken = String(cfg.accessToken).trim();
+
+  try {
+    const resp = await fetch(
+      `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "authorization": `Bearer ${accessToken}`,
+          "content-type": "application/json",
+          "accept": "application/json"
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          recipient_type: "individual",
+          to: recipient,
+          type: "text",
+          text: {
+            preview_url: false,
+            body: String(messageText || "").slice(0, 4000)
+          }
+        })
+      }
+    );
+
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok) {
+      return {
+        sent: false,
+        error: data?.error?.message || `WhatsApp API error (${resp.status}).`
+      };
+    }
+
+    return {
+      sent: true,
+      messageId: String(data?.messages?.[0]?.id || "")
+    };
+  } catch (err) {
+    return {
+      sent: false,
+      error: err?.message || "Failed to send WhatsApp message."
+    };
+  }
+}
+
+async function sendOrderConfirmationWhatsapp(env, orderId, order) {
+  const cfg = await loadWhatsappConfig(env);
+  if (!isWhatsappConnected(cfg)) {
+    return { sent: false, reason: "not_connected" };
+  }
+
+  const customer = order?.customer || {};
+  const customerName = String(customer.name || "Customer").trim();
+  const orderNumber = String(order?.orderNumber || orderId || "").trim();
+  const storeName = String(order?.companyName || "Imaginary Gifts").trim();
+  const total = Number(order?.pricing?.finalAmount ?? order?.finalAmount ?? order?.price ?? 0) || 0;
+  const itemsList = Array.isArray(order?.items) && order.items.length
+    ? order.items
+        .slice(0, 8)
+        .map((it, idx) => {
+          const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
+          const title = String(it?.productName || it?.name || `Item ${idx + 1}`).trim();
+          return `${idx + 1}. ${title} × ${qty}`;
+        })
+        .join("\n")
+    : String(order?.productName || "Custom Order Item").trim();
+
+  const payMode = String(order?.payment?.mode || order?.paymentMode || "pending").toUpperCase();
+  const payStatus = String(order?.payment?.status || order?.paymentStatus || "pending").toUpperCase();
+
+  const text =
+    `Hello ${customerName},\n\n` +
+    `Thank you for ordering from *${storeName}*!\n\n` +
+    `*Order No:* ${orderNumber}\n` +
+    `*Items:*\n${itemsList}\n\n` +
+    `*Order Total:* INR ${total}\n` +
+    `*Payment:* ${payMode} (${payStatus})\n\n` +
+    `We have received your order and will notify you here once it is shipped with your tracking details.`;
+
+  return sendWhatsappTextMessage(env, customer.phone, text);
+}
+
+async function sendOrderShipmentWhatsapp(env, order) {
+  const cfg = await loadWhatsappConfig(env);
+  if (!isWhatsappConnected(cfg)) {
+    return { sent: false, reason: "not_connected" };
+  }
+
+  const sr = order?.shiprocket || {};
+  const awbCode = String(sr.awbCode || "").trim();
+  const courierName = String(sr.courierName || "Courier Partner").trim();
+  const trackingUrl = String(
+    sr.trackingUrl || (awbCode ? `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}` : "")
+  ).trim();
+
+  if (!awbCode && !trackingUrl) {
+    return { sent: false, reason: "missing_tracking" };
+  }
+
+  const customer = order?.customer || {};
+  const customerName = String(customer.name || "Customer").trim();
+  const orderNumber = String(order?.orderNumber || order?.id || "").trim();
+  const storeName = String(order?.companyName || "Imaginary Gifts").trim();
+
+  const lines = [
+    `Hello ${customerName},`,
+    "",
+    `Great news! Your order *${orderNumber}* from *${storeName}* has been shipped.`
+  ];
+
+  if (courierName) lines.push(`*Courier:* ${courierName}`);
+  if (awbCode) lines.push(`*AWB Number:* ${awbCode}`);
+  if (trackingUrl) lines.push(`*Track Order:* ${trackingUrl}`);
+
+  lines.push("", "Thank you for shopping with us!");
+
+  return sendWhatsappTextMessage(env, customer.phone, lines.join("\n"));
+}
+
 /* SHARED ORDER CREATION API */
 
 /*
@@ -519,10 +685,25 @@ async function createOrder(request, env) {
           }
         }
 
+        let whatsappAutoSent = false;
+        try {
+          const waResult = await sendOrderConfirmationWhatsapp(env, orderId, responseOrder);
+          whatsappAutoSent = Boolean(waResult?.sent);
+          if (whatsappAutoSent) {
+            responseOrder = await updateOrderDocInDb(env, orderId, {
+              ...responseOrder,
+              whatsappOrderNotifiedAt: new Date().toISOString()
+            });
+          }
+        } catch (waErr) {
+          console.warn("WhatsApp auto-confirmation skipped:", waErr?.message || waErr);
+        }
+
         return json({
           success: true,
           id: orderId,
           orderNumber,
+          whatsappAutoSent,
           order: responseOrder
         }, 201);
       }
@@ -1449,6 +1630,22 @@ export default {
 
     if (url.pathname === "/api/og-image") {
       return handleOgImageProxy(request, url);
+    }
+
+    /* PUBLIC WHATSAPP API CONNECTION STATUS (NO SECRETS) */
+
+    if (url.pathname === "/api/whatsapp/status") {
+      if (request.method !== "GET") {
+        return json({ error: "Method not allowed." }, 405);
+      }
+      const cfg = await loadWhatsappConfig(env);
+      return json({ connected: isWhatsappConnected(cfg) });
+    }
+
+    /* CENTRALIZED API INTEGRATIONS HUB */
+
+    if (url.pathname === "/api/integrations" || url.pathname.startsWith("/api/integrations/")) {
+      return handleIntegrationsApi(request, env, url);
     }
 
     /* SHIPROCKET SHIPPING INTEGRATION API */
@@ -3376,12 +3573,25 @@ async function handleAiGenerate(request, env) {
     return json({ error: "Admin authentication required." }, 401);
   }
 
-  const apiKey = typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  const geminiCfg = await loadPrivateIntegrationDoc(env, "gemini");
+  const savedGeminiKey =
+    geminiCfg && geminiCfg.enabled !== false && typeof geminiCfg.apiKey === "string"
+      ? geminiCfg.apiKey.trim()
+      : "";
+  const apiKey =
+    savedGeminiKey ||
+    (typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "");
   if (!apiKey) {
     return json(
-      { error: "GEMINI_API_KEY secret is not configured on the Cloudflare Worker." },
+      { error: "Gemini API key is not configured. Add it in API Integrations or Worker Secrets." },
       503
     );
+  }
+  if (geminiCfg && geminiCfg.enabled === false) {
+    return json({ error: "Gemini AI integration is currently disabled in API Integrations." }, 403);
+  }
+  if (geminiCfg && geminiCfg.enableAdminCopywriter === false) {
+    return json({ error: "Admin AI copywriter is disabled in API Integrations." }, 403);
   }
 
   const payload = await readBody(request);
@@ -3753,9 +3963,19 @@ async function handleStorefrontAiChat(request, env, url) {
 
   if (request.method !== "POST") return json({ error: "Method not allowed." }, 405);
 
-  const apiKey = typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "";
+  const geminiCfg = await loadPrivateIntegrationDoc(env, "gemini");
+  const savedGeminiKey =
+    geminiCfg && geminiCfg.enabled !== false && typeof geminiCfg.apiKey === "string"
+      ? geminiCfg.apiKey.trim()
+      : "";
+  const apiKey =
+    savedGeminiKey ||
+    (typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "");
   if (!apiKey) {
-    return json({ error: "Shopping assistant is not configured yet (missing GEMINI_API_KEY)." }, 503);
+    return json({ error: "Shopping assistant is not configured yet (missing Gemini API key)." }, 503);
+  }
+  if (geminiCfg && (geminiCfg.enabled === false || geminiCfg.enableStorefrontChat === false)) {
+    return json({ error: "Storefront AI assistant is currently disabled." }, 503);
   }
 
   const body = await readBody(request);
@@ -4077,6 +4297,38 @@ async function loginShiprocket(email, password) {
   return String(data.token);
 }
 
+async function fetchShiprocketPrimaryPickup(token) {
+  if (!token) return null;
+  try {
+    const resp = await fetch(`${SHIPROCKET_API_BASE}/settings/company/pickup`, {
+      method: "GET",
+      headers: {
+        authorization: `Bearer ${token}`,
+        accept: "application/json"
+      }
+    });
+    const data = await resp.json().catch(() => null);
+    const list = Array.isArray(data?.data?.shipping_address)
+      ? data.data.shipping_address
+      : [];
+    const primary = list.find(
+      (loc) =>
+        loc?.is_primary_location &&
+        /^\d{6}$/.test(String(loc?.pin_code || "").replace(/\D/g, ""))
+    );
+    const withPin =
+      primary ||
+      list.find((loc) => /^\d{6}$/.test(String(loc?.pin_code || "").replace(/\D/g, "")));
+    const chosen = withPin || list[0];
+    if (!chosen) return null;
+    const pickupLocation = String(chosen.pickup_location || "").trim();
+    const pickupPincode = String(chosen.pin_code || "").replace(/\D/g, "").slice(0, 6);
+    return { pickupLocation, pickupPincode };
+  } catch {
+    return null;
+  }
+}
+
 async function getShiprocketToken(env, config, forceRefresh = false) {
   if (!forceRefresh && env?.DB) {
     const cachedRow = await env.DB.prepare(
@@ -4172,7 +4424,85 @@ function cleanIndianPhone(rawPhone) {
   return digits || "9999999999";
 }
 
-function buildShiprocketOrderPayload(orderId, order, config) {
+function getOrderTotalQuantity(order) {
+  if (Array.isArray(order?.items) && order.items.length) {
+    return order.items.reduce(
+      (sum, item) => sum + Math.max(1, Math.round(Number(item?.quantity ?? item?.qty ?? 1) || 1)),
+      0
+    );
+  }
+  return Math.max(1, Math.round(Number(order?.quantity || 1) || 1));
+}
+
+function resolveOrderPackageDimensions(order, config, override = null) {
+  const items = Array.isArray(order?.items) ? order.items : [];
+  let itemWeightTotal = 0;
+  let hasItemWeight = false;
+  let maxLen = 0;
+  let maxBreadth = 0;
+  let sumHeight = 0;
+  let hasItemDims = false;
+
+  for (const it of items) {
+    const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
+    const dims = it?.packageDimensions || it?.product?.packageDimensions || null;
+    const w = Number(dims?.weight ?? it?.packageWeight ?? it?.weight ?? 0);
+    if (Number.isFinite(w) && w > 0) {
+      itemWeightTotal += w * qty;
+      hasItemWeight = true;
+    }
+    const l = Number(dims?.length ?? it?.packageLength ?? 0);
+    const b = Number(dims?.breadth ?? it?.packageBreadth ?? 0);
+    const h = Number(dims?.height ?? it?.packageHeight ?? 0);
+    if (l > 0 && b > 0 && h > 0) {
+      maxLen = Math.max(maxLen, l);
+      maxBreadth = Math.max(maxBreadth, b);
+      sumHeight += h * qty;
+      hasItemDims = true;
+    }
+  }
+
+  const saved = order?.packageDimensions || {};
+  const rawWeight =
+    override?.weight ??
+    saved.weight ??
+    (hasItemWeight ? itemWeightTotal : null) ??
+    order?.packageWeight ??
+    config.defaultWeight;
+  const rawLength =
+    override?.length ??
+    saved.length ??
+    (hasItemDims ? maxLen : null) ??
+    order?.packageLength ??
+    config.defaultLength;
+  const rawBreadth =
+    override?.breadth ??
+    saved.breadth ??
+    (hasItemDims ? maxBreadth : null) ??
+    order?.packageBreadth ??
+    config.defaultBreadth;
+  const rawHeight =
+    override?.height ??
+    saved.height ??
+    (hasItemDims ? sumHeight : null) ??
+    order?.packageHeight ??
+    config.defaultHeight;
+
+  const clampDim = (val, min, max, fallback) => {
+    const n = Number(val);
+    if (!Number.isFinite(n) || n <= 0) return fallback;
+    return Math.round(Math.max(min, Math.min(max, n)) * 100) / 100;
+  };
+
+  return {
+    weight: clampDim(rawWeight, 0.05, 100, Number(config.defaultWeight) || 0.5),
+    length: clampDim(rawLength, 1, 300, Number(config.defaultLength) || 15),
+    breadth: clampDim(rawBreadth, 1, 300, Number(config.defaultBreadth) || 12),
+    height: clampDim(rawHeight, 1, 300, Number(config.defaultHeight) || 10)
+  };
+}
+
+function buildShiprocketOrderPayload(orderId, order, config, dimsOverride = null) {
   const customer = order?.customer || {};
   const pricing = order?.pricing || {};
   const payment = order?.payment || {};
@@ -4241,6 +4571,8 @@ function buildShiprocketOrderPayload(orderId, order, config) {
     paymentMethod = "COD";
   }
 
+  const dims = resolveOrderPackageDimensions(order, config, dimsOverride);
+
   return {
     order_id: String(order?.orderNumber || orderId).slice(0, 50),
     order_date: formatShiprocketDate(order?.createdAt),
@@ -4265,10 +4597,10 @@ function buildShiprocketOrderPayload(orderId, order, config) {
     transaction_charges: 0,
     total_discount: totalDiscount,
     sub_total: itemsSubtotal,
-    length: Number(config.defaultLength) || 15,
-    breadth: Number(config.defaultBreadth) || 12,
-    height: Number(config.defaultHeight) || 10,
-    weight: Number(config.defaultWeight) || 0.5
+    length: dims.length,
+    breadth: dims.breadth,
+    height: dims.height,
+    weight: dims.weight
   };
 }
 
@@ -4328,10 +4660,105 @@ async function updateOrderDocInDb(env, orderId, updatedOrder) {
   return { id: orderId, ...toSave };
 }
 
-async function pushOrderToShiprocket(env, orderId, order, providedConfig = null) {
+async function ensureShiprocketPickupPincode(env, config) {
+  if (/^\d{6}$/.test(String(config.pickupPincode || ""))) {
+    return config;
+  }
+  try {
+    const token = await getShiprocketToken(env, config);
+    const detected = await fetchShiprocketPrimaryPickup(token);
+    if (detected?.pickupPincode && /^\d{6}$/.test(detected.pickupPincode)) {
+      config.pickupPincode = detected.pickupPincode;
+      if (detected.pickupLocation) {
+        config.pickupLocation = detected.pickupLocation;
+      }
+      await savePrivateDoc(env, SHIPROCKET_CONFIG_ID, {
+        ...config,
+        updatedAt: new Date().toISOString()
+      });
+    }
+  } catch {
+    // handled by caller
+  }
+  return config;
+}
+
+async function fetchOrderServiceableCouriers(env, config, order, dimsOverride = null) {
+  await ensureShiprocketPickupPincode(env, config);
+  if (!/^\d{6}$/.test(String(config.pickupPincode || ""))) {
+    throw new Error("No pickup address pincode found in your Shiprocket account.");
+  }
+
+  const deliveryPincode = String(order?.customer?.pincode || "").replace(/\D/g, "");
+  if (!/^\d{6}$/.test(deliveryPincode)) {
+    throw new Error("Order must have a valid 6-digit delivery pincode.");
+  }
+
+  const dims = resolveOrderPackageDimensions(order, config, dimsOverride);
+  const payStatus = String(order?.payment?.status || "").toLowerCase();
+  const finalTotal = Number(order?.pricing?.finalAmount ?? order?.finalAmount ?? order?.price ?? 0) || 0;
+  const paidAmount = Number(order?.payment?.paidAmount ?? 0) || 0;
+  const isCod = payStatus !== "paid" && !(payStatus === "partial" && paidAmount >= finalTotal);
+
+  const qs = new URLSearchParams({
+    pickup_postcode: config.pickupPincode,
+    delivery_postcode: deliveryPincode,
+    weight: String(dims.weight),
+    length: String(dims.length),
+    breadth: String(dims.breadth),
+    height: String(dims.height),
+    cod: isCod ? "1" : "0"
+  });
+
+  if (order?.shiprocket?.orderId) {
+    qs.set("order_id", String(order.shiprocket.orderId));
+  }
+
+  const { resp, data } = await shiprocketRequest(
+    env,
+    config,
+    `/courier/serviceability/?${qs.toString()}`,
+    { method: "GET" }
+  );
+
+  if (!resp.ok) {
+    throw new Error(data?.message || `Shiprocket courier lookup failed (${resp.status}).`);
+  }
+
+  const rawCouriers = Array.isArray(data?.data?.available_courier_companies)
+    ? data.data.available_courier_companies
+    : [];
+
+  const recommendedId = Number(data?.data?.recommended_courier_company_id || 0);
+  const couriers = rawCouriers
+    .map((c) => {
+      const days = Number(c.estimated_delivery_days);
+      const courierId = Number(c.courier_company_id);
+      return {
+        courierId,
+        name: String(c.courier_name || "Courier").trim(),
+        rate: Math.round((Number(c.rate) || 0) * 100) / 100,
+        etd: String(c.etd || "").trim(),
+        days: Number.isFinite(days) && days > 0 ? Math.round(days) : null,
+        cod: Number(c.cod) === 1,
+        isRecommended: Boolean(recommendedId && courierId === recommendedId)
+      };
+    })
+    .filter((c) => Number.isInteger(c.courierId) && c.courierId > 0)
+    .sort((a, b) => {
+      if (a.isRecommended !== b.isRecommended) return a.isRecommended ? -1 : 1;
+      if (a.rate !== b.rate) return a.rate - b.rate;
+      if (a.days !== null && b.days !== null) return a.days - b.days;
+      return 0;
+    });
+
+  return { couriers, dimensions: dims };
+}
+
+async function pushOrderToShiprocket(env, orderId, order, providedConfig = null, dimsOverride = null) {
   const config = providedConfig || await loadShiprocketConfig(env);
   if (!config.email || !config.password) {
-    throw new Error("Shiprocket API credentials are not configured in Admin Settings.");
+    throw new Error("Shiprocket API credentials are not configured in Admin API Integrations.");
   }
 
   const pincode = String(order?.customer?.pincode || "").replace(/\D/g, "");
@@ -4339,7 +4766,7 @@ async function pushOrderToShiprocket(env, orderId, order, providedConfig = null)
     throw new Error("Customer order requires a valid 6-digit pincode before syncing to Shiprocket.");
   }
 
-  const payload = buildShiprocketOrderPayload(orderId, order, config);
+  const payload = buildShiprocketOrderPayload(orderId, order, config, dimsOverride);
   const { resp, data } = await shiprocketRequest(env, config, "/orders/create/adhoc", {
     method: "POST",
     body: payload
@@ -4371,6 +4798,12 @@ async function pushOrderToShiprocket(env, orderId, order, providedConfig = null)
   const updated = await updateOrderDocInDb(env, orderId, {
     ...order,
     orderStatus: nextOrderStatus,
+    packageDimensions: {
+      weight: payload.weight,
+      length: payload.length,
+      breadth: payload.breadth,
+      height: payload.height
+    },
     shiprocket: {
       ...(order.shiprocket || {}),
       orderId: data.order_id || null,
@@ -4388,6 +4821,230 @@ async function pushOrderToShiprocket(env, orderId, order, providedConfig = null)
   });
 
   return { ok: true, order: updated, shiprocket: updated.shiprocket };
+}
+
+async function shipSingleOrderViaShiprocket(env, config, orderId, order, opts = {}) {
+  const totalQty = getOrderTotalQuantity(order);
+  const rawWeight = Number(opts.weight);
+  const rawLength = Number(opts.length);
+  const rawBreadth = Number(opts.breadth);
+  const rawHeight = Number(opts.height);
+
+  if (
+    !Number.isFinite(rawWeight) || rawWeight < 0.05 || rawWeight > 100 ||
+    !Number.isFinite(rawLength) || rawLength < 1 || rawLength > 300 ||
+    !Number.isFinite(rawBreadth) || rawBreadth < 1 || rawBreadth > 300 ||
+    !Number.isFinite(rawHeight) || rawHeight < 1 || rawHeight > 300
+  ) {
+    throw new Error("Please enter valid positive package weight (kg) and box dimensions (L × B × H cm).");
+  }
+
+  if (totalQty > 1 && opts.dimensionsConfirmed !== true) {
+    throw new Error(
+      `Order ${order.orderNumber || orderId} has ${totalQty} items. Please re-enter and confirm final weight and dimensions before shipping.`
+    );
+  }
+
+  const dims = {
+    weight: Math.round(rawWeight * 100) / 100,
+    length: Math.round(rawLength * 100) / 100,
+    breadth: Math.round(rawBreadth * 100) / 100,
+    height: Math.round(rawHeight * 100) / 100
+  };
+
+  let workingOrder = { ...order };
+  let srOrderId = workingOrder.shiprocket?.orderId || null;
+  let shipmentId = workingOrder.shiprocket?.shipmentId || null;
+  let awbCode = String(workingOrder.shiprocket?.awbCode || "").trim();
+  let courierName = String(workingOrder.shiprocket?.courierName || "").trim();
+  let chosenCourierId = Number(opts.courierId || workingOrder.shiprocket?.courierId || 0) || null;
+  let srStatus = String(workingOrder.shiprocket?.status || "NEW").trim();
+  let channelOrderId = String(workingOrder.shiprocket?.channelOrderId || workingOrder.orderNumber || orderId);
+
+  if (!shipmentId) {
+    const pushRes = await pushOrderToShiprocket(env, orderId, workingOrder, config, dims);
+    if (!pushRes.ok) {
+      return { ok: false, orderId, error: pushRes.error, order: pushRes.order };
+    }
+    workingOrder = pushRes.order;
+    srOrderId = workingOrder.shiprocket?.orderId || null;
+    shipmentId = workingOrder.shiprocket?.shipmentId || null;
+    awbCode = String(workingOrder.shiprocket?.awbCode || "").trim();
+    courierName = String(workingOrder.shiprocket?.courierName || "").trim();
+    srStatus = String(workingOrder.shiprocket?.status || "NEW").trim();
+    channelOrderId = String(workingOrder.shiprocket?.channelOrderId || channelOrderId);
+  } else if (!awbCode && srOrderId) {
+    // Update dimensions/weight on existing unshipped Shiprocket order
+    try {
+      const updatePayload = buildShiprocketOrderPayload(orderId, workingOrder, config, dims);
+      await shiprocketRequest(env, config, "/orders/update/adhoc", {
+        method: "POST",
+        body: updatePayload
+      });
+    } catch {
+      // non-fatal if order already locked in Shiprocket
+    }
+  }
+
+  if (!shipmentId) {
+    throw new Error("Shiprocket did not return a shipment ID for this order.");
+  }
+
+  if (!awbCode) {
+    const serviceability = await fetchOrderServiceableCouriers(env, config, workingOrder, dims);
+    if (!serviceability.couriers.length) {
+      const noCourierOrder = await updateOrderDocInDb(env, orderId, {
+        ...workingOrder,
+        packageDimensions: dims,
+        packageWeight: dims.weight,
+        packageLength: dims.length,
+        packageBreadth: dims.breadth,
+        packageHeight: dims.height,
+        shiprocket: {
+          ...(workingOrder.shiprocket || {}),
+          lastCheckedAt: new Date().toISOString(),
+          lastError: "No serviceable courier available for this pincode and dimensions."
+        }
+      });
+      return {
+        ok: false,
+        orderId,
+        error: "No serviceable courier available for this pincode and box dimensions.",
+        order: noCourierOrder
+      };
+    }
+
+    const chosenCourier =
+      (chosenCourierId && serviceability.couriers.find(c => c.courierId === chosenCourierId)) ||
+      serviceability.couriers[0];
+
+    chosenCourierId = chosenCourier.courierId;
+    courierName = chosenCourier.name;
+
+    const awbCall = await shiprocketRequest(env, config, "/courier/assign/awb", {
+      method: "POST",
+      body: {
+        shipment_id: shipmentId,
+        courier_id: chosenCourierId
+      }
+    });
+
+    const awbNode = awbCall.data?.response?.data || awbCall.data?.data || awbCall.data || {};
+    awbCode = String(awbNode?.awb_code || awbCall.data?.awb_code || "").trim();
+    if (awbNode?.courier_name) {
+      courierName = String(awbNode.courier_name).trim();
+    }
+
+    if (!awbCall.resp.ok || !awbCode) {
+      const errMsg =
+        awbCall.data?.message ||
+        awbCall.data?.response?.data?.awb_assign_error ||
+        awbNode?.awb_assign_error ||
+        `Shiprocket could not assign AWB (${awbCall.resp.status}). Check Shiprocket wallet balance or pickup location.`;
+
+      const failedOrder = await updateOrderDocInDb(env, orderId, {
+        ...workingOrder,
+        packageDimensions: dims,
+        packageWeight: dims.weight,
+        packageLength: dims.length,
+        packageBreadth: dims.breadth,
+        packageHeight: dims.height,
+        shiprocket: {
+          ...(workingOrder.shiprocket || {}),
+          lastCheckedAt: new Date().toISOString(),
+          lastError: String(errMsg).slice(0, 300)
+        }
+      });
+      return { ok: false, orderId, error: errMsg, order: failedOrder };
+    }
+  }
+
+  let pickupScheduled = Boolean(workingOrder.shiprocket?.pickupScheduled);
+  try {
+    const pickupCall = await shiprocketRequest(env, config, "/courier/generate/pickup", {
+      method: "POST",
+      body: { shipment_id: [shipmentId] }
+    });
+    if (pickupCall.resp.ok) {
+      pickupScheduled = true;
+    }
+  } catch {
+    // non-fatal
+  }
+
+  let labelUrl = String(workingOrder.shiprocket?.labelUrl || "").trim();
+  try {
+    const labelCall = await shiprocketRequest(env, config, "/courier/generate/label", {
+      method: "POST",
+      body: { shipment_id: [shipmentId] }
+    });
+    if (labelCall.resp.ok && labelCall.data?.label_url) {
+      labelUrl = String(labelCall.data.label_url).trim();
+    }
+  } catch {
+    // non-fatal
+  }
+
+  const now = new Date().toISOString();
+  const trackingUrl = awbCode
+    ? `https://shiprocket.co/tracking/${encodeURIComponent(awbCode)}`
+    : (workingOrder.shiprocket?.trackingUrl || "");
+
+  let updatedOrder = await updateOrderDocInDb(env, orderId, {
+    ...workingOrder,
+    orderStatus: "shipped",
+    shippedAt: workingOrder.shippedAt || now,
+    packageDimensions: dims,
+    packageWeight: dims.weight,
+    packageLength: dims.length,
+    packageBreadth: dims.breadth,
+    packageHeight: dims.height,
+    shiprocket: {
+      ...(workingOrder.shiprocket || {}),
+      orderId: srOrderId,
+      shipmentId,
+      channelOrderId,
+      awbCode,
+      courierId: chosenCourierId,
+      courierName,
+      status: srStatus === "NEW" ? "AWB Assigned / Shipped" : srStatus,
+      trackingUrl,
+      labelUrl,
+      pickupScheduled,
+      syncedAt: workingOrder.shiprocket?.syncedAt || now,
+      shippedAt: workingOrder.shiprocket?.shippedAt || now,
+      lastCheckedAt: now,
+      lastError: ""
+    }
+  });
+
+  let whatsappAutoSent = false;
+  if (awbCode && updatedOrder.shiprocket?.whatsappNotifiedAwb !== awbCode) {
+    try {
+      const waRes = await sendOrderShipmentWhatsapp(env, updatedOrder);
+      if (waRes?.sent) {
+        whatsappAutoSent = true;
+        updatedOrder = await updateOrderDocInDb(env, orderId, {
+          ...updatedOrder,
+          shiprocket: {
+            ...updatedOrder.shiprocket,
+            whatsappNotifiedAt: now,
+            whatsappNotifiedAwb: awbCode
+          }
+        });
+      }
+    } catch {
+      // non-fatal
+    }
+  }
+
+  return {
+    ok: true,
+    orderId,
+    whatsappAutoSent,
+    order: updatedOrder,
+    shiprocket: updatedOrder.shiprocket
+  };
 }
 
 async function fetchShiprocketShipmentSnapshot(env, config, srOrderId, shipmentId) {
@@ -4482,7 +5139,7 @@ async function refreshSingleOrderShiprocketStatus(env, config, orderId, order) {
     snap.trackUrl !== (sr.trackingUrl || "") ||
     snap.etd !== (sr.etd || "");
 
-  const updatedOrder = await updateOrderDocInDb(env, orderId, {
+  let updatedOrder = await updateOrderDocInDb(env, orderId, {
     ...order,
     orderStatus: nextOrderStatus,
     shiprocket: {
@@ -4497,6 +5154,29 @@ async function refreshSingleOrderShiprocketStatus(env, config, orderId, order) {
       lastError: ""
     }
   });
+
+  const resolvedAwb = updatedOrder.shiprocket?.awbCode || "";
+  if (
+    resolvedAwb &&
+    (nextOrderStatus === "shipped" || nextOrderStatus === "in-transit") &&
+    sr.whatsappNotifiedAwb !== resolvedAwb
+  ) {
+    try {
+      const waRes = await sendOrderShipmentWhatsapp(env, updatedOrder);
+      if (waRes?.sent) {
+        updatedOrder = await updateOrderDocInDb(env, orderId, {
+          ...updatedOrder,
+          shiprocket: {
+            ...updatedOrder.shiprocket,
+            whatsappNotifiedAt: now,
+            whatsappNotifiedAwb: resolvedAwb
+          }
+        });
+      }
+    } catch {
+      // non-fatal
+    }
+  }
 
   return {
     orderId,
@@ -4536,11 +5216,30 @@ async function handleShiprocketApi(request, env, url) {
     }
 
     if (!/^\d{6}$/.test(config.pickupPincode)) {
+      try {
+        const token = await getShiprocketToken(env, config);
+        const detected = await fetchShiprocketPrimaryPickup(token);
+        if (detected?.pickupPincode && /^\d{6}$/.test(detected.pickupPincode)) {
+          config.pickupPincode = detected.pickupPincode;
+          if (detected.pickupLocation) {
+            config.pickupLocation = detected.pickupLocation;
+          }
+          await savePrivateDoc(env, SHIPROCKET_CONFIG_ID, {
+            ...config,
+            updatedAt: new Date().toISOString()
+          });
+        }
+      } catch {
+        // handled below if still missing
+      }
+    }
+
+    if (!/^\d{6}$/.test(config.pickupPincode)) {
       return json({
         configured: false,
         serviceable: false,
         pincode: deliveryPincode,
-        message: "Pickup pincode is not configured yet in Admin Settings."
+        message: "No pickup address pincode found in your Shiprocket account."
       });
     }
 
@@ -4718,7 +5417,7 @@ async function handleShiprocketApi(request, env, url) {
       ? `https://shiprocket.co/tracking/${encodeURIComponent(resolvedAwb)}`
       : (matchedOrder.shiprocket?.trackingUrl || "");
 
-    await updateOrderDocInDb(env, matchedRow.id, {
+    let savedOrder = await updateOrderDocInDb(env, matchedRow.id, {
       ...matchedOrder,
       orderStatus: nextOrderStatus,
       shiprocket: {
@@ -4735,6 +5434,28 @@ async function handleShiprocketApi(request, env, url) {
         lastError: ""
       }
     });
+
+    if (
+      resolvedAwb &&
+      (nextOrderStatus === "shipped" || nextOrderStatus === "in-transit") &&
+      matchedOrder.shiprocket?.whatsappNotifiedAwb !== resolvedAwb
+    ) {
+      try {
+        const waRes = await sendOrderShipmentWhatsapp(env, savedOrder);
+        if (waRes?.sent) {
+          savedOrder = await updateOrderDocInDb(env, matchedRow.id, {
+            ...savedOrder,
+            shiprocket: {
+              ...savedOrder.shiprocket,
+              whatsappNotifiedAt: now,
+              whatsappNotifiedAwb: resolvedAwb
+            }
+          });
+        }
+      } catch {
+        // non-fatal
+      }
+    }
 
     return json({ ok: true, matched: true, orderId: matchedRow.id, orderStatus: nextOrderStatus });
   }
@@ -5023,5 +5744,777 @@ async function handleShiprocketApi(request, env, url) {
     });
   }
 
+  /* 3D. POST /api/shiprocket/orders/couriers */
+  if (path === "/api/shiprocket/orders/couriers") {
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const config = await loadShiprocketConfig(env);
+    if (!config.enabled || !config.email || !config.password) {
+      return json({ error: "Connect Shiprocket in Admin API Integrations first." }, 400);
+    }
+
+    const body = await readBody(request);
+    const orderId = safeId(body.orderId, 120);
+    if (!orderId) {
+      return json({ error: "Valid orderId is required." }, 400);
+    }
+
+    const row = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = 'orders' AND id = ?"
+    )
+      .bind(orderId)
+      .first();
+
+    if (!row?.data) {
+      return json({ error: "Order not found." }, 404);
+    }
+
+    let order;
+    try {
+      order = JSON.parse(row.data);
+    } catch {
+      return json({ error: "Invalid order record." }, 500);
+    }
+
+    const overrideDims = {
+      weight: body.weight !== undefined ? Number(body.weight) : undefined,
+      length: body.length !== undefined ? Number(body.length) : undefined,
+      breadth: body.breadth !== undefined ? Number(body.breadth) : undefined,
+      height: body.height !== undefined ? Number(body.height) : undefined
+    };
+
+    try {
+      const res = await fetchOrderServiceableCouriers(env, config, order, overrideDims);
+      return json({ ok: true, ...res });
+    } catch (err) {
+      return json({ ok: false, error: err?.message || "Could not load serviceable couriers." }, 400);
+    }
+  }
+
+  /* 3E. POST /api/shiprocket/orders/ship (SINGLE & BULK DIRECT SHIPMENT) */
+  if (path === "/api/shiprocket/orders/ship") {
+    if (request.method !== "POST") {
+      return json({ error: "Method not allowed." }, 405);
+    }
+
+    const config = await loadShiprocketConfig(env);
+    if (!config.enabled || !config.email || !config.password) {
+      return json({ error: "Connect Shiprocket in Admin API Integrations first." }, 400);
+    }
+
+    const body = await readBody(request);
+    const batchItems = Array.isArray(body.orders)
+      ? body.orders.slice(0, 50)
+      : [body];
+
+    if (!batchItems.length) {
+      return json({ error: "No orders selected to ship." }, 400);
+    }
+
+    const results = [];
+    let shippedCount = 0;
+    let failedCount = 0;
+    let whatsappSentCount = 0;
+
+    for (const item of batchItems) {
+      const orderId = safeId(item?.orderId, 120);
+      if (!orderId) {
+        failedCount++;
+        results.push({ ok: false, orderId: "", error: "Invalid order ID." });
+        continue;
+      }
+
+      const row = await env.DB.prepare(
+        "SELECT data FROM documents WHERE collection = 'orders' AND id = ?"
+      )
+        .bind(orderId)
+        .first();
+
+      if (!row?.data) {
+        failedCount++;
+        results.push({ ok: false, orderId, error: "Order not found." });
+        continue;
+      }
+
+      let order;
+      try {
+        order = JSON.parse(row.data);
+      } catch {
+        failedCount++;
+        results.push({ ok: false, orderId, error: "Invalid order record." });
+        continue;
+      }
+
+      try {
+        const res = await shipSingleOrderViaShiprocket(env, config, orderId, order, {
+          weight: item.weight,
+          length: item.length,
+          breadth: item.breadth,
+          height: item.height,
+          courierId: item.courierId,
+          dimensionsConfirmed: Boolean(item.dimensionsConfirmed)
+        });
+        if (res.ok) {
+          shippedCount++;
+          if (res.whatsappAutoSent) whatsappSentCount++;
+        } else {
+          failedCount++;
+        }
+        results.push(res);
+      } catch (err) {
+        failedCount++;
+        results.push({
+          ok: false,
+          orderId,
+          error: err?.message || "Failed to create shipment.",
+          order: { id: orderId, ...order }
+        });
+      }
+    }
+
+    const isSingle = !Array.isArray(body.orders);
+    if (isSingle && failedCount > 0 && shippedCount === 0) {
+      const first = results[0];
+      return json({
+        ok: false,
+        error: first?.error || "Failed to ship order.",
+        order: first?.order,
+        results
+      }, 400);
+    }
+
+    return json({
+      ok: shippedCount > 0,
+      shippedCount,
+      failedCount,
+      whatsappSentCount,
+      order: isSingle ? results[0]?.order : undefined,
+      shiprocket: isSingle ? results[0]?.shiprocket : undefined,
+      whatsappAutoSent: isSingle ? Boolean(results[0]?.whatsappAutoSent) : undefined,
+      results
+    });
+  }
+
   return json({ error: "Not found." }, 404);
 }
+
+/* ============================================================================
+   CENTRALIZED API INTEGRATIONS HUB (ADMIN RE-CONFIRMATION REQUIRED)
+   ============================================================================ */
+
+const INTEGRATION_PROVIDERS = new Set([
+  "razorpay",
+  "gemini",
+  "shiprocket",
+  "firebase",
+  "whatsapp"
+]);
+
+async function loadPrivateIntegrationDoc(env, docId) {
+  if (!env?.DB) return null;
+  try {
+    const row = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = ? AND id = ?"
+    )
+      .bind(SHIPROCKET_COLLECTION, docId)
+      .first();
+    if (!row?.data) return null;
+    const parsed = JSON.parse(row.data);
+    return parsed && typeof parsed === "object" ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+async function loadGeneralSettingsDoc(env) {
+  if (!env?.DB) return {};
+  try {
+    const row = await env.DB.prepare(
+      "SELECT data FROM documents WHERE collection = 'settings' AND id = 'general'"
+    ).first();
+    if (!row?.data) return {};
+    const parsed = JSON.parse(row.data);
+    return parsed && typeof parsed === "object" ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+async function syncGeneralSettingFields(env, patch) {
+  if (!env?.DB || !patch || typeof patch !== "object") return;
+  const existing = await loadGeneralSettingsDoc(env);
+  const now = new Date().toISOString();
+  const next = {
+    ...existing,
+    ...patch,
+    updatedAt: now
+  };
+  await env.DB.prepare(`
+    INSERT INTO documents (collection, id, data, created_at, updated_at)
+    VALUES ('settings', 'general', ?, ?, ?)
+    ON CONFLICT(collection, id) DO UPDATE SET
+      data = excluded.data,
+      updated_at = excluded.updated_at
+  `)
+    .bind(JSON.stringify(next), now, now)
+    .run();
+}
+
+function maskSecretHint(secret) {
+  const s = String(secret || "").trim();
+  if (!s) return "";
+  if (s.length <= 4) return "••••";
+  return `••••${s.slice(-4)}`;
+}
+
+async function verifyAdminReauth(env, admin, body) {
+  const rawAdminId = typeof body?.adminId === "string" ? body.adminId.trim() : "";
+  const rawPassword = typeof body?.adminPassword === "string" ? body.adminPassword : "";
+
+  if (!rawAdminId || !rawPassword) {
+    return {
+      ok: false,
+      status: 400,
+      error: "Please re-enter your Admin ID (email/username) and Password to confirm."
+    };
+  }
+
+  const normalizedInput = rawAdminId.toLowerCase();
+  const matchesCurrentAdmin =
+    normalizedInput === String(admin.email || "").trim().toLowerCase() ||
+    normalizedInput === String(admin.username || "").trim().toLowerCase() ||
+    rawAdminId === String(admin.id || "").trim();
+
+  if (!matchesCurrentAdmin) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Admin ID does not match the currently signed-in administrator."
+    };
+  }
+
+  // If server.ts verified against the remote Cloudflare Worker's /api/auth/login
+  // and attached REAUTH_VERIFIED_ADMIN_ID to the internal Worker env binding:
+  if (env?.REAUTH_VERIFIED_ADMIN_ID && env.REAUTH_VERIFIED_ADMIN_ID === admin.id) {
+    return { ok: true };
+  }
+
+  const adminRow = await env.DB.prepare(
+    "SELECT id, email, username, password_hash FROM admins WHERE id = ?"
+  )
+    .bind(admin.id)
+    .first();
+
+  if (!adminRow || !adminRow.password_hash || adminRow.password_hash === "remote-session-only") {
+    return {
+      ok: false,
+      status: 401,
+      error: "Unable to verify admin password in this session. Please sign in again."
+    };
+  }
+
+  const valid = await passwordMatches(rawPassword, adminRow.password_hash);
+  if (!valid) {
+    return {
+      ok: false,
+      status: 401,
+      error: "Incorrect admin password. Integration changes were not saved."
+    };
+  }
+
+  return { ok: true };
+}
+
+function sanitizeIntegrationForClient(provider, raw, extras = {}) {
+  const doc = raw && typeof raw === "object" ? raw : {};
+
+  if (provider === "razorpay") {
+    const keyId = String(doc.keyId || extras.fallbackRazorpayKeyId || "").trim();
+    const enabled = doc.enabled !== undefined ? Boolean(doc.enabled) : Boolean(keyId);
+    return {
+      provider: "razorpay",
+      enabled,
+      keyId,
+      configured: Boolean(keyId),
+      updatedAt: String(doc.updatedAt || "")
+    };
+  }
+
+  if (provider === "gemini") {
+    const hasApiKey = Boolean(String(doc.apiKey || "").trim());
+    const hasEnvKey = Boolean(extras.hasEnvGeminiKey);
+    const enabled = doc.enabled !== undefined ? Boolean(doc.enabled) : Boolean(hasApiKey || hasEnvKey);
+    return {
+      provider: "gemini",
+      enabled,
+      hasApiKey,
+      apiKeyMask: maskSecretHint(doc.apiKey),
+      hasEnvKey,
+      configured: Boolean(hasApiKey || hasEnvKey),
+      updatedAt: String(doc.updatedAt || "")
+    };
+  }
+
+  if (provider === "shiprocket") {
+    const email = String(doc.email || "").trim();
+    const hasPassword = Boolean(String(doc.password || "").trim());
+    return {
+      provider: "shiprocket",
+      enabled: Boolean(doc.enabled),
+      email,
+      hasPassword,
+      passwordMask: hasPassword ? "••••••••" : "",
+      configured: Boolean(email && hasPassword),
+      updatedAt: String(doc.updatedAt || "")
+    };
+  }
+
+  if (provider === "firebase") {
+    const hasPrivateKey = Boolean(String(doc.privateKey || "").trim());
+    const projectId = String(doc.projectId || "").trim();
+    const messagingSenderId = String(doc.messagingSenderId || "").trim();
+    const vapidKey = String(doc.vapidKey || "").trim();
+    return {
+      provider: "firebase",
+      enabled: Boolean(doc.enabled),
+      projectId,
+      messagingSenderId,
+      vapidKey,
+      hasPrivateKey,
+      privateKeyMask: hasPrivateKey ? "••••(Saved)" : "",
+      configured: Boolean(projectId && messagingSenderId && vapidKey && hasPrivateKey),
+      updatedAt: String(doc.updatedAt || "")
+    };
+  }
+
+  if (provider === "whatsapp") {
+    const phoneNumberId = String(doc.phoneNumberId || "").trim();
+    const hasAccessToken = Boolean(String(doc.accessToken || "").trim());
+    return {
+      provider: "whatsapp",
+      enabled: Boolean(doc.enabled),
+      phoneNumberId,
+      hasAccessToken,
+      accessTokenMask: maskSecretHint(doc.accessToken),
+      configured: Boolean(phoneNumberId && hasAccessToken),
+      updatedAt: String(doc.updatedAt || "")
+    };
+  }
+
+  return { provider, enabled: false, configured: false };
+}
+
+async function handleIntegrationsApi(request, env, url) {
+  if (!env?.DB) {
+    return json({ error: "Database is not configured." }, 503);
+  }
+
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ error: "Admin authentication required." }, 401);
+  }
+
+  if (request.method !== "GET" && !shiprocketOriginAllowed(request, url)) {
+    return json({ error: "Cross-origin request blocked." }, 403);
+  }
+
+  const path = url.pathname;
+  const hasEnvGeminiKey = Boolean(
+    (typeof env.GEMINI_API_KEY === "string" && env.GEMINI_API_KEY.trim()) ||
+    env.HAS_ENV_GEMINI_KEY
+  );
+  const hasEnvShiprocket = Boolean(env.SHIPROCKET_EMAIL && env.SHIPROCKET_PASSWORD);
+
+  /* 1. GET /api/integrations — List all integration statuses & non-secret fields */
+  if (path === "/api/integrations" && request.method === "GET") {
+    const [
+      general,
+      razorpayRaw,
+      geminiRaw,
+      shiprocketCfg,
+      firebaseRaw,
+      whatsappRaw
+    ] = await Promise.all([
+      loadGeneralSettingsDoc(env),
+      loadPrivateIntegrationDoc(env, "razorpay"),
+      loadPrivateIntegrationDoc(env, "gemini"),
+      loadShiprocketConfig(env),
+      loadPrivateIntegrationDoc(env, "firebase"),
+      loadPrivateIntegrationDoc(env, "whatsapp")
+    ]);
+
+    const extras = {
+      fallbackRazorpayKeyId: String(general?.razorpayKeyId || "").trim(),
+      hasEnvGeminiKey
+    };
+
+    return json({
+      admin: {
+        id: admin.id,
+        email: admin.email,
+        username: admin.username,
+        role: admin.role
+      },
+      envInfo: {
+        hasEnvGeminiKey,
+        hasEnvShiprocket
+      },
+      integrations: {
+        razorpay: sanitizeIntegrationForClient("razorpay", razorpayRaw, extras),
+        gemini: sanitizeIntegrationForClient("gemini", geminiRaw, extras),
+        shiprocket: sanitizeIntegrationForClient("shiprocket", shiprocketCfg, extras),
+        firebase: sanitizeIntegrationForClient("firebase", firebaseRaw, extras),
+        whatsapp: sanitizeIntegrationForClient("whatsapp", whatsappRaw, extras)
+      }
+    });
+  }
+
+  /* Match /api/integrations/:provider or /api/integrations/:provider/test */
+  const testMatch = path.match(/^\/api\/integrations\/([a-z0-9-]+)\/test$/i);
+  if (testMatch && request.method === "POST") {
+    const provider = testMatch[1].toLowerCase();
+    if (!INTEGRATION_PROVIDERS.has(provider)) {
+      return json({ error: "Unknown integration provider." }, 404);
+    }
+
+    const body = await readBody(request);
+    const existing =
+      provider === "shiprocket"
+        ? await loadShiprocketConfig(env)
+        : (await loadPrivateIntegrationDoc(env, provider)) || {};
+
+    if (provider === "razorpay") {
+      const keyId = String(body.keyId ?? existing.keyId ?? "").trim();
+      if (!keyId) {
+        return json({ ok: false, error: "Razorpay Key ID is required." }, 400);
+      }
+      if (!/^rzp_(live|test)_[A-Za-z0-9]+$/.test(keyId)) {
+        return json({ ok: false, error: "Razorpay Key ID must start with rzp_live_ or rzp_test_." }, 400);
+      }
+      return json({ ok: true, connected: true, message: "Razorpay Key ID format verified!" });
+    }
+
+    if (provider === "gemini") {
+      const apiKey =
+        String(body.apiKey || "").trim() ||
+        String(existing.apiKey || "").trim() ||
+        (typeof env.GEMINI_API_KEY === "string" ? env.GEMINI_API_KEY.trim() : "");
+      const model = String(existing.model || "gemini-4-hydrogen").trim() || "gemini-4-hydrogen";
+      if (!apiKey) {
+        return json({ ok: false, error: "Gemini API Key is required to test the connection." }, 400);
+      }
+      const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-goog-api-key": apiKey
+          },
+          body: JSON.stringify({
+            contents: [{ role: "user", parts: [{ text: "Reply with OK" }] }],
+            generationConfig: { maxOutputTokens: 16 }
+          })
+        }
+      );
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok) {
+        return json(
+          { ok: false, error: data?.error?.message || `Gemini API rejected request (${resp.status}).` },
+          400
+        );
+      }
+      return json({ ok: true, connected: true, message: "Gemini API key verified successfully!" });
+    }
+
+    if (provider === "shiprocket") {
+      const email = String(body.email ?? existing.email ?? "").trim();
+      const password = String(body.password || "").trim() || String(existing.password || "").trim();
+      if (!email || !password) {
+        return json({ ok: false, error: "Shiprocket API User Email and Password are required." }, 400);
+      }
+      try {
+        await loginShiprocket(email, password);
+        return json({
+          ok: true,
+          connected: true,
+          message: "Connected to Shiprocket API successfully!"
+        });
+      } catch (err) {
+        return json({ ok: false, error: err?.message || "Shiprocket connection test failed." }, 400);
+      }
+    }
+
+    if (provider === "whatsapp") {
+      const phoneNumberId = String(body.phoneNumberId ?? existing.phoneNumberId ?? "").trim();
+      const accessToken = String(body.accessToken || "").trim() || String(existing.accessToken || "").trim();
+      if (!phoneNumberId || !accessToken) {
+        return json(
+          { ok: false, error: "WhatsApp Phone Number ID and Permanent Access Token are required." },
+          400
+        );
+      }
+      if (!/^\d{5,30}$/.test(phoneNumberId)) {
+        return json({ ok: false, error: "Phone Number ID must be numeric." }, 400);
+      }
+      const resp = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(phoneNumberId)}?fields=display_phone_number,verified_name`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }
+        }
+      );
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok) {
+        return json(
+          { ok: false, error: data?.error?.message || `WhatsApp Cloud API rejected credentials (${resp.status}).` },
+          400
+        );
+      }
+      const label = data?.verified_name || data?.display_phone_number || phoneNumberId;
+      return json({ ok: true, connected: true, message: `Connected to WhatsApp Business (${label})!` });
+    }
+
+    if (provider === "firebase") {
+      const projectId = String(body.projectId ?? existing.projectId ?? "").trim();
+      const senderId = String(body.messagingSenderId ?? existing.messagingSenderId ?? "").trim();
+      const vapidKey = String(body.vapidKey ?? existing.vapidKey ?? "").trim();
+      const privateKey = String(body.privateKey || "").trim() || String(existing.privateKey || "").trim();
+      if (!projectId || !senderId || !vapidKey || !privateKey) {
+        return json(
+          {
+            ok: false,
+            error: "Project ID, Messaging Sender ID, VAPID Public Key, and Private / Server Key are all required."
+          },
+          400
+        );
+      }
+      return json({
+        ok: true,
+        connected: true,
+        message: `Firebase Messaging credentials for "${projectId}" validated!`
+      });
+    }
+  }
+
+  /* Save or Remove /api/integrations/:provider (REQUIRES ADMIN ID + PASSWORD RE-CONFIRMATION) */
+  const providerMatch = path.match(/^\/api\/integrations\/([a-z0-9-]+)$/i);
+  if (!providerMatch) {
+    return json({ error: "Not found." }, 404);
+  }
+
+  const provider = providerMatch[1].toLowerCase();
+  if (!INTEGRATION_PROVIDERS.has(provider)) {
+    return json({ error: "Unknown integration provider." }, 404);
+  }
+
+  const body = await readBody(request);
+
+  if (request.method === "POST") {
+    const authCheck = await verifyAdminReauth(env, admin, body);
+    if (!authCheck.ok) {
+      return json({ error: authCheck.error }, authCheck.status);
+    }
+
+    const now = new Date().toISOString();
+    const existing =
+      provider === "shiprocket"
+        ? await loadShiprocketConfig(env)
+        : (await loadPrivateIntegrationDoc(env, provider)) || {};
+
+    let nextConfig = null;
+    let generalPatch = null;
+
+    if (provider === "razorpay") {
+      const keyId = String(body.keyId ?? "").trim().slice(0, 120);
+      const enabled = body.enabled !== undefined ? Boolean(body.enabled) : true;
+
+      if (!keyId) {
+        return json({ error: "Razorpay Key ID is required." }, 400);
+      }
+      if (!/^rzp_(live|test)_[A-Za-z0-9]+$/.test(keyId)) {
+        return json({ error: "Razorpay Key ID must start with rzp_live_ or rzp_test_." }, 400);
+      }
+
+      nextConfig = {
+        enabled,
+        keyId,
+        updatedAt: now,
+        updatedBy: admin.id
+      };
+      generalPatch = { razorpayKeyId: enabled ? keyId : "" };
+    } else if (provider === "gemini") {
+      const incomingKey = typeof body.apiKey === "string" ? body.apiKey.trim() : "";
+      const apiKey = body.clearApiKey ? "" : (incomingKey || String(existing.apiKey || ""));
+      const enabled = body.enabled !== undefined ? Boolean(body.enabled) : true;
+
+      if (!apiKey && !hasEnvGeminiKey) {
+        return json({ error: "Gemini API Key is required." }, 400);
+      }
+
+      nextConfig = {
+        enabled,
+        apiKey,
+        model: String(existing.model || "gemini-4-hydrogen").trim() || "gemini-4-hydrogen",
+        enableAdminCopywriter: existing.enableAdminCopywriter !== false,
+        enableStorefrontChat: existing.enableStorefrontChat !== false,
+        updatedAt: now,
+        updatedBy: admin.id
+      };
+    } else if (provider === "shiprocket") {
+      const email = String(body.email ?? existing.email ?? "").trim();
+      const incomingPassword = typeof body.password === "string" ? body.password.trim() : "";
+      const password = body.clearPassword ? "" : (incomingPassword || String(existing.password || "").trim());
+      const enabled = body.enabled !== undefined ? Boolean(body.enabled) : true;
+
+      if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return json({ error: "Valid Shiprocket API User Email is required." }, 400);
+      }
+      if (!password) {
+        return json({ error: "Shiprocket API Password is required." }, 400);
+      }
+
+      let detectedPickup = null;
+      if (enabled) {
+        try {
+          const token = await loginShiprocket(email, password);
+          if (email !== existing.email || !/^\d{6}$/.test(String(existing.pickupPincode || ""))) {
+            detectedPickup = await fetchShiprocketPrimaryPickup(token);
+          }
+        } catch (err) {
+          return json(
+            {
+              ok: false,
+              stage: "provider_verification",
+              error: err?.message || "Shiprocket rejected the API User Email or Password."
+            },
+            422
+          );
+        }
+      }
+
+      const resolvedPickupLocation =
+        detectedPickup?.pickupLocation ||
+        String(existing.pickupLocation || "Primary").trim() ||
+        "Primary";
+      const resolvedPickupPincode =
+        detectedPickup?.pickupPincode ||
+        String(existing.pickupPincode || "").trim();
+
+      nextConfig = {
+        enabled,
+        autoSyncOrders: existing.autoSyncOrders !== false,
+        email,
+        password,
+        pickupLocation: resolvedPickupLocation,
+        pickupPincode: resolvedPickupPincode,
+        defaultWeight: Number(existing.defaultWeight ?? 0.5) || 0.5,
+        defaultLength: Number(existing.defaultLength ?? 15) || 15,
+        defaultBreadth: Number(existing.defaultBreadth ?? 12) || 12,
+        defaultHeight: Number(existing.defaultHeight ?? 10) || 10,
+        webhookSecret: String(existing.webhookSecret || "").trim(),
+        updatedAt: now,
+        updatedBy: admin.id
+      };
+      if (email !== existing.email || incomingPassword) {
+        await clearShiprocketTokenCache(env);
+      }
+    } else if (provider === "firebase") {
+      const projectId = String(body.projectId ?? "").trim().slice(0, 120);
+      const messagingSenderId = String(body.messagingSenderId ?? "").trim().slice(0, 80);
+      const vapidKey = String(body.vapidKey ?? "").trim().slice(0, 220);
+      const incomingPrivateKey = typeof body.privateKey === "string" ? body.privateKey.trim() : "";
+      const privateKey = body.clearPrivateKey ? "" : (incomingPrivateKey || String(existing.privateKey || ""));
+
+      if (!projectId || !messagingSenderId || !vapidKey || !privateKey) {
+        return json(
+          {
+            error: "Project ID, Messaging Sender ID, VAPID Public Key, and Private / Server Key are all required."
+          },
+          400
+        );
+      }
+
+      nextConfig = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
+        projectId,
+        messagingSenderId,
+        vapidKey,
+        privateKey,
+        updatedAt: now,
+        updatedBy: admin.id
+      };
+    } else if (provider === "whatsapp") {
+      const phoneNumberId = String(body.phoneNumberId ?? "").trim().slice(0, 40);
+      const incomingAccess = typeof body.accessToken === "string" ? body.accessToken.trim() : "";
+      const accessToken = body.clearAccessToken ? "" : (incomingAccess || String(existing.accessToken || ""));
+
+      if (!phoneNumberId || !/^\d{5,30}$/.test(phoneNumberId)) {
+        return json({ error: "Valid numeric WhatsApp Phone Number ID is required." }, 400);
+      }
+      if (!accessToken) {
+        return json({ error: "WhatsApp Permanent Access Token is required." }, 400);
+      }
+
+      nextConfig = {
+        enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
+        phoneNumberId,
+        accessToken,
+        updatedAt: now,
+        updatedBy: admin.id
+      };
+    }
+
+    await savePrivateDoc(env, provider, nextConfig);
+    if (generalPatch) {
+      await syncGeneralSettingFields(env, generalPatch);
+    }
+
+    const general = await loadGeneralSettingsDoc(env);
+    return json({
+      ok: true,
+      integration: sanitizeIntegrationForClient(provider, nextConfig, {
+        fallbackRazorpayKeyId: String(general?.razorpayKeyId || "").trim(),
+        hasEnvGeminiKey
+      }),
+      generalPatch
+    });
+  }
+
+  if (request.method === "DELETE") {
+    const authCheck = await verifyAdminReauth(env, admin, body);
+    if (!authCheck.ok) {
+      return json({ error: authCheck.error }, authCheck.status);
+    }
+
+    await env.DB.prepare("DELETE FROM documents WHERE collection = ? AND id = ?")
+      .bind(SHIPROCKET_COLLECTION, provider)
+      .run();
+
+    if (provider === "shiprocket") {
+      await clearShiprocketTokenCache(env);
+    }
+    if (provider === "razorpay") {
+      await syncGeneralSettingFields(env, { razorpayKeyId: "" });
+    }
+
+    const emptyDefaults = provider === "shiprocket" ? defaultShiprocketConfig(env) : {};
+    return json({
+      ok: true,
+      integration: sanitizeIntegrationForClient(provider, emptyDefaults, {
+        hasEnvGeminiKey
+      })
+    });
+  }
+
+  return json({ error: "Method not allowed." }, 405);
+}
+
+export {
+  loadWhatsappConfig,
+  isWhatsappConnected,
+  sendOrderConfirmationWhatsapp,
+  sendOrderShipmentWhatsapp
+};

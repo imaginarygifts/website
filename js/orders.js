@@ -41,6 +41,7 @@ const paymentStatusFilter = document.getElementById("paymentStatusFilter");
 const bulkType = document.getElementById("bulkActionType");
 const bulkValue = document.getElementById("bulkActionValue");
 const selectAllCheckbox = document.getElementById("selectAllOrders");
+const bulkShipBtn = document.getElementById("bulkShipBtn");
 const whatsappBtn = document.getElementById("whatsappBtn");
 
 if (
@@ -598,26 +599,46 @@ function renderOrders() {
 
     const sr = o.shiprocket || null;
     const isTerminal = status === "delivered" || status === "cancelled" || status === "returned";
-    let srRowHtml = "";
-    if (sr?.orderId || sr?.shipmentId) {
+    const safeTrackingUrl = safeHttpUrl(sr?.trackingUrl);
+    const safeLabelUrl = safeHttpUrl(sr?.labelUrl);
+    const dims = o.packageDimensions;
+    const dimsHtml = dims?.weight
+      ? `<span class="order-dims-pill">${escapeHtml(dims.weight)} kg · ${escapeHtml(dims.length || 15)}×${escapeHtml(dims.breadth || 12)}×${escapeHtml(dims.height || 10)} cm</span>`
+      : "";
+
+    const srButtons = [];
+    if (!isTerminal && !sr?.awbCode) {
+      srButtons.push(`<button type="button" class="order-sr-ship-btn" data-sr-ship="${escapeHtml(o.id)}">Ship Now</button>`);
+    }
+    if (!isTerminal && !(sr?.orderId || sr?.shipmentId)) {
+      srButtons.push(`<button type="button" class="order-sr-push-btn" data-sr-push="${escapeHtml(o.id)}">Push to Shiprocket</button>`);
+    }
+    if (safeTrackingUrl) {
+      srButtons.push(`<a href="${escapeHtml(safeTrackingUrl)}" target="_blank" rel="noopener noreferrer" class="order-sr-link" data-stop-card>Track ↗</a>`);
+    }
+    if (safeLabelUrl) {
+      srButtons.push(`<a href="${escapeHtml(safeLabelUrl)}" target="_blank" rel="noopener noreferrer" class="order-sr-link" data-stop-card>Label ↗</a>`);
+    }
+    if ((sr?.awbCode || safeTrackingUrl) && cleanPhoneDigits(o.customer?.phone)) {
+      srButtons.push(`<button type="button" class="order-wa-track-btn" data-wa-track="${escapeHtml(o.id)}">WhatsApp Tracking</button>`);
+    }
+
+    let srChipHtml = "";
+    if (sr?.orderId || sr?.shipmentId || sr?.awbCode) {
       const srChipClass = sr.awbCode || status === "shipped" || status === "in-transit" || status === "delivered"
         ? "order-sr-chip is-shipped"
         : "order-sr-chip";
       const srText = sr.awbCode
-        ? `Shiprocket AWB: ${sr.awbCode}${sr.courierName ? ` (${sr.courierName})` : ""}`
+        ? `AWB: ${sr.awbCode}${sr.courierName ? ` (${sr.courierName})` : ""}`
         : `Shiprocket #${sr.orderId || sr.shipmentId}${sr.status ? ` · ${sr.status}` : " · Ready to ship"}`;
-      srRowHtml = `<div class="order-sr-row"><span class="${srChipClass}">${escapeHtml(srText)}</span></div>`;
-    } else if (!isTerminal) {
-      const errChip = sr?.lastError
-        ? `<span class="order-sr-chip is-error" title="${escapeHtml(sr.lastError)}">Sync Error</span>`
-        : "";
-      srRowHtml = `
-        <div class="order-sr-row">
-          <button type="button" class="order-sr-push-btn" data-sr-push="${escapeHtml(o.id)}">Push to Shiprocket</button>
-          ${errChip}
-        </div>
-      `;
+      srChipHtml = `<span class="${srChipClass}">${escapeHtml(srText)}</span>`;
+    } else if (sr?.lastError) {
+      srChipHtml = `<span class="order-sr-chip is-error" title="${escapeHtml(sr.lastError)}">Sync Error</span>`;
     }
+
+    const srRowHtml = (srChipHtml || srButtons.length || dimsHtml)
+      ? `<div class="order-sr-row">${srChipHtml}${dimsHtml}${srButtons.join("")}</div>`
+      : "";
 
     card.innerHTML = `
       <input type="checkbox" class="order-check" data-id="${escapeHtml(o.id)}">
@@ -648,11 +669,31 @@ function renderOrders() {
     checkbox.addEventListener("click", e => e.stopPropagation());
     checkbox.addEventListener("change", toggleWhatsappBtn);
 
+    card.querySelectorAll("[data-stop-card]").forEach(el => {
+      el.addEventListener("click", e => e.stopPropagation());
+    });
+
+    const shipBtn = card.querySelector("[data-sr-ship]");
+    if (shipBtn) {
+      shipBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        openShipModal([o.id]);
+      });
+    }
+
     const pushBtn = card.querySelector("[data-sr-push]");
     if (pushBtn) {
       pushBtn.addEventListener("click", async e => {
         e.stopPropagation();
         await pushSingleOrderToShiprocket(o.id, pushBtn);
+      });
+    }
+
+    const waTrackBtn = card.querySelector("[data-wa-track]");
+    if (waTrackBtn) {
+      waTrackBtn.addEventListener("click", e => {
+        e.stopPropagation();
+        openManualTrackingWhatsapp(o);
       });
     }
 
@@ -744,8 +785,15 @@ function toggleWhatsappBtn() {
 
   if (checked.length) {
     whatsappBtn.classList.remove("hidden");
+    if (bulkShipBtn) {
+      bulkShipBtn.classList.remove("hidden");
+      bulkShipBtn.textContent = `Ship Selected (${checked.length})`;
+    }
   } else {
     whatsappBtn.classList.add("hidden");
+    if (bulkShipBtn) {
+      bulkShipBtn.classList.add("hidden");
+    }
   }
 }
 
@@ -763,6 +811,7 @@ whatsappBtn.addEventListener("click", () => {
 
   menu.innerHTML = `
     <div class="wa-item" data-type="confirm">✅ Confirm Order</div>
+    <div class="wa-item" data-type="tracking">🚚 Send Tracking Details</div>
     <div class="wa-item" data-type="payment">💰 Payment Reminder</div>
     <div class="wa-item" data-type="status">📦 Order Status</div>
     <div class="wa-item" data-type="paymentStatus">💳 Payment Status</div>
@@ -868,12 +917,19 @@ https://imaginarygifts.shopcom.in/product.html?id=${order.productId}
 Thank you.`;
     }
 
+    if (type === "tracking") {
+      openManualTrackingWhatsapp(order);
+      return;
+    }
+
     if (type === "custom") {
       message = prompt("Enter message");
       if (!message) return;
     }
 
-    const url = `https://wa.me/91${phone}?text=${encodeURIComponent(message)}`;
+    const cleanPhone = cleanPhoneDigits(phone);
+    if (!cleanPhone) return;
+    const url = `https://wa.me/91${cleanPhone}?text=${encodeURIComponent(message)}`;
     const link = document.createElement("a");
     link.href = url;
     link.target = "_blank";
@@ -1024,6 +1080,413 @@ syncShiprocketBtn?.addEventListener("click", () => {
 refreshShiprocketStatuses({ manual: false });
 
 /* ============================================================================
+   DIRECT & BULK SHIPPING MODAL + 1-CLICK WHATSAPP TRACKING
+============================================================================ */
+
+function safeHttpUrl(raw) {
+  const s = String(raw || "").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
+}
+
+function cleanPhoneDigits(rawPhone) {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return "";
+}
+
+function getOrderTotalQty(order) {
+  if (Array.isArray(order?.items) && order.items.length) {
+    return order.items.reduce(
+      (sum, item) => sum + Math.max(1, Math.round(Number(item?.quantity ?? item?.qty ?? 1) || 1)),
+      0
+    );
+  }
+  return Math.max(1, Math.round(Number(order?.quantity || 1) || 1));
+}
+
+function resolveOrderPrefillDims(order) {
+  if (order?.packageDimensions?.weight) {
+    return {
+      weight: Number(order.packageDimensions.weight) || 0.5,
+      length: Number(order.packageDimensions.length) || 15,
+      breadth: Number(order.packageDimensions.breadth) || 12,
+      height: Number(order.packageDimensions.height) || 10
+    };
+  }
+
+  const items = Array.isArray(order?.items) && order.items.length
+    ? order.items
+    : [{ productId: order?.productId, quantity: order?.quantity || 1, packageDimensions: order?.packageDimensions }];
+
+  let weightTotal = 0;
+  let hasWeight = false;
+  let maxLen = 0;
+  let maxBreadth = 0;
+  let sumHeight = 0;
+  let hasDims = false;
+
+  items.forEach(item => {
+    const qty = Math.max(1, Math.round(Number(item?.quantity ?? item?.qty ?? 1) || 1));
+    const prodDims = item?.packageDimensions || productById[item?.productId]?.packageDimensions || null;
+    const w = Number(prodDims?.weight ?? item?.packageWeight ?? productById[item?.productId]?.packageWeight ?? 0);
+    const l = Number(prodDims?.length ?? item?.packageLength ?? productById[item?.productId]?.packageLength ?? 0);
+    const b = Number(prodDims?.breadth ?? item?.packageBreadth ?? productById[item?.productId]?.packageBreadth ?? 0);
+    const h = Number(prodDims?.height ?? item?.packageHeight ?? productById[item?.productId]?.packageHeight ?? 0);
+    if (w > 0) {
+      weightTotal += w * qty;
+      hasWeight = true;
+    }
+    if (l > 0 && b > 0 && h > 0) {
+      maxLen = Math.max(maxLen, l);
+      maxBreadth = Math.max(maxBreadth, b);
+      sumHeight += h * qty;
+      hasDims = true;
+    }
+  });
+
+  return {
+    weight: hasWeight ? Math.round(weightTotal * 100) / 100 : 0.5,
+    length: hasDims ? Math.round(maxLen * 100) / 100 : 15,
+    breadth: hasDims ? Math.round(maxBreadth * 100) / 100 : 12,
+    height: hasDims ? Math.round(sumHeight * 100) / 100 : 10
+  };
+}
+
+function buildTrackingWhatsappUrl(order) {
+  const phone = cleanPhoneDigits(order?.customer?.phone);
+  if (!phone) return "";
+  const sr = order?.shiprocket || {};
+  const awb = String(sr.awbCode || "").trim();
+  const courier = String(sr.courierName || "Courier").trim();
+  const trackUrl =
+    safeHttpUrl(sr.trackingUrl) ||
+    (awb ? `https://shiprocket.co/tracking/${encodeURIComponent(awb)}` : "");
+  const name = order?.customer?.name || "Customer";
+  const orderNo = order?.orderNumber || order?.id || "";
+
+  const lines = [
+    `Hello ${name},`,
+    "",
+    `Your order ${orderNo} from *Imaginary Gifts* has been shipped!`
+  ];
+  if (courier) lines.push(`Courier: ${courier}`);
+  if (awb) lines.push(`AWB / Tracking No: *${awb}*`);
+  if (trackUrl) lines.push(`Track your shipment: ${trackUrl}`);
+  lines.push("", "Thank you for shopping with us!");
+
+  return `https://wa.me/91${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
+}
+
+function openManualTrackingWhatsapp(order) {
+  const url = buildTrackingWhatsappUrl(order);
+  if (!url) {
+    showShiprocketNotice("Customer phone number or tracking details are missing for WhatsApp.", "error");
+    return;
+  }
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.click();
+}
+
+const shipModal = document.getElementById("shipModal");
+const shipModalTitle = document.getElementById("shipModalTitle");
+const shipModalSubtitle = document.getElementById("shipModalSubtitle");
+const closeShipModalBtn = document.getElementById("closeShipModalBtn");
+const cancelShipModalBtn = document.getElementById("cancelShipModalBtn");
+const shipForm = document.getElementById("shipForm");
+const shipOrdersContainer = document.getElementById("shipOrdersContainer");
+const shipCourierSection = document.getElementById("shipCourierSection");
+const shipFetchCouriersBtn = document.getElementById("shipFetchCouriersBtn");
+const shipCourierSelect = document.getElementById("shipCourierSelect");
+const shipCourierStatus = document.getElementById("shipCourierStatus");
+const shipErrorMsg = document.getElementById("shipErrorMsg");
+const submitShipBtn = document.getElementById("submitShipBtn");
+
+function showShipModalError(msg) {
+  if (!shipErrorMsg) return;
+  if (!msg) {
+    shipErrorMsg.classList.add("hidden");
+    shipErrorMsg.textContent = "";
+    return;
+  }
+  shipErrorMsg.textContent = msg;
+  shipErrorMsg.classList.remove("hidden");
+}
+
+function closeShipModal() {
+  shipModal?.classList.add("hidden");
+}
+
+function openShipModal(orderIds) {
+  const candidates = (orderIds || [])
+    .map(id => allOrders.find(o => o.id === id))
+    .filter(Boolean)
+    .filter(o => {
+      const st = getOrderStatus(o);
+      return st !== "delivered" && st !== "cancelled" && st !== "returned" && !o.shiprocket?.awbCode;
+    });
+
+  if (!candidates.length) {
+    showShiprocketNotice("Selected orders are already shipped or cannot be shipped.", "info");
+    return;
+  }
+
+  if (candidates.length > 50) {
+    showShiprocketNotice("Please select at most 50 orders per bulk shipment batch.", "error");
+    return;
+  }
+
+  showShipModalError("");
+
+  const isSingle = candidates.length === 1;
+  if (shipModalTitle) {
+    shipModalTitle.textContent = isSingle
+      ? `Ship Order ${candidates[0].orderNumber || ""}`
+      : `Bulk Ship ${candidates.length} Orders`;
+  }
+  if (shipModalSubtitle) {
+    shipModalSubtitle.textContent = isSingle
+      ? "Enter or confirm final packed weight & box dimensions, optionally choose a courier, and generate AWB directly."
+      : "Verify final packed weight & dimensions for each order. Multi-quantity orders require explicit re-confirmation.";
+  }
+  if (submitShipBtn) {
+    submitShipBtn.textContent = isSingle ? "Ship Order Now" : `Ship ${candidates.length} Orders Now`;
+  }
+
+  if (shipCourierSection) {
+    shipCourierSection.classList.toggle("hidden", !isSingle);
+  }
+  if (shipCourierSelect) {
+    shipCourierSelect.innerHTML = `<option value="">Auto-select Best / Recommended Courier</option>`;
+  }
+  if (shipCourierStatus) {
+    shipCourierStatus.textContent = "Click 'Check Available Couriers' to preview rates and ETD for your dimensions.";
+  }
+
+  if (shipOrdersContainer) {
+    shipOrdersContainer.innerHTML = candidates.map(order => {
+      const totalQty = getOrderTotalQty(order);
+      const isMulti = totalQty > 1;
+      const dims = resolveOrderPrefillDims(order);
+      const itemsText = getOrderProducts(order).map(p => p.label).join(", ") || order.productName || "Item";
+      const pincode = order.customer?.pincode || "No pincode";
+
+      return `
+        <div class="ship-order-item-card" data-ship-order-id="${escapeHtml(order.id)}" data-total-qty="${totalQty}">
+          <div class="ship-order-item-head">
+            <div>
+              <div class="ship-order-title">${escapeHtml(order.orderNumber || order.id)} &bull; ${escapeHtml(order.customer?.name || "Customer")}</div>
+              <div class="ship-order-meta">${escapeHtml(itemsText)} &bull; Pincode: ${escapeHtml(pincode)}</div>
+            </div>
+            <span class="ship-qty-badge${isMulti ? " is-multi" : ""}">Total Qty: ${totalQty}</span>
+          </div>
+
+          ${isMulti ? `
+            <div class="ship-multi-warning">
+              <strong>Multiple quantity (${totalQty} items):</strong> Please weigh and measure the combined packed box, re-enter final dimensions below, and confirm before shipping.
+            </div>
+          ` : ""}
+
+          <div class="ship-dims-grid">
+            <div class="om-field">
+              <label>Weight (kg) *</label>
+              <input type="number" class="ship-weight" min="0.05" max="100" step="0.01" value="${escapeHtml(isMulti ? "" : dims.weight)}" placeholder="e.g. ${escapeHtml(dims.weight)}" required />
+            </div>
+            <div class="om-field">
+              <label>Length (cm) *</label>
+              <input type="number" class="ship-length" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.length)}" placeholder="e.g. ${escapeHtml(dims.length)}" required />
+            </div>
+            <div class="om-field">
+              <label>Breadth (cm) *</label>
+              <input type="number" class="ship-breadth" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.breadth)}" placeholder="e.g. ${escapeHtml(dims.breadth)}" required />
+            </div>
+            <div class="om-field">
+              <label>Height (cm) *</label>
+              <input type="number" class="ship-height" min="1" max="300" step="0.1" value="${escapeHtml(isMulti ? "" : dims.height)}" placeholder="e.g. ${escapeHtml(dims.height)}" required />
+            </div>
+          </div>
+
+          ${isMulti ? `
+            <label class="om-checkbox-row">
+              <input type="checkbox" class="ship-confirm-multi" />
+              <span>I re-entered and confirmed final packed weight &amp; box dimensions for all ${totalQty} items</span>
+            </label>
+          ` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  shipModal?.classList.remove("hidden");
+}
+
+bulkShipBtn?.addEventListener("click", () => {
+  const checkedIds = [...document.querySelectorAll(".order-check:checked")].map(cb => cb.dataset.id);
+  openShipModal(checkedIds);
+});
+
+closeShipModalBtn?.addEventListener("click", closeShipModal);
+cancelShipModalBtn?.addEventListener("click", closeShipModal);
+shipModal?.addEventListener("click", e => {
+  if (e.target === shipModal) closeShipModal();
+});
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && shipModal && !shipModal.classList.contains("hidden")) {
+    closeShipModal();
+  }
+});
+
+shipFetchCouriersBtn?.addEventListener("click", async () => {
+  const firstCard = shipOrdersContainer?.querySelector(".ship-order-item-card");
+  if (!firstCard) return;
+  const orderId = firstCard.dataset.shipOrderId;
+  const weight = Number(firstCard.querySelector(".ship-weight")?.value || 0);
+  const length = Number(firstCard.querySelector(".ship-length")?.value || 0);
+  const breadth = Number(firstCard.querySelector(".ship-breadth")?.value || 0);
+  const height = Number(firstCard.querySelector(".ship-height")?.value || 0);
+
+  if (!weight || !length || !breadth || !height) {
+    showShipModalError("Enter Weight, Length, Breadth, and Height before checking available couriers.");
+    return;
+  }
+
+  showShipModalError("");
+  shipFetchCouriersBtn.disabled = true;
+  shipFetchCouriersBtn.textContent = "Loading...";
+  if (shipCourierStatus) shipCourierStatus.textContent = "Fetching live Shiprocket courier rates...";
+
+  try {
+    const resp = await fetch("/api/shiprocket/orders/couriers", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({ orderId, weight, length, breadth, height })
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.ok) {
+      throw new Error(data?.error || "Could not fetch serviceable couriers.");
+    }
+
+    const couriers = Array.isArray(data.couriers) ? data.couriers : [];
+    if (shipCourierSelect) {
+      shipCourierSelect.innerHTML = `<option value="">Auto-select Best / Recommended Courier</option>`;
+      couriers.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = String(c.courierId);
+        const rec = c.isRecommended ? " ★ Recommended" : "";
+        const eta = c.days ? ` • ${c.days}d` : (c.etd ? ` • ETA ${c.etd}` : "");
+        opt.textContent = `${c.name} — ₹${c.rate}${eta}${rec}`;
+        shipCourierSelect.appendChild(opt);
+      });
+    }
+    if (shipCourierStatus) {
+      shipCourierStatus.textContent = couriers.length
+        ? `Found ${couriers.length} serviceable courier option(s).`
+        : "No serviceable couriers found for these dimensions/pincode.";
+    }
+  } catch (err) {
+    showShipModalError(err?.message || "Failed to load couriers.");
+    if (shipCourierStatus) shipCourierStatus.textContent = "";
+  } finally {
+    shipFetchCouriersBtn.disabled = false;
+    shipFetchCouriersBtn.textContent = "Check Available Couriers";
+  }
+});
+
+shipForm?.addEventListener("submit", async e => {
+  e.preventDefault();
+  showShipModalError("");
+
+  const cards = [...(shipOrdersContainer?.querySelectorAll(".ship-order-item-card") || [])];
+  if (!cards.length) return;
+
+  const isSingle = cards.length === 1;
+  const selectedCourierId = isSingle ? Number(shipCourierSelect?.value || 0) || undefined : undefined;
+  const payloadOrders = [];
+
+  for (const card of cards) {
+    const orderId = card.dataset.shipOrderId;
+    const totalQty = Number(card.dataset.totalQty || 1);
+    const weight = Number(card.querySelector(".ship-weight")?.value || 0);
+    const length = Number(card.querySelector(".ship-length")?.value || 0);
+    const breadth = Number(card.querySelector(".ship-breadth")?.value || 0);
+    const height = Number(card.querySelector(".ship-height")?.value || 0);
+    const confirmMulti = card.querySelector(".ship-confirm-multi");
+
+    if (
+      !Number.isFinite(weight) || weight < 0.05 ||
+      !Number.isFinite(length) || length < 1 ||
+      !Number.isFinite(breadth) || breadth < 1 ||
+      !Number.isFinite(height) || height < 1
+    ) {
+      return showShipModalError("All orders must have valid positive weight (kg) and box dimensions (L × B × H cm).");
+    }
+
+    if (totalQty > 1 && (!confirmMulti || !confirmMulti.checked)) {
+      return showShipModalError(`Please confirm final packed weight & box dimensions for the multi-quantity order (${totalQty} items).`);
+    }
+
+    payloadOrders.push({
+      orderId,
+      weight,
+      length,
+      breadth,
+      height,
+      courierId: selectedCourierId,
+      dimensionsConfirmed: totalQty <= 1 ? true : Boolean(confirmMulti?.checked)
+    });
+  }
+
+  if (submitShipBtn) {
+    submitShipBtn.disabled = true;
+    submitShipBtn.textContent = "Shipping...";
+  }
+
+  try {
+    const resp = await fetch("/api/shiprocket/orders/ship", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify(isSingle ? payloadOrders[0] : { orders: payloadOrders })
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || (!data?.ok && !(data?.shippedCount > 0))) {
+      throw new Error(data?.error || "Failed to ship selected order(s).");
+    }
+
+    const shippedCount = isSingle ? 1 : Number(data.shippedCount || 0);
+    const failedCount = isSingle ? 0 : Number(data.failedCount || 0);
+    const waSentCount = isSingle ? (data.whatsappAutoSent ? 1 : 0) : Number(data.whatsappSentCount || 0);
+
+    let msg = isSingle
+      ? `Order shipped! AWB: ${data.shiprocket?.awbCode || "Assigned"}${data.shiprocket?.courierName ? ` via ${data.shiprocket.courierName}` : ""}.`
+      : `Shipped ${shippedCount} order(s)${failedCount ? `, ${failedCount} failed` : ""}.`;
+    if (waSentCount > 0) {
+      msg += ` Automatic WhatsApp tracking sent (${waSentCount}).`;
+    }
+
+    closeShipModal();
+    await loadOrders();
+    showShiprocketNotice(msg, failedCount > 0 ? "info" : "success");
+  } catch (err) {
+    showShipModalError(err?.message || "Could not complete shipment.");
+  } finally {
+    if (submitShipBtn) {
+      submitShipBtn.disabled = false;
+      submitShipBtn.textContent = isSingle ? "Ship Order Now" : `Ship ${cards.length} Orders Now`;
+    }
+  }
+});
+
+/* ============================================================================
    ADMIN "PLACE ORDER" MODAL (ON BEHALF OF CUSTOMER)
 ============================================================================ */
 
@@ -1071,7 +1534,8 @@ function getProductListSorted() {
         price,
         image,
         categoryId: data?.categoryId || "",
-        tags: Array.isArray(data?.tags) ? data.tags : []
+        tags: Array.isArray(data?.tags) ? data.tags : [],
+        packageDimensions: data?.packageDimensions || null
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -1179,10 +1643,12 @@ function addPlaceOrderItemRow() {
       row.dataset.image = picked.image || "";
       row.dataset.categoryId = picked.categoryId || "";
       row.dataset.tags = JSON.stringify(picked.tags || []);
+      row.dataset.packageDimensions = picked.packageDimensions ? JSON.stringify(picked.packageDimensions) : "";
     } else {
       row.dataset.image = "";
       row.dataset.categoryId = "";
       row.dataset.tags = "[]";
+      row.dataset.packageDimensions = "";
     }
     computePlaceOrderTotals();
   });
@@ -1278,12 +1744,19 @@ placeOrderForm?.addEventListener("submit", async e => {
     } catch {
       parsedTags = [];
     }
+    let parsedDims = null;
+    try {
+      parsedDims = row.dataset.packageDimensions ? JSON.parse(row.dataset.packageDimensions) : null;
+    } catch {
+      parsedDims = null;
+    }
     items.push({
       productId: productId || `custom-${items.length + 1}`,
       productName,
       productImage: row.dataset.image || "",
       categoryId: row.dataset.categoryId || "",
       tags: parsedTags,
+      ...(parsedDims ? { packageDimensions: parsedDims } : {}),
       price,
       quantity
     });

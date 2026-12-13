@@ -21,6 +21,26 @@ function escapeHtml(str) {
     .replace(/'/g, "&#39;");
 }
 
+function safeHttpUrl(raw) {
+  const s = String(raw || "").trim();
+  return /^https?:\/\//i.test(s) ? s : "";
+}
+
+function cleanPhoneDigits(rawPhone) {
+  const digits = String(rawPhone || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function getOrderTotalQty(order) {
+  if (Array.isArray(order?.items) && order.items.length) {
+    return order.items.reduce(
+      (sum, item) => sum + Math.max(1, Math.round(Number(item?.quantity ?? item?.qty ?? 1) || 1)),
+      0
+    );
+  }
+  return Math.max(1, Math.round(Number(order?.quantity || 1) || 1));
+}
+
 function showNotice(text, type = "info") {
   const el = document.getElementById("orderViewNotice");
   if (!el) return;
@@ -186,15 +206,28 @@ function renderOrder(o) {
 
 function renderShiprocketSection(o) {
   const box = document.getElementById("shiprocketBox");
+  const shipBtn = document.getElementById("srShipBtn");
+  const waTrackBtn = document.getElementById("srWaTrackBtn");
   const pushBtn = document.getElementById("srPushBtn");
   const refreshBtn = document.getElementById("srRefreshBtn");
   if (!box) return;
 
   const sr = o.shiprocket || null;
+  const orderStatus = String(o.orderStatus || "").toLowerCase();
+  const isTerminal = orderStatus === "delivered" || orderStatus === "cancelled" || orderStatus === "returned";
   const isSynced = Boolean(sr?.orderId || sr?.shipmentId);
+  const safeTrackingUrl = safeHttpUrl(sr?.trackingUrl);
+  const safeLabelUrl = safeHttpUrl(sr?.labelUrl);
+  const hasPhone = Boolean(cleanPhoneDigits(o.customer?.phone));
 
+  if (shipBtn) {
+    shipBtn.classList.toggle("hidden", isTerminal || Boolean(sr?.awbCode));
+  }
+  if (waTrackBtn) {
+    waTrackBtn.classList.toggle("hidden", !(hasPhone && (sr?.awbCode || safeTrackingUrl)));
+  }
   if (pushBtn) {
-    pushBtn.classList.toggle("hidden", isSynced);
+    pushBtn.classList.toggle("hidden", isSynced || isTerminal);
   }
   if (refreshBtn) {
     refreshBtn.classList.toggle("hidden", !isSynced);
@@ -203,16 +236,25 @@ function renderShiprocketSection(o) {
   if (!isSynced) {
     box.innerHTML = `
       <div class="sr-empty-note">
-        This order has not been pushed to Shiprocket yet. Click <b>Push to Shiprocket</b> to send customer &amp; item details to Shiprocket so you can enter box dimensions and select a courier.
+        This order has not been shipped yet. Click <b>Ship Now</b> to confirm package dimensions, pick a courier, and generate AWB directly — or click <b>Push to Shiprocket</b> to sync as draft.
         ${sr?.lastError ? `<div style="margin-top:8px;color:#fca5a5;">Last error: ${escapeHtml(sr.lastError)}</div>` : ""}
       </div>
     `;
     return;
   }
 
-  const trackingHtml = sr.trackingUrl
-    ? `<a href="${escapeHtml(sr.trackingUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sr.awbCode || "Track Shipment")}</a>`
-    : escapeHtml(sr.awbCode || "Pending courier selection in Shiprocket");
+  const trackingHtml = safeTrackingUrl
+    ? `<a href="${escapeHtml(safeTrackingUrl)}" target="_blank" rel="noopener noreferrer">${escapeHtml(sr.awbCode || "Track Shipment")}</a>`
+    : escapeHtml(sr.awbCode || "Pending courier selection");
+
+  const labelHtml = safeLabelUrl
+    ? `<a href="${escapeHtml(safeLabelUrl)}" target="_blank" rel="noopener noreferrer">Download Shipping Label ↗</a>`
+    : "Not generated yet";
+
+  const dims = o.packageDimensions;
+  const dimsText = dims?.weight
+    ? `${dims.weight} kg (${dims.length || 15} × ${dims.breadth || 12} × ${dims.height || 10} cm)`
+    : "Not set";
 
   box.innerHTML = `
     <div class="sr-info-item">
@@ -236,8 +278,16 @@ function renderShiprocketSection(o) {
       <div class="sr-info-value">${escapeHtml(sr.status || "NEW")}</div>
     </div>
     <div class="sr-info-item">
-      <div class="sr-info-label">Last Checked</div>
-      <div class="sr-info-value">${escapeHtml(formatDate(sr.lastCheckedAt || sr.syncedAt) || "Just now")}</div>
+      <div class="sr-info-label">Shipping Label</div>
+      <div class="sr-info-value">${labelHtml}</div>
+    </div>
+    <div class="sr-info-item">
+      <div class="sr-info-label">Package Weight &amp; Dimensions</div>
+      <div class="sr-info-value">${escapeHtml(dimsText)}</div>
+    </div>
+    <div class="sr-info-item">
+      <div class="sr-info-label">Pickup &amp; Last Checked</div>
+      <div class="sr-info-value">${sr.pickupScheduled ? "Pickup Scheduled" : "Pending"} &bull; ${escapeHtml(formatDate(sr.lastCheckedAt || sr.syncedAt) || "Just now")}</div>
     </div>
   `;
 }
@@ -316,12 +366,42 @@ function bindEvents() {
     ?.addEventListener("click", updateOrder);
 
   document
+    .getElementById("srShipBtn")
+    ?.addEventListener("click", openShipModal);
+
+  document
+    .getElementById("srWaTrackBtn")
+    ?.addEventListener("click", openManualTrackingWhatsapp);
+
+  document
     .getElementById("srPushBtn")
     ?.addEventListener("click", pushOrderToShiprocket);
 
   document
     .getElementById("srRefreshBtn")
     ?.addEventListener("click", () => refreshOrderShiprocketStatus({ silent: false }));
+
+  document
+    .getElementById("ovCloseShipModalBtn")
+    ?.addEventListener("click", closeShipModal);
+
+  document
+    .getElementById("ovCancelShipModalBtn")
+    ?.addEventListener("click", closeShipModal);
+
+  document
+    .getElementById("ovShipModal")
+    ?.addEventListener("click", e => {
+      if (e.target?.id === "ovShipModal") closeShipModal();
+    });
+
+  document
+    .getElementById("ovFetchCouriersBtn")
+    ?.addEventListener("click", loadOrderCouriers);
+
+  document
+    .getElementById("ovShipForm")
+    ?.addEventListener("submit", submitOrderShipment);
 }
 
 /* ================= SMART LOGIC ================= */
@@ -447,6 +527,291 @@ async function refreshOrderShiprocketStatus({ silent = false } = {}) {
     if (btn && !silent) {
       btn.disabled = false;
       btn.textContent = "Check Shipment Status";
+    }
+  }
+}
+
+/* ================= DIRECT SHIP & 1-CLICK WHATSAPP TRACKING ================= */
+function openManualTrackingWhatsapp() {
+  if (!orderData) return;
+  const phone = cleanPhoneDigits(orderData.customer?.phone);
+  if (!phone) {
+    showNotice("Customer phone number is missing for WhatsApp.", "error");
+    return;
+  }
+  const sr = orderData.shiprocket || {};
+  const awb = String(sr.awbCode || "").trim();
+  const courier = String(sr.courierName || "Courier").trim();
+  const trackUrl =
+    safeHttpUrl(sr.trackingUrl) ||
+    (awb ? `https://shiprocket.co/tracking/${encodeURIComponent(awb)}` : "");
+  const name = orderData.customer?.name || "Customer";
+  const orderNo = orderData.orderNumber || orderId;
+
+  const lines = [
+    `Hello ${name},`,
+    "",
+    `Your order ${orderNo} from *Imaginary Gifts* has been shipped!`
+  ];
+  if (courier) lines.push(`Courier: ${courier}`);
+  if (awb) lines.push(`AWB / Tracking No: *${awb}*`);
+  if (trackUrl) lines.push(`Track your shipment: ${trackUrl}`);
+  lines.push("", "Thank you for shopping with us!");
+
+  const url = `https://wa.me/91${phone}?text=${encodeURIComponent(lines.join("\n"))}`;
+  const link = document.createElement("a");
+  link.href = url;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.click();
+}
+
+function showShipModalError(msg) {
+  const errEl = document.getElementById("ovShipError");
+  if (!errEl) return;
+  if (!msg) {
+    errEl.classList.add("hidden");
+    errEl.textContent = "";
+    return;
+  }
+  errEl.textContent = msg;
+  errEl.classList.remove("hidden");
+}
+
+function closeShipModal() {
+  document.getElementById("ovShipModal")?.classList.add("hidden");
+}
+
+async function resolveDefaultDimsForView(o) {
+  if (o?.packageDimensions?.weight) {
+    return {
+      weight: Number(o.packageDimensions.weight) || 0.5,
+      length: Number(o.packageDimensions.length) || 15,
+      breadth: Number(o.packageDimensions.breadth) || 12,
+      height: Number(o.packageDimensions.height) || 10
+    };
+  }
+  const items = Array.isArray(o?.items) && o.items.length
+    ? o.items
+    : [{ productId: o?.productId, quantity: o?.quantity || 1 }];
+
+  let weightTotal = 0;
+  let hasWeight = false;
+  let maxLen = 0;
+  let maxBreadth = 0;
+  let sumHeight = 0;
+  let hasDims = false;
+
+  for (const it of items) {
+    const qty = Math.max(1, Math.round(Number(it?.quantity ?? it?.qty ?? 1) || 1));
+    let dims = it?.packageDimensions || null;
+    if (!dims && it?.productId) {
+      try {
+        const ps = await getDoc(doc(db, "products", it.productId));
+        if (ps.exists()) {
+          dims = ps.data()?.packageDimensions || null;
+        }
+      } catch {
+        // non-fatal
+      }
+    }
+    const w = Number(dims?.weight ?? it?.packageWeight ?? 0);
+    const l = Number(dims?.length ?? it?.packageLength ?? 0);
+    const b = Number(dims?.breadth ?? it?.packageBreadth ?? 0);
+    const h = Number(dims?.height ?? it?.packageHeight ?? 0);
+    if (w > 0) {
+      weightTotal += w * qty;
+      hasWeight = true;
+    }
+    if (l > 0 && b > 0 && h > 0) {
+      maxLen = Math.max(maxLen, l);
+      maxBreadth = Math.max(maxBreadth, b);
+      sumHeight += h * qty;
+      hasDims = true;
+    }
+  }
+
+  return {
+    weight: hasWeight ? Math.round(weightTotal * 100) / 100 : 0.5,
+    length: hasDims ? Math.round(maxLen * 100) / 100 : 15,
+    breadth: hasDims ? Math.round(maxBreadth * 100) / 100 : 12,
+    height: hasDims ? Math.round(sumHeight * 100) / 100 : 10
+  };
+}
+
+async function openShipModal() {
+  if (!orderData) return;
+  showShipModalError("");
+  const modal = document.getElementById("ovShipModal");
+  if (!modal) return;
+
+  const totalQty = getOrderTotalQty(orderData);
+  const isMulti = totalQty > 1;
+  const dims = await resolveDefaultDimsForView(orderData);
+
+  const wEl = document.getElementById("ovShipWeight");
+  const lEl = document.getElementById("ovShipLength");
+  const bEl = document.getElementById("ovShipBreadth");
+  const hEl = document.getElementById("ovShipHeight");
+  const warnEl = document.getElementById("ovMultiQtyWarning");
+  const confirmWrap = document.getElementById("ovShipConfirmWrap");
+  const confirmCb = document.getElementById("ovShipConfirmMulti");
+  const confirmText = document.getElementById("ovShipConfirmText");
+  const courierSel = document.getElementById("ovShipCourierSelect");
+  const courierStatus = document.getElementById("ovCourierStatus");
+
+  if (wEl) { wEl.value = isMulti ? "" : String(dims.weight); wEl.placeholder = `e.g. ${dims.weight}`; }
+  if (lEl) { lEl.value = isMulti ? "" : String(dims.length); lEl.placeholder = `e.g. ${dims.length}`; }
+  if (bEl) { bEl.value = isMulti ? "" : String(dims.breadth); bEl.placeholder = `e.g. ${dims.breadth}`; }
+  if (hEl) { hEl.value = isMulti ? "" : String(dims.height); hEl.placeholder = `e.g. ${dims.height}`; }
+
+  if (warnEl) {
+    warnEl.classList.toggle("hidden", !isMulti);
+    warnEl.innerHTML = isMulti
+      ? `<strong>Multiple quantity (${totalQty} items):</strong> Weigh and measure the combined packed box, re-enter final dimensions below, and confirm before shipping.`
+      : "";
+  }
+  if (confirmWrap) confirmWrap.classList.toggle("hidden", !isMulti);
+  if (confirmCb) confirmCb.checked = !isMulti;
+  if (confirmText) confirmText.textContent = `I re-entered and confirmed final packed weight & box dimensions for all ${totalQty} items`;
+
+  if (courierSel) courierSel.innerHTML = `<option value="">Auto-select Best / Recommended Courier</option>`;
+  if (courierStatus) courierStatus.textContent = "Click 'Load Couriers' to preview available couriers and rates.";
+
+  modal.classList.remove("hidden");
+}
+
+async function loadOrderCouriers() {
+  const btn = document.getElementById("ovFetchCouriersBtn");
+  const courierSel = document.getElementById("ovShipCourierSelect");
+  const courierStatus = document.getElementById("ovCourierStatus");
+  const weight = Number(document.getElementById("ovShipWeight")?.value || 0);
+  const length = Number(document.getElementById("ovShipLength")?.value || 0);
+  const breadth = Number(document.getElementById("ovShipBreadth")?.value || 0);
+  const height = Number(document.getElementById("ovShipHeight")?.value || 0);
+
+  if (!weight || !length || !breadth || !height) {
+    showShipModalError("Enter Weight, Length, Breadth, and Height before checking couriers.");
+    return;
+  }
+
+  showShipModalError("");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Loading...";
+  }
+  if (courierStatus) courierStatus.textContent = "Fetching live Shiprocket courier options...";
+
+  try {
+    const resp = await fetch("/api/shiprocket/orders/couriers", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({ orderId, weight, length, breadth, height })
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.ok) {
+      throw new Error(data?.error || "Could not load couriers.");
+    }
+
+    const couriers = Array.isArray(data.couriers) ? data.couriers : [];
+    if (courierSel) {
+      courierSel.innerHTML = `<option value="">Auto-select Best / Recommended Courier</option>`;
+      couriers.forEach(c => {
+        const opt = document.createElement("option");
+        opt.value = String(c.courierId);
+        const rec = c.isRecommended ? " ★ Recommended" : "";
+        const eta = c.days ? ` • ${c.days}d` : (c.etd ? ` • ETA ${c.etd}` : "");
+        opt.textContent = `${c.name} — ₹${c.rate}${eta}${rec}`;
+        courierSel.appendChild(opt);
+      });
+    }
+    if (courierStatus) {
+      courierStatus.textContent = couriers.length
+        ? `Loaded ${couriers.length} serviceable courier option(s).`
+        : "No serviceable couriers found for these dimensions/pincode.";
+    }
+  } catch (err) {
+    showShipModalError(err?.message || "Failed to load couriers.");
+    if (courierStatus) courierStatus.textContent = "";
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Load Couriers";
+    }
+  }
+}
+
+async function submitOrderShipment(e) {
+  e.preventDefault();
+  showShipModalError("");
+
+  const totalQty = getOrderTotalQty(orderData);
+  const weight = Number(document.getElementById("ovShipWeight")?.value || 0);
+  const length = Number(document.getElementById("ovShipLength")?.value || 0);
+  const breadth = Number(document.getElementById("ovShipBreadth")?.value || 0);
+  const height = Number(document.getElementById("ovShipHeight")?.value || 0);
+  const confirmCb = document.getElementById("ovShipConfirmMulti");
+  const courierId = Number(document.getElementById("ovShipCourierSelect")?.value || 0) || undefined;
+  const submitBtn = document.getElementById("ovSubmitShipBtn");
+
+  if (
+    !Number.isFinite(weight) || weight < 0.05 ||
+    !Number.isFinite(length) || length < 1 ||
+    !Number.isFinite(breadth) || breadth < 1 ||
+    !Number.isFinite(height) || height < 1
+  ) {
+    return showShipModalError("Please enter valid positive package weight (kg) and box dimensions (L × B × H cm).");
+  }
+
+  if (totalQty > 1 && (!confirmCb || !confirmCb.checked)) {
+    return showShipModalError(`Please re-enter and confirm final packed weight & box dimensions for all ${totalQty} items.`);
+  }
+
+  if (submitBtn) {
+    submitBtn.disabled = true;
+    submitBtn.textContent = "Shipping...";
+  }
+
+  try {
+    const resp = await fetch("/api/shiprocket/orders/ship", {
+      method: "POST",
+      credentials: "include",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Requested-With": "XMLHttpRequest"
+      },
+      body: JSON.stringify({
+        orderId,
+        weight,
+        length,
+        breadth,
+        height,
+        courierId,
+        dimensionsConfirmed: totalQty <= 1 ? true : Boolean(confirmCb?.checked)
+      })
+    });
+    const data = await resp.json().catch(() => null);
+    if (!resp.ok || !data?.ok) {
+      throw new Error(data?.error || "Could not ship order.");
+    }
+
+    closeShipModal();
+    await loadOrder();
+    const waNote = data.whatsappAutoSent ? " Automatic tracking WhatsApp sent to customer." : "";
+    showNotice(
+      `Order shipped! AWB: ${data.shiprocket?.awbCode || "Assigned"}${data.shiprocket?.courierName ? ` (${data.shiprocket.courierName})` : ""}.${waNote}`,
+      "success"
+    );
+  } catch (err) {
+    showShipModalError(err?.message || "Failed to ship order.");
+  } finally {
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = "Confirm & Ship";
     }
   }
 }

@@ -106,6 +106,18 @@ const sizeShippingAmount =
 const sizeShippingAmountBox =
   document.getElementById("sizeShippingAmountBox");
 
+const packageWeightInput =
+  document.getElementById("packageWeight");
+
+const packageLengthInput =
+  document.getElementById("packageLength");
+
+const packageBreadthInput =
+  document.getElementById("packageBreadth");
+
+const packageHeightInput =
+  document.getElementById("packageHeight");
+
 
 /*==================================================
     TAGS & BESTSELLER
@@ -4662,7 +4674,7 @@ async () => {
 
 
     /*============================================
-        SHIPPING
+        SHIPPING & PACKAGE DIMENSIONS
     ============================================*/
 
     const productShipping = {
@@ -4673,6 +4685,18 @@ async () => {
       amount:
         commonShippingAmount
 
+    };
+
+    const rawPkgWeight = Number(packageWeightInput?.value || 0);
+    const rawPkgLength = Number(packageLengthInput?.value || 0);
+    const rawPkgBreadth = Number(packageBreadthInput?.value || 0);
+    const rawPkgHeight = Number(packageHeightInput?.value || 0);
+
+    const packageDimensions = {
+      weight: rawPkgWeight > 0 ? Math.round(rawPkgWeight * 100) / 100 : null,
+      length: rawPkgLength > 0 ? Math.round(rawPkgLength * 100) / 100 : null,
+      breadth: rawPkgBreadth > 0 ? Math.round(rawPkgBreadth * 100) / 100 : null,
+      height: rawPkgHeight > 0 ? Math.round(rawPkgHeight * 100) / 100 : null
     };
 
 
@@ -4741,6 +4765,12 @@ async () => {
 
           shipping:
             productShipping,
+
+          packageDimensions,
+          packageWeight: packageDimensions.weight,
+          packageLength: packageDimensions.length,
+          packageBreadth: packageDimensions.breadth,
+          packageHeight: packageDimensions.height,
 
 
           /*======================================

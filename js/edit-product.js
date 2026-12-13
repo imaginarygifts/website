@@ -120,6 +120,18 @@ const sizeShippingAmountBox =
     "sizeShippingAmountBox"
   );
 
+const packageWeightInput =
+  document.getElementById("packageWeight");
+
+const packageLengthInput =
+  document.getElementById("packageLength");
+
+const packageBreadthInput =
+  document.getElementById("packageBreadth");
+
+const packageHeightInput =
+  document.getElementById("packageHeight");
+
 
 /*==================================================
     TAGS / BESTSELLER
@@ -4799,6 +4811,29 @@ async function loadProduct(){
 
     updateCommonShippingUI();
 
+    const pkgDims =
+      originalProduct.packageDimensions &&
+      typeof originalProduct.packageDimensions === "object"
+        ? originalProduct.packageDimensions
+        : {};
+
+    if(packageWeightInput){
+      const val = pkgDims.weight ?? originalProduct.packageWeight ?? "";
+      packageWeightInput.value = val !== null && val !== undefined ? val : "";
+    }
+    if(packageLengthInput){
+      const val = pkgDims.length ?? originalProduct.packageLength ?? "";
+      packageLengthInput.value = val !== null && val !== undefined ? val : "";
+    }
+    if(packageBreadthInput){
+      const val = pkgDims.breadth ?? originalProduct.packageBreadth ?? "";
+      packageBreadthInput.value = val !== null && val !== undefined ? val : "";
+    }
+    if(packageHeightInput){
+      const val = pkgDims.height ?? originalProduct.packageHeight ?? "";
+      packageHeightInput.value = val !== null && val !== undefined ? val : "";
+    }
+
 
     /*============================================
         PAYMENT
@@ -5320,7 +5355,7 @@ async function(){
 
 
     /*==========================================
-        SHIPPING
+        SHIPPING & PACKAGE DIMENSIONS
     ==========================================*/
 
     const productShipping = {
@@ -5331,6 +5366,18 @@ async function(){
       amount:
         commonShippingAmount
 
+    };
+
+    const rawPkgWeight = Number(packageWeightInput?.value || 0);
+    const rawPkgLength = Number(packageLengthInput?.value || 0);
+    const rawPkgBreadth = Number(packageBreadthInput?.value || 0);
+    const rawPkgHeight = Number(packageHeightInput?.value || 0);
+
+    const packageDimensions = {
+      weight: rawPkgWeight > 0 ? Math.round(rawPkgWeight * 100) / 100 : null,
+      length: rawPkgLength > 0 ? Math.round(rawPkgLength * 100) / 100 : null,
+      breadth: rawPkgBreadth > 0 ? Math.round(rawPkgBreadth * 100) / 100 : null,
+      height: rawPkgHeight > 0 ? Math.round(rawPkgHeight * 100) / 100 : null
     };
 
 
@@ -5397,6 +5444,12 @@ async function(){
 
         shipping:
           productShipping,
+
+        packageDimensions,
+        packageWeight: packageDimensions.weight,
+        packageLength: packageDimensions.length,
+        packageBreadth: packageDimensions.breadth,
+        packageHeight: packageDimensions.height,
 
 
         customOptions,
