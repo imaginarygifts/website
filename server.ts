@@ -75,8 +75,14 @@ interface R2ObjectResult {
   body?: ReadableStream<Uint8Array> | Uint8Array;
 }
 
+interface R2RangeOption {
+  offset?: number;
+  length?: number;
+  suffix?: number;
+}
+
 interface R2BucketBinding {
-  get(key: string): Promise<R2ObjectResult | null>;
+  get(key: string, options?: { range?: R2RangeOption }): Promise<R2ObjectResult | null>;
   head(key: string): Promise<R2ObjectResult | null>;
   put(
     key: string,
@@ -87,7 +93,12 @@ interface R2BucketBinding {
   list(options?: {
     prefix?: string;
     limit?: number;
-  }): Promise<{ objects: Array<{ key: string; size: number; uploaded: string }> }>;
+    cursor?: string;
+  }): Promise<{
+    objects: Array<{ key: string; size: number; uploaded: string }>;
+    truncated?: boolean;
+    cursor?: string;
+  }>;
 }
 
 interface WorkerEnv {
@@ -337,16 +348,27 @@ function createRemoteR2(
   });
 
   return {
-    async get(key: string) {
+    async get(key: string, options?: { range?: R2RangeOption }) {
       try {
+        let rangeHeader: string | undefined;
+        if (options?.range && typeof options.range.offset === 'number' && typeof options.range.length === 'number') {
+          const start = Math.max(0, Math.floor(options.range.offset));
+          const end = start + Math.max(1, Math.floor(options.range.length)) - 1;
+          rangeHeader = `bytes=${start}-${end}`;
+        }
         const res = await client.send(
-          new GetObjectCommand({ Bucket: bucketName, Key: key })
+          new GetObjectCommand({ Bucket: bucketName, Key: key, ...(rangeHeader ? { Range: rangeHeader } : {}) })
         );
         if (!res.Body) return null;
         const bytes = await res.Body.transformToByteArray();
+        let totalSize = Number(res.ContentLength ?? bytes.byteLength);
+        if (res.ContentRange) {
+          const totalMatch = /\/(\d+)$/.exec(res.ContentRange);
+          if (totalMatch) totalSize = Number(totalMatch[1]);
+        }
         return {
           key,
-          size: Number(res.ContentLength ?? bytes.byteLength),
+          size: totalSize,
           uploaded: (res.LastModified ?? new Date()).toISOString(),
           httpMetadata: {
             contentType: res.ContentType,
@@ -411,6 +433,7 @@ function createRemoteR2(
           Bucket: bucketName,
           Prefix: options?.prefix || '',
           MaxKeys: options?.limit || 500,
+          ContinuationToken: options?.cursor || undefined,
         })
       );
       return {
@@ -423,6 +446,8 @@ function createRemoteR2(
             size: Number(item.Size ?? 0),
             uploaded: (item.LastModified ?? new Date()).toISOString(),
           })),
+        truncated: Boolean(res.IsTruncated),
+        cursor: res.NextContinuationToken,
       };
     },
   };
@@ -459,18 +484,24 @@ function createLocalR2(): R2BucketBinding {
   }
 
   return {
-    async get(key: string) {
+    async get(key: string, options?: { range?: R2RangeOption }) {
       const filePath = resolveKey(key);
       try {
         const [data, stat] = await Promise.all([fsp.readFile(filePath), fsp.stat(filePath)]);
         const metaRaw = await fsp.readFile(metaPathFor(filePath), 'utf-8').catch(() => null);
         const meta = metaRaw ? (JSON.parse(metaRaw) as R2HttpMetadata) : {};
+        let slice = new Uint8Array(data);
+        if (options?.range && typeof options.range.offset === 'number' && typeof options.range.length === 'number') {
+          const start = Math.max(0, Math.min(stat.size, Math.floor(options.range.offset)));
+          const end = Math.min(stat.size, start + Math.max(0, Math.floor(options.range.length)));
+          slice = slice.subarray(start, end);
+        }
         return {
           key,
           size: stat.size,
           uploaded: stat.mtime.toISOString(),
           httpMetadata: meta,
-          body: new Uint8Array(data),
+          body: slice,
         };
       } catch {
         return null;
@@ -530,7 +561,7 @@ function createLocalR2(): R2BucketBinding {
         if (objects.length >= limit) break;
       }
 
-      return { objects };
+      return { objects, truncated: false };
     },
   };
 }
@@ -571,6 +602,11 @@ const MIME_TYPES: Record<string, string> = {
   '.woff': 'font/woff',
   '.woff2': 'font/woff2',
   '.ttf': 'font/ttf',
+  '.mp4': 'video/mp4',
+  '.m4v': 'video/mp4',
+  '.webm': 'video/webm',
+  '.mov': 'video/quicktime',
+  '.ogv': 'video/ogg',
 };
 
 function isBlockedAssetPath(relPath: string): boolean {

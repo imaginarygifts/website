@@ -192,10 +192,9 @@
                         </div>
                         <button type="button" class="secondary-btn admin-clear-product-btn" id="clearProductBtn">Remove</button>
                     </div>
-                    <input id="productSearchInput" type="search" placeholder="Search product by name..." autocomplete="off">
-                    <select id="productSelect" class="admin-product-select">
-                        <option value="">-- Select Product (Optional) --</option>
-                    </select>
+                    <input id="productSearchInput" type="search" placeholder="Search products by name..." autocomplete="off">
+                    <div id="productPickerMeta" class="admin-product-picker-meta">Loading products...</div>
+                    <div id="productPickerGrid" class="admin-product-picker-grid" role="listbox" aria-label="Select product to link"></div>
                     <input type="hidden" id="productId">
                     <input type="hidden" id="productName">
                     <input type="hidden" id="productImage">

@@ -232,7 +232,7 @@ async function handleImageUpload(fileInput, targetTextInput) {
   showNotice("Uploading share image...", "warn");
   try {
     const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "-");
-    const imgRef = ref(storage, `seo/${Date.now()}-${cleanName}`);
+    const imgRef = ref(storage, `settings/seo/${Date.now()}-${cleanName}`);
     await uploadBytes(imgRef, file);
     const url = await getDownloadURL(imgRef);
     if (targetTextInput) {

@@ -906,6 +906,14 @@ function addToCart(
 
                 shippingAmount:
                     product.shippingAmount ??
+                    product.deliveryCharge ??
+                    product.shipping?.amount ??
+                    null,
+
+                deliveryCharge:
+                    product.deliveryCharge ??
+                    product.shipping?.amount ??
+                    product.shippingAmount ??
                     null,
 
                 packageDimensions:

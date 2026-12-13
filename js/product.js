@@ -8,6 +8,7 @@ import {
     storage
 } from "./cloudflare-api.js";
 import { createStoreOrder } from "./order-api.js";
+import { parseYouTubeVideoUrl } from "./video-compressor.js";
 
 import {
     doc,
@@ -1100,6 +1101,10 @@ async function loadProduct() {
             []
         );
 
+        renderProductVideo(
+            product.video || null
+        );
+
 
         /* RELATED */
 
@@ -1559,6 +1564,8 @@ function render() {
 
     details.innerHTML =
         html;
+
+    updateCustomDeliveryChargeDisplay();
 
 
     /* ==================================================
@@ -2381,6 +2388,122 @@ function(pid) {
    PRODUCT SLIDER
 ================================================== */
 
+function renderProductVideo(
+    videoData
+) {
+
+    const container =
+        document.getElementById(
+            "productVideoSection"
+        );
+
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    if (!videoData || (!videoData.url && !videoData.videoId)) {
+        container.classList.add("hidden");
+        return;
+    }
+
+    const isYoutube =
+        videoData.type === "youtube" ||
+        Boolean(videoData.videoId) ||
+        /(?:youtube\.com|youtu\.be)/i.test(String(videoData.url || ""));
+
+    const heading = document.createElement("div");
+    heading.className = "product-video-heading";
+    heading.innerHTML = `<i class="fa-solid fa-circle-play"></i><span>Product Video</span>`;
+
+    const stage = document.createElement("div");
+    stage.className = "product-video-stage";
+
+    if (isYoutube) {
+        const parsed = parseYouTubeVideoUrl(
+            videoData.url || (videoData.videoId ? `https://www.youtube.com/watch?v=${videoData.videoId}` : "")
+        );
+
+        if (!parsed) {
+            container.classList.add("hidden");
+            return;
+        }
+
+        const savedW = Number(videoData.width || 0);
+        const savedH = Number(videoData.height || 0);
+        const aspectRatio = Number(videoData.aspectRatio || 0) ||
+            (savedW > 0 && savedH > 0 ? savedW / savedH : parsed.aspectRatio);
+        const aspectW = savedW > 0 ? savedW : (aspectRatio < 1 ? 9 : 16);
+        const aspectH = savedH > 0 ? savedH : (aspectRatio < 1 ? 16 : 9);
+
+        const frame = document.createElement("div");
+        frame.className = "product-video-frame";
+        frame.style.aspectRatio = `${aspectW} / ${aspectH}`;
+        if (aspectRatio < 1) {
+            frame.style.maxWidth = `min(100%, calc(72vh * ${aspectRatio.toFixed(4)}))`;
+        }
+
+        const iframe = document.createElement("iframe");
+        iframe.src = parsed.embedUrl;
+        iframe.title = `${product?.name || "Product"} Video`;
+        iframe.loading = "lazy";
+        iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+        iframe.allowFullscreen = true;
+
+        frame.appendChild(iframe);
+        stage.appendChild(frame);
+    } else if (videoData.url) {
+        const savedW = Number(videoData.width || 0);
+        const savedH = Number(videoData.height || 0);
+        const savedRatio = Number(videoData.aspectRatio || 0) ||
+            (savedW > 0 && savedH > 0 ? savedW / savedH : 0);
+
+        const frame = document.createElement("div");
+        frame.className = "product-video-frame is-native";
+
+        const applyRatio = (w, h) => {
+            if (w > 0 && h > 0) {
+                const ratio = w / h;
+                frame.style.aspectRatio = `${w} / ${h}`;
+                frame.style.maxWidth = ratio < 1
+                    ? `min(100%, calc(72vh * ${ratio.toFixed(4)}))`
+                    : "100%";
+            }
+        };
+
+        if (savedW > 0 && savedH > 0) {
+            applyRatio(savedW, savedH);
+        } else if (savedRatio > 0) {
+            applyRatio(Math.round(savedRatio * 1000), 1000);
+        }
+
+        const videoEl = document.createElement("video");
+        videoEl.className = "product-video-player";
+        videoEl.src = videoData.url;
+        videoEl.controls = true;
+        videoEl.playsInline = true;
+        videoEl.preload = "metadata";
+        videoEl.setAttribute("controlsList", "nodownload");
+
+        videoEl.addEventListener("loadedmetadata", () => {
+            if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+                applyRatio(videoEl.videoWidth, videoEl.videoHeight);
+            }
+        });
+
+        frame.appendChild(videoEl);
+        stage.appendChild(frame);
+    } else {
+        container.classList.add("hidden");
+        return;
+    }
+
+    container.appendChild(heading);
+    container.appendChild(stage);
+    container.classList.remove("hidden");
+
+}
+
+
 function renderSlider(
     images
 ) {
@@ -2677,6 +2800,8 @@ function(index) {
     recalcPrice();
 
     updateProductCartButton();
+
+    updateCustomDeliveryChargeDisplay();
 
     if (typeof window.__recheckProductPincode === "function") {
         window.__recheckProductPincode();
@@ -4096,6 +4221,80 @@ function isProductFreeDelivery(prod = product) {
     return Boolean(prod?.freeDelivery === true || prod?.shipping?.freeDelivery === true);
 }
 
+function parseOptionalNonNegativeDelivery(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.round(n * 100) / 100;
+}
+
+function getProductCustomDeliveryCharge(prod = product, sizeOverride = selected?.size) {
+    if (!prod) return 0;
+
+    const rawSize = sizeOverride || null;
+    const sizeName = String(
+        typeof rawSize === "object"
+            ? (rawSize?.name ?? rawSize?.value ?? rawSize?.label ?? "")
+            : (rawSize ?? "")
+    ).trim().toLowerCase();
+
+    const matchedSize = sizeName && Array.isArray(prod?.variants?.sizes)
+        ? prod.variants.sizes.find(
+            s => String(s?.name || "").trim().toLowerCase() === sizeName
+        ) || null
+        : null;
+
+    const sizeObj = (rawSize && typeof rawSize === "object" ? rawSize : null) || matchedSize || null;
+    const sizeCharge = parseOptionalNonNegativeDelivery(
+        sizeObj?.deliveryCharge ?? matchedSize?.deliveryCharge
+    );
+    if (sizeCharge !== null) {
+        return sizeCharge;
+    }
+
+    if (isProductFreeDelivery(prod)) {
+        return 0;
+    }
+
+    const prodCharge = parseOptionalNonNegativeDelivery(
+        prod?.deliveryCharge ?? prod?.shipping?.amount ?? prod?.shippingAmount
+    );
+    return prodCharge !== null ? prodCharge : 0;
+}
+
+function updateCustomDeliveryChargeDisplay() {
+    const infoEl = document.getElementById("deliveryChargeInfo");
+    if (!infoEl) return;
+
+    if (!product || integrationStatus.shiprocket) {
+        infoEl.classList.add("hidden");
+        infoEl.innerHTML = "";
+        return;
+    }
+
+    const charge = getProductCustomDeliveryCharge(product, selected?.size);
+    const hasSizeSpecificDelivery =
+        Array.isArray(product?.variants?.sizes) &&
+        product.variants.sizes.some(
+            s => parseOptionalNonNegativeDelivery(s?.deliveryCharge) !== null
+        );
+
+    infoEl.classList.remove("hidden");
+    infoEl.classList.toggle("is-free", charge <= 0);
+
+    if (charge <= 0) {
+        infoEl.innerHTML = `
+            <i class="fa-solid fa-truck-fast" aria-hidden="true"></i>
+            <span>Free Delivery${selected?.size?.name && hasSizeSpecificDelivery ? ` (${escapeHtml(selected.size.name)})` : ""}</span>
+        `;
+    } else {
+        infoEl.innerHTML = `
+            <i class="fa-solid fa-truck" aria-hidden="true"></i>
+            <span>Delivery Charge: <strong>₹${charge}</strong>${selected?.size?.name && hasSizeSpecificDelivery ? ` (${escapeHtml(selected.size.name)})` : ""}</span>
+        `;
+    }
+}
+
 function getProductPackageDimensions(prod = product, sizeOverride = selected?.size) {
     const prodDims =
         prod?.packageDimensions && typeof prod.packageDimensions === "object"
@@ -4714,18 +4913,22 @@ async function() {
         ================================================== */
 
         let shippingAmount = 0;
-        if (integrationStatus.shiprocket && !isProductFreeDelivery(product)) {
-            const cachedKey = getShiprocketRateCacheKey(pincode, product, selected?.size);
-            if (lastShiprocketProductRate.key === cachedKey) {
-                shippingAmount = lastShiprocketProductRate.charge;
-            } else {
-                try {
-                    const quote = await fetchShiprocketRateForProduct(pincode, product, selected?.size);
-                    shippingAmount = quote.charge || 0;
-                } catch {
-                    shippingAmount = 0;
+        if (integrationStatus.shiprocket) {
+            if (!isProductFreeDelivery(product)) {
+                const cachedKey = getShiprocketRateCacheKey(pincode, product, selected?.size);
+                if (lastShiprocketProductRate.key === cachedKey) {
+                    shippingAmount = lastShiprocketProductRate.charge;
+                } else {
+                    try {
+                        const quote = await fetchShiprocketRateForProduct(pincode, product, selected?.size);
+                        shippingAmount = quote.charge || 0;
+                    } catch {
+                        shippingAmount = 0;
+                    }
                 }
             }
+        } else {
+            shippingAmount = getProductCustomDeliveryCharge(product, selected?.size);
         }
 
         const subTotalAmount =
@@ -5379,6 +5582,7 @@ async function initPincodeDeliveryChecker() {
     if (card) card.classList.add("hidden");
     const status = await getIntegrationStatus();
     integrationStatus = status;
+    updateCustomDeliveryChargeDisplay();
     if (!status.shiprocket) {
         return;
     }

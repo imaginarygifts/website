@@ -17,6 +17,10 @@ import {
   listAll
 } from "./cloudflare-api.js";
 import { slugify } from "./seo-utils.js";
+import { getIntegrationStatus } from "./integration-status.js";
+import { createProductVideoController } from "./video-compressor.js";
+
+const productVideoController = createProductVideoController();
 
 
 /*==================================================
@@ -97,6 +101,27 @@ if(nameInput){
 const freeDeliveryCheckbox =
   document.getElementById("freeDelivery");
 
+const deliveryChargeInput =
+  document.getElementById("deliveryCharge");
+
+const customDeliveryWrap =
+  document.getElementById("customDeliveryWrap");
+
+const shippingModeHint =
+  document.getElementById("shippingModeHint");
+
+const shiprocketDimsBlock =
+  document.getElementById("shiprocketDimsBlock");
+
+const sizeDeliveryChargeInput =
+  document.getElementById("sizeDeliveryCharge");
+
+const sizeDeliveryWrap =
+  document.getElementById("sizeDeliveryWrap");
+
+const sizeDimsBox =
+  document.getElementById("sizeDimsBox");
+
 const sizeWeightInput =
   document.getElementById("sizeWeight");
 
@@ -120,6 +145,50 @@ const packageBreadthInput =
 
 const packageHeightInput =
   document.getElementById("packageHeight");
+
+let isShiprocketIntegrated = false;
+
+function parseOptionalDeliveryCharge(rawVal){
+  if(rawVal === null || rawVal === undefined || String(rawVal).trim() === "") return null;
+  const n = Number(rawVal);
+  if(!Number.isFinite(n) || n < 0) return null;
+  return Math.round(n * 100) / 100;
+}
+
+function syncShippingModeUI(){
+  const free = Boolean(freeDeliveryCheckbox?.checked);
+  if(deliveryChargeInput){
+    deliveryChargeInput.disabled = free;
+    deliveryChargeInput.style.opacity = free ? "0.5" : "1";
+  }
+  if(customDeliveryWrap){
+    customDeliveryWrap.style.display = isShiprocketIntegrated ? "none" : "block";
+  }
+  if(shiprocketDimsBlock){
+    shiprocketDimsBlock.style.display = isShiprocketIntegrated ? "block" : "none";
+  }
+  if(sizeDeliveryWrap){
+    sizeDeliveryWrap.style.display = isShiprocketIntegrated ? "none" : "block";
+  }
+  if(sizeDimsBox){
+    sizeDimsBox.style.display = isShiprocketIntegrated ? "block" : "none";
+  }
+  if(shippingModeHint){
+    shippingModeHint.textContent = isShiprocketIntegrated
+      ? "Shiprocket is connected — live shipping rates are fetched automatically at checkout unless Free Delivery is checked."
+      : "Shiprocket is not integrated — set your custom delivery charge below (or check Free Delivery). Size variants can also override this delivery charge.";
+  }
+}
+
+freeDeliveryCheckbox?.addEventListener("change", syncShippingModeUI);
+
+getIntegrationStatus().then(status => {
+  isShiprocketIntegrated = Boolean(status?.shiprocket);
+  syncShippingModeUI();
+  renderSizes();
+}).catch(() => {
+  syncShippingModeUI();
+});
 
 
 /*==================================================
@@ -1433,11 +1502,13 @@ function(){
 
   const dims = readSizeDimsFromContainer(null);
   const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
+  const sizeDeliveryCharge = parseOptionalDeliveryCharge(sizeDeliveryChargeInput?.value);
 
   sizes.push({
     name,
     price,
     required,
+    deliveryCharge: sizeDeliveryCharge,
     weight: dims.weight,
     length: dims.length,
     breadth: dims.breadth,
@@ -1474,6 +1545,7 @@ function(){
 
   }
 
+  if(sizeDeliveryChargeInput) sizeDeliveryChargeInput.value = "";
   if(sizeWeightInput) sizeWeightInput.value = "";
   if(sizeLengthInput) sizeLengthInput.value = "";
   if(sizeBreadthInput) sizeBreadthInput.value = "";
@@ -1522,6 +1594,14 @@ function renderSizes(){
         index;
 
       const dimsSummary = formatSizeDimsSummary(size);
+      const sizeDel = parseOptionalDeliveryCharge(size.deliveryCharge);
+      const deliveryTag = !isShiprocketIntegrated
+        ? (sizeDel !== null
+            ? `<span class="variant-dims-tag">${sizeDel === 0 ? "Free delivery" : `Delivery: ₹${sizeDel}`}</span>`
+            : `<span style="opacity:0.6;font-size:12px;">Uses product delivery charge</span>`)
+        : (dimsSummary
+            ? `<span class="variant-dims-tag">${escapeHtml(dimsSummary)}</span>`
+            : `<span style="opacity:0.6;font-size:12px;">Uses product dimensions</span>`);
 
       div.innerHTML = `
 
@@ -1550,11 +1630,7 @@ function renderSizes(){
             }
           </span>
 
-          ${
-            dimsSummary
-            ? `<span class="variant-dims-tag">${escapeHtml(dimsSummary)}</span>`
-            : `<span style="opacity:0.6;font-size:12px;">Uses product dimensions</span>`
-          }
+          ${deliveryTag}
 
         </div>
 
@@ -1744,6 +1820,8 @@ function(index){
   const curL = normalizeDimNumber(size.length ?? size.packageDimensions?.length) ?? "";
   const curB = normalizeDimNumber(size.breadth ?? size.packageDimensions?.breadth) ?? "";
   const curH = normalizeDimNumber(size.height ?? size.packageDimensions?.height) ?? "";
+  const curDel = parseOptionalDeliveryCharge(size.deliveryCharge);
+  const curDelStr = curDel !== null ? String(curDel) : "";
 
   item.innerHTML = `
 
@@ -1764,7 +1842,19 @@ function(index){
         min="0"
       >
 
-      <div class="dims-grid">
+      <div style="${isShiprocketIntegrated ? "display:none;" : ""}">
+        <label>Custom Delivery Charge (₹, optional)</label>
+        <input
+          type="number"
+          class="edit-size-delivery"
+          value="${escapeAttribute(curDelStr)}"
+          placeholder="Blank = product default (0 = Free)"
+          min="0"
+          step="1"
+        >
+      </div>
+
+      <div class="dims-grid" style="${isShiprocketIntegrated ? "" : "display:none;"}">
         <div>
           <label>Weight (kg)</label>
           <input
@@ -1917,12 +2007,16 @@ function(index){
 
   const dims = readSizeDimsFromContainer(item);
   const hasAnyDim = Boolean(dims.weight || dims.length || dims.breadth || dims.height);
+  const editedDelivery = parseOptionalDeliveryCharge(
+    item.querySelector(".edit-size-delivery")?.value
+  );
 
   sizes[index] = {
     ...sizes[index],
     name,
     price,
     required,
+    deliveryCharge: editedDelivery,
     weight: dims.weight,
     length: dims.length,
     breadth: dims.breadth,
@@ -4129,8 +4223,16 @@ async function loadGalleryFolder(
     );
 
 
+    const visibleItems = (result.items || []).filter(
+      file => file?.name !== ".keep" && !String(file?.fullPath || "").endsWith("/.keep")
+    );
+
+    if(!result.prefixes.length && !visibleItems.length){
+      grid.innerHTML = `<div style="grid-column:1/-1;text-align:center;opacity:0.7;padding:24px;">No images in this folder.</div>`;
+    }
+
     for(
-      const file of result.items
+      const file of visibleItems
     ){
 
       const url =
@@ -4654,6 +4756,10 @@ async function loadProduct(){
 
     renderImagePreview();
 
+    productVideoController.setExistingVideo(
+      originalProduct.video || null
+    );
+
 
     /*============================================
         VARIANTS
@@ -4705,10 +4811,12 @@ async function loadProduct(){
           const breadth = normalizeDimNumber(size?.breadth ?? size?.packageDimensions?.breadth);
           const height = normalizeDimNumber(size?.height ?? size?.packageDimensions?.height);
           const hasAnyDim = Boolean(weight || length || breadth || height);
+          const deliveryCharge = parseOptionalDeliveryCharge(size?.deliveryCharge);
           return {
             name: String(size?.name || ""),
             price: Number(size?.price || 0),
             required: Boolean(size?.required),
+            deliveryCharge,
             weight,
             length,
             breadth,
@@ -4810,6 +4918,15 @@ async function loadProduct(){
         shipping.freeDelivery === true
       );
     }
+
+    if(deliveryChargeInput){
+      const existingCharge = parseOptionalDeliveryCharge(
+        originalProduct.deliveryCharge ?? shipping.amount ?? originalProduct.shippingAmount
+      );
+      deliveryChargeInput.value = existingCharge !== null && existingCharge > 0 ? String(existingCharge) : "";
+    }
+
+    syncShippingModeUI();
 
     const pkgDims =
       originalProduct.packageDimensions &&
@@ -5331,6 +5448,25 @@ async function(){
 
 
     /*==========================================
+        PRODUCT VIDEO (480P UPLOAD OR YOUTUBE)
+    ==========================================*/
+
+    const savedVideo = await productVideoController.resolveForSave(
+      async (videoFile) => {
+        const cleanVideoName = String(videoFile.name || "video.webm")
+          .replace(/[^a-zA-Z0-9._-]+/g, "-");
+        const videoRef = ref(
+          storage,
+          `products/videos/${Date.now()}-${Math.random().toString(36).substring(2, 8)}-${cleanVideoName}`
+        );
+        await uploadBytes(videoRef, videoFile);
+        return getDownloadURL(videoRef);
+      },
+      (msg) => showPopup(msg)
+    );
+
+
+    /*==========================================
         PAYMENT
     ==========================================*/
 
@@ -5409,13 +5545,17 @@ async function(){
         SHIPPING & PACKAGE DIMENSIONS
     ==========================================*/
 
+    const customDeliveryCharge = isFreeDelivery
+      ? 0
+      : (parseOptionalDeliveryCharge(deliveryChargeInput?.value) ?? 0);
+
     const productShipping = {
 
       type:
-        isFreeDelivery ? "free" : "shiprocket",
+        isFreeDelivery ? "free" : (isShiprocketIntegrated ? "shiprocket" : "custom"),
 
       amount:
-        0,
+        customDeliveryCharge,
 
       freeDelivery:
         isFreeDelivery
@@ -5483,6 +5623,9 @@ async function(){
         images:
           uploadedImages,
 
+        video:
+          savedVideo,
+
 
         variants: {
 
@@ -5493,6 +5636,10 @@ async function(){
         },
 
         freeDelivery: isFreeDelivery,
+
+        deliveryCharge: customDeliveryCharge,
+
+        shippingAmount: customDeliveryCharge,
 
         shipping:
           productShipping,

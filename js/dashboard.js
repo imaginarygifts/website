@@ -5,6 +5,7 @@ import {
   getDocs,
   ref,
   listAll,
+  listAllRecursive,
   getMetadata,
   deleteObject,
   getDownloadURL
@@ -485,58 +486,170 @@ function renderTopProducts(products, analyticsRows) {
   `;
 }
 
-/* ================= LEGACY CLEANUP COMPATIBILITY ================= */
+/* ================= STORAGE CLEANUP ================= */
+
+function formatStorageBytes(bytes) {
+  const n = Number(bytes || 0);
+  if (!Number.isFinite(n) || n <= 0) return "0 KB";
+  if (n < 1024) return `${n} B`;
+  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
+  return `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function setCleanupStatus(message, type = "info") {
+  const statusEl = document.getElementById("cleanupStatus");
+  if (!statusEl) return;
+  if (!message) {
+    statusEl.classList.add("hidden");
+    statusEl.textContent = "";
+    return;
+  }
+  statusEl.textContent = message;
+  statusEl.className = `cleanup-status${type === "error" ? " is-error" : type === "success" ? " is-success" : ""}`;
+}
+
+function updateCleanupStats() {
+  const statsEl = document.getElementById("cleanupStats");
+  if (!statsEl) return;
+  const totalBytes = cleanupFiles.reduce((sum, f) => sum + Number(f.size || 0), 0);
+  const olderCount = cleanupFiles.filter((f) => f.ageDays > 7).length;
+  statsEl.textContent = `${cleanupFiles.length} file${cleanupFiles.length === 1 ? "" : "s"} · ${formatStorageBytes(totalBytes)} used · ${olderCount} older than 7 days`;
+}
+
 async function loadCustomImages() {
   if (!cleanupList) return;
+  allSelected = false;
+  const selectAllBtn = document.getElementById("selectAllBtn");
+  if (selectAllBtn) selectAllBtn.innerText = "Select All";
+
+  cleanupList.innerHTML = `<div class="cleanup-empty">Loading stored customer uploads...</div>`;
   try {
     const folderRef = ref(storage, "custom-images/");
-    const res = await listAll(folderRef);
+    const items = await listAllRecursive(folderRef);
     cleanupFiles = [];
-    for (const item of res.items) {
-      const meta = await getMetadata(item);
+    for (const item of items) {
+      if (item.name === ".keep") continue;
       const url = await getDownloadURL(item);
-      const created = new Date(meta.timeCreated).getTime();
-      const ageDays = Math.floor((Date.now() - created) / (1000 * 60 * 60 * 24));
-      cleanupFiles.push({ ref: item, url, ageDays, name: item.name || item.path || "" });
+      const createdMs = normalizeTimestamp(item.timeCreated);
+      const ageDays = createdMs > 0
+        ? Math.max(0, Math.floor((Date.now() - createdMs) / (1000 * 60 * 60 * 24)))
+        : 0;
+      cleanupFiles.push({
+        ref: item,
+        url,
+        ageDays,
+        size: Number(item.size || 0),
+        name: item.name || item.fullPath || ""
+      });
     }
+    cleanupFiles.sort((a, b) => b.ageDays - a.ageDays);
+    updateCleanupStats();
     renderCleanupList();
   } catch (err) {
     console.error("Load images error:", err);
+    cleanupList.innerHTML = `<div class="cleanup-empty">Failed to load files: ${escapeHtml(err?.message || "Unknown error")}</div>`;
+    setCleanupStatus(err?.message || "Could not load storage files.", "error");
   }
 }
+
+window.refreshCleanupImages = function () {
+  setCleanupStatus("");
+  loadCustomImages();
+};
 
 function renderCleanupList() {
   if (!cleanupList) return;
   cleanupList.innerHTML = "";
+
+  if (!cleanupFiles.length) {
+    cleanupList.innerHTML = `<div class="cleanup-empty">No customer uploaded files found. Storage is clean!</div>`;
+    return;
+  }
+
   cleanupFiles.forEach((f) => {
     const card = document.createElement("div");
     card.className = "cleanup-card";
+    const path = f.ref.fullPath || f.ref.path || "";
+    const ageLabel = f.ageDays === 0 ? "Today" : `${f.ageDays} day${f.ageDays === 1 ? "" : "s"} old`;
     card.innerHTML = `
-      <input type="checkbox" class="cleanup-check" data-path="${escapeHtml(f.ref.fullPath || f.ref.path || "")}">
-      <img src="${escapeHtml(f.url)}">
-      <small>${f.ageDays} days old</small>
+      <input type="checkbox" class="cleanup-check" data-path="${escapeHtml(path)}">
+      <a href="${escapeHtml(f.url)}" target="_blank" rel="noopener">
+        <img src="${escapeHtml(f.url)}" alt="${escapeHtml(f.name)}" loading="lazy">
+      </a>
+      <small>${escapeHtml(ageLabel)} · ${escapeHtml(formatStorageBytes(f.size))}</small>
     `;
     cleanupList.appendChild(card);
   });
 }
 
 window.deleteSelectedImages = async function () {
-  const checks = document.querySelectorAll(".cleanup-check:checked");
-  if (!checks.length) return;
-  for (const c of checks) {
-    const fileRef = ref(storage, c.dataset.path);
-    await deleteObject(fileRef);
+  const checks = Array.from(document.querySelectorAll(".cleanup-check:checked"));
+  if (!checks.length) {
+    setCleanupStatus("Select one or more files first.", "info");
+    return;
   }
-  loadCustomImages();
+
+  const btn = document.getElementById("deleteSelectedBtn");
+  if (btn) btn.disabled = true;
+  setCleanupStatus(`Deleting ${checks.length} selected file(s)...`, "info");
+
+  let deleted = 0;
+  let failed = 0;
+  try {
+    for (const c of checks) {
+      const targetPath = c.dataset.path;
+      if (!targetPath) continue;
+      try {
+        await deleteObject(ref(storage, targetPath));
+        deleted++;
+      } catch (err) {
+        console.error("Delete cleanup file error:", targetPath, err);
+        failed++;
+      }
+    }
+    if (failed > 0) {
+      setCleanupStatus(`Deleted ${deleted} file(s), ${failed} failed.`, "error");
+    } else {
+      setCleanupStatus(`Deleted ${deleted} file${deleted === 1 ? "" : "s"} successfully.`, "success");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    await loadCustomImages();
+  }
 };
 
 window.deleteOlderThan7Days = async function () {
-  for (const f of cleanupFiles) {
-    if (f.ageDays > 7) {
-      await deleteObject(f.ref);
-    }
+  const oldFiles = cleanupFiles.filter((f) => f.ageDays > 7);
+  if (!oldFiles.length) {
+    setCleanupStatus("No files older than 7 days found.", "info");
+    return;
   }
-  loadCustomImages();
+
+  const btn = document.getElementById("deleteOldBtn");
+  if (btn) btn.disabled = true;
+  setCleanupStatus(`Deleting ${oldFiles.length} file(s) older than 7 days...`, "info");
+
+  let deleted = 0;
+  let failed = 0;
+  try {
+    for (const f of oldFiles) {
+      try {
+        await deleteObject(f.ref);
+        deleted++;
+      } catch (err) {
+        console.error("Delete old file error:", f.ref?.fullPath, err);
+        failed++;
+      }
+    }
+    if (failed > 0) {
+      setCleanupStatus(`Deleted ${deleted} old file(s), ${failed} failed.`, "error");
+    } else {
+      setCleanupStatus(`Cleaned up ${deleted} file${deleted === 1 ? "" : "s"} older than 7 days.`, "success");
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+    await loadCustomImages();
+  }
 };
 
 window.toggleSelectAll = function () {

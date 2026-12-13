@@ -26,19 +26,29 @@
 
 <section id="cleanupPanel" class="cleanup-panel">
 
-<h3>🧹 Storage Cleanup (Custom Images)</h3>
+<div class="cleanup-head">
+  <div>
+    <h3>🧹 Storage Cleanup (Customer Uploads)</h3>
+    <p id="cleanupStats" class="cleanup-stats">Loading stored files...</p>
+  </div>
+  <button type="button" class="btn-outline" onclick="refreshCleanupImages()">
+    ↻ Refresh
+  </button>
+</div>
+
+<div id="cleanupStatus" class="cleanup-status hidden" role="status" aria-live="polite"></div>
 
 <div class="cleanup-actions">
 
-<button class="btn-outline" onclick="deleteOlderThan7Days()">
-Delete > 7 Days
+<button type="button" class="btn-outline" onclick="deleteOlderThan7Days()" id="deleteOldBtn">
+Delete &gt; 7 Days
 </button>
 
-<button class="btn-danger" onclick="deleteSelectedImages()">
+<button type="button" class="btn-danger" onclick="deleteSelectedImages()" id="deleteSelectedBtn">
 Delete Selected
 </button>
 
-<button class="btn-outline" onclick="toggleSelectAll()" id="selectAllBtn">
+<button type="button" class="btn-outline" onclick="toggleSelectAll()" id="selectAllBtn">
 Select All
 </button>
 

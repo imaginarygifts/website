@@ -479,10 +479,25 @@ export async function runTransaction(_db, callback) {
    STORAGE REFERENCES
 ========================================== */
 
-export function ref(_storage, path) {
-  return {
-    path: String(path).replace(/^\/+/, "")
+export function ref(_storage, path, meta = null) {
+  const clean = String(path || "").replace(/^\/+/, "").replace(/\/{2,}/g, "/");
+  const trimmed = clean.replace(/\/+$/, "");
+  const parts = trimmed.split("/").filter(Boolean);
+  const name = parts.length ? parts[parts.length - 1] : "";
+
+  const obj = {
+    path: clean,
+    fullPath: clean,
+    name
   };
+
+  if (meta && typeof meta === "object") {
+    if (meta.size !== undefined) obj.size = Number(meta.size || 0);
+    if (meta.uploaded !== undefined) obj.timeCreated = meta.uploaded;
+    else if (meta.timeCreated !== undefined) obj.timeCreated = meta.timeCreated;
+  }
+
+  return obj;
 }
 
 /* ==========================================
@@ -491,14 +506,20 @@ export function ref(_storage, path) {
 
 export async function uploadBytes(reference, file) {
   const form = new FormData();
+  const key = String(reference?.fullPath || reference?.path || "").replace(/^\/+/, "");
 
-  form.append("key", reference.path);
+  form.append("key", key);
 
-  if (reference.path.startsWith("reviews/")) {
+  if (key.startsWith("reviews/")) {
     form.append("public", "true");
   }
 
-  form.append("file", file);
+  const fallbackName = key.split("/").filter(Boolean).pop() || "file";
+  if (file instanceof File) {
+    form.append("file", file, file.name || fallbackName);
+  } else {
+    form.append("file", file, fallbackName);
+  }
 
   const row = await request("/uploads", {
     method: "POST",
@@ -518,9 +539,10 @@ export async function uploadBytes(reference, file) {
 ========================================== */
 
 export async function getDownloadURL(reference) {
+  const key = String(reference?.fullPath || reference?.path || "").replace(/^\/+/, "");
   return (
     "/media/" +
-    reference.path
+    key
       .split("/")
       .map(encodeURIComponent)
       .join("/")
@@ -532,8 +554,9 @@ export async function getDownloadURL(reference) {
 ========================================== */
 
 export async function deleteObject(reference) {
+  const key = String(reference?.fullPath || reference?.path || "").replace(/^\/+/, "");
   return request(
-    "/uploads?key=" + encodeURIComponent(reference.path),
+    "/uploads?key=" + encodeURIComponent(key),
     {
       method: "DELETE"
     }
@@ -541,19 +564,68 @@ export async function deleteObject(reference) {
 }
 
 /* ==========================================
-   LIST R2 OBJECTS
+   LIST R2 OBJECTS (HIERARCHICAL FOLDERS + FILES)
 ========================================== */
 
 export async function listAll(reference) {
+  const rawBase = String(reference?.fullPath || reference?.path || "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+  const prefixWithSlash = rawBase ? rawBase + "/" : "";
+
   const rows = await request(
     "/uploads?prefix=" +
-    encodeURIComponent(reference.path)
+    encodeURIComponent(prefixWithSlash)
   );
 
+  const items = [];
+  const folderMap = new Map();
+
+  for (const row of Array.isArray(rows) ? rows : []) {
+    const key = String(row?.name || "").replace(/^\/+/, "");
+    if (!key) continue;
+
+    let relative = key;
+    if (prefixWithSlash && key.startsWith(prefixWithSlash)) {
+      relative = key.slice(prefixWithSlash.length);
+    }
+    if (!relative) continue;
+
+    const slashIndex = relative.indexOf("/");
+    if (slashIndex !== -1) {
+      const folderName = relative.slice(0, slashIndex);
+      if (folderName && !folderMap.has(folderName)) {
+        folderMap.set(folderName, ref(storage, prefixWithSlash + folderName));
+      }
+    } else {
+      items.push(ref(storage, key, row));
+    }
+  }
+
   return {
-    items: rows.map(item => ref(storage, item.name)),
-    prefixes: []
+    items,
+    prefixes: Array.from(folderMap.values())
   };
+}
+
+/* ==========================================
+   LIST ALL R2 OBJECTS RECURSIVELY (FLAT)
+========================================== */
+
+export async function listAllRecursive(reference) {
+  const rawBase = String(reference?.fullPath || reference?.path || "")
+    .replace(/^\/+/, "")
+    .replace(/\/+$/, "");
+  const prefixWithSlash = rawBase ? rawBase + "/" : "";
+
+  const rows = await request(
+    "/uploads?prefix=" +
+    encodeURIComponent(prefixWithSlash)
+  );
+
+  return (Array.isArray(rows) ? rows : [])
+    .filter(row => row && row.name)
+    .map(row => ref(storage, row.name, row));
 }
 
 /* ==========================================
@@ -561,7 +633,15 @@ export async function listAll(reference) {
 ========================================== */
 
 export async function getMetadata(reference) {
-  const path = reference.path;
+  const path = String(reference?.fullPath || reference?.path || "").replace(/^\/+/, "");
+
+  if (reference && reference.timeCreated !== undefined && reference.size !== undefined) {
+    return {
+      fullPath: path,
+      size: Number(reference.size || 0),
+      timeCreated: reference.timeCreated
+    };
+  }
 
   const lastSlash = path.lastIndexOf("/");
 

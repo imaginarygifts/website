@@ -1112,14 +1112,58 @@ function getOrderShippingQuoteKey(pin, params) {
     return `${String(pin || "").replace(/\D/g, "")}:${params.cod}:${params.weight}:${params.length}x${params.breadth}x${params.height}`;
 }
 
-function getLiveShippingDisplayText(amountValue) {
-    if (!integrationStatus.shiprocket) {
-        return "FREE";
+function parseNonNegativeShippingNumber(value) {
+    if (value === null || value === undefined || value === "") return null;
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0) return null;
+    return Math.round(n * 100) / 100;
+}
+
+function getItemCustomDeliveryCharge(item) {
+    if (!item) return 0;
+    const prod = item.product || {};
+    const rawSize = item.size || null;
+    const sizeName = String(
+        typeof rawSize === "object"
+            ? (rawSize?.name ?? rawSize?.value ?? rawSize?.label ?? "")
+            : (rawSize ?? "")
+    ).trim().toLowerCase();
+
+    const matchedSize = sizeName && Array.isArray(prod?.variants?.sizes)
+        ? prod.variants.sizes.find(
+            s => String(s?.name || "").trim().toLowerCase() === sizeName
+        ) || null
+        : null;
+
+    const sizeObj = (rawSize && typeof rawSize === "object" ? rawSize : null) || matchedSize || null;
+    const sizeCharge = parseNonNegativeShippingNumber(
+        sizeObj?.deliveryCharge ?? matchedSize?.deliveryCharge
+    );
+    if (sizeCharge !== null) {
+        return sizeCharge;
     }
-    const params = getOrderShiprocketRequestParams();
+
+    if (isProductFreeDelivery(prod)) {
+        return 0;
+    }
+
+    const prodCharge = parseNonNegativeShippingNumber(
+        prod?.deliveryCharge ?? prod?.shipping?.amount ?? prod?.shippingAmount
+    );
+    return prodCharge !== null ? prodCharge : 0;
+}
+
+function getLiveShippingDisplayText(amountValue) {
     if (calculateFreeShipping()) {
         return "FREE";
     }
+    if (!integrationStatus.shiprocket) {
+        if (Number(amountValue || 0) <= 0) {
+            return "FREE";
+        }
+        return "₹" + formatMoney(amountValue);
+    }
+    const params = getOrderShiprocketRequestParams();
     if (!params.hasNonFree) {
         return "FREE";
     }
@@ -1286,6 +1330,19 @@ async function fetchLiveShippingQuote({ force = false, silent = false } = {}) {
 ====================================================== */
 
 function calculateOriginalShipping() {
+    if (!integrationStatus.shiprocket) {
+        let totalCustomShipping = 0;
+        orderItems.forEach(item => {
+            const qty = Math.max(1, Number(item.quantity || 1));
+            const unitCharge = getItemCustomDeliveryCharge(item);
+            const itemCharge = Math.round(unitCharge * qty * 100) / 100;
+            item.originalShipping = itemCharge;
+            totalCustomShipping += itemCharge;
+        });
+        originalShipping = Math.max(0, Math.round(totalCustomShipping * 100) / 100);
+        return;
+    }
+
     const params = getOrderShiprocketRequestParams();
 
     if (!params.hasNonFree || !liveShippingQuote.fetched) {
@@ -2534,9 +2591,13 @@ function renderSummary() {
 
                     Delivery:
                     ${
-                        isProductFreeDelivery(product)
-                            ? "FREE"
-                            : "Shiprocket (by pincode)"
+                        integrationStatus.shiprocket
+                            ? (isProductFreeDelivery(product) ? "FREE" : "Shiprocket (by pincode)")
+                            : (() => {
+                                const unitDelivery = getItemCustomDeliveryCharge(item);
+                                const lineDelivery = Math.round(unitDelivery * Math.max(1, Number(item.quantity || 1)) * 100) / 100;
+                                return lineDelivery <= 0 ? "FREE" : "₹" + formatMoney(lineDelivery);
+                            })()
                     }
 
                 </div>

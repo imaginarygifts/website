@@ -720,9 +720,11 @@ async function loadAdminProducts(){
 
 function populateProductDropdown(filterText = "", selectedId = ""){
 
-    const select = $("productSelect");
-    if(!select) return;
+    const grid = $("productPickerGrid");
+    const meta = $("productPickerMeta");
+    if(!grid) return;
 
+    const activeId = String(selectedId || $("productId")?.value || "").trim();
     const q = String(filterText || "").trim().toLowerCase();
     const filtered = q
         ? allProducts.filter(p =>
@@ -731,32 +733,68 @@ function populateProductDropdown(filterText = "", selectedId = ""){
         )
         : allProducts;
 
-    select.innerHTML = "";
+    if(meta){
+        if(!allProducts.length){
+            meta.textContent = "No products available";
+        } else if(q){
+            meta.textContent = `Showing ${filtered.length} of ${allProducts.length} products`;
+        } else {
+            meta.textContent = `${allProducts.length} products — click a card to select`;
+        }
+    }
 
-    const emptyOpt = document.createElement("option");
-    emptyOpt.value = "";
-    emptyOpt.textContent = "-- Select Product (Optional) --";
-    select.appendChild(emptyOpt);
+    if(!filtered.length){
+        grid.innerHTML = `<div class="admin-product-picker-empty">${
+            allProducts.length
+                ? `No products match "${escapeHtml(filterText.trim())}".`
+                : "No products found."
+        }</div>`;
+        return;
+    }
+
+    grid.innerHTML = "";
 
     filtered.forEach(p => {
-        const opt = document.createElement("option");
-        opt.value = p.id;
-        const priceTxt = p.salePrice > 0 ? ` — ₹${p.salePrice.toLocaleString("en-IN")}` : "";
-        opt.textContent = `${p.name}${priceTxt}`;
-        if(selectedId && p.id === selectedId){
-            opt.selected = true;
-        }
-        select.appendChild(opt);
-    });
+        const isSelected = Boolean(activeId && p.id === activeId);
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `admin-product-pick-card${isSelected ? " selected" : ""}`;
+        card.setAttribute("role", "option");
+        card.setAttribute("aria-selected", isSelected ? "true" : "false");
 
-    if(selectedId && !filtered.some(p => p.id === selectedId)){
-        const fallbackName = $("productName")?.value || selectedId;
-        const opt = document.createElement("option");
-        opt.value = selectedId;
-        opt.textContent = fallbackName;
-        opt.selected = true;
-        select.appendChild(opt);
-    }
+        const hasOld = p.basePrice > p.salePrice && p.salePrice > 0;
+        const priceHtml = p.salePrice > 0
+            ? `<span class="appc-price">₹${p.salePrice.toLocaleString("en-IN")}</span>${hasOld ? `<span class="appc-old">₹${p.basePrice.toLocaleString("en-IN")}</span>` : ""}`
+            : "";
+
+        card.innerHTML = `
+            <div class="appc-thumb">
+                ${p.image
+                    ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy">`
+                    : `<div class="appc-thumb-empty"><i class="fa-solid fa-image"></i></div>`
+                }
+                ${isSelected ? `<span class="appc-check"><i class="fa-solid fa-check"></i></span>` : ""}
+            </div>
+            <div class="appc-body">
+                <div class="appc-name">${escapeHtml(p.name)}</div>
+                ${priceHtml ? `<div class="appc-prices">${priceHtml}</div>` : ""}
+            </div>
+        `;
+
+        card.addEventListener("click", () => {
+            if(isSelected){
+                setSelectedAdminProduct(null);
+            } else {
+                setSelectedAdminProduct(p);
+            }
+            populateProductDropdown(
+                $("productSearchInput")?.value || "",
+                $("productId")?.value || ""
+            );
+        });
+
+        grid.appendChild(card);
+    });
 
 }
 
@@ -769,13 +807,11 @@ function setSelectedAdminProduct(product){
     const previewImg = $("adminSelectedProductImg");
     const previewName = $("adminSelectedProductName");
     const previewPrice = $("adminSelectedProductPrice");
-    const select = $("productSelect");
 
     if(!product || (!product.id && !product.name)){
         if(idInput) idInput.value = "";
         if(nameInput) nameInput.value = "";
         if(imageInput) imageInput.value = "";
-        if(select) select.value = "";
         previewBox?.classList.add("hidden");
         return;
     }
@@ -793,7 +829,6 @@ function setSelectedAdminProduct(product){
     if(idInput) idInput.value = finalId;
     if(nameInput) nameInput.value = finalName;
     if(imageInput) imageInput.value = finalImage;
-    if(select && finalId) select.value = finalId;
 
     if(previewImg){
         if(finalImage){
@@ -3007,22 +3042,6 @@ $("productSearchInput")
             populateProductDropdown(
                 event.target.value,
                 $("productId")?.value || ""
-            );
-        }
-    );
-
-$("productSelect")
-    ?.addEventListener(
-        "change",
-        event => {
-            const chosenId = event.target.value;
-            if(!chosenId){
-                setSelectedAdminProduct(null);
-                return;
-            }
-            const prod = productsById.get(chosenId);
-            setSelectedAdminProduct(
-                prod || { id: chosenId, name: chosenId, image: "" }
             );
         }
     );

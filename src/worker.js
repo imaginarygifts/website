@@ -44,6 +44,7 @@ const STORAGE_PUBLIC_PREFIXES = [
   "reviews/product-images/",
   "homepage/",
   "settings/",
+  "seo/",
   "blogs/admin-media/",
   "blogs/customer-media/"
 ];
@@ -53,6 +54,7 @@ const STORAGE_ADMIN_WRITE_PREFIXES = [
   "products/",
   "homepage/",
   "settings/",
+  "seo/",
   "blogs/admin-media/"
 ];
 
@@ -1151,18 +1153,28 @@ async function upload(request, env, url) {
       return json({ error: "Storage listing not allowed." }, 403);
     }
 
-    const listed = await env.BUCKET.list({
-      prefix,
-      limit: 500
-    });
+    const allObjects = [];
+    let cursor = undefined;
+    for (let page = 0; page < 10; page++) {
+      const listed = await env.BUCKET.list({
+        prefix,
+        limit: 500,
+        ...(cursor ? { cursor } : {})
+      });
+      for (const object of listed.objects || []) {
+        allObjects.push({
+          name: object.key,
+          size: object.size,
+          uploaded: object.uploaded
+        });
+      }
+      if (!listed.truncated || !listed.cursor) {
+        break;
+      }
+      cursor = listed.cursor;
+    }
 
-    return json(
-      listed.objects.map(object => ({
-        name: object.key,
-        size: object.size,
-        uploaded: object.uploaded
-      }))
-    );
+    return json(allObjects);
   }
 
   if (request.method === "POST") {
@@ -1250,7 +1262,8 @@ async function upload(request, env, url) {
       admin &&
       !adminWrite &&
       !customerCustomImage &&
-      !isReviewImageKey(key)
+      !isReviewImageKey(key) &&
+      !isCustomerBlogMediaKey(key)
     ) {
       return json({ error: "Delete not allowed." }, 403);
     }
@@ -1538,7 +1551,36 @@ export default {
         return new Response("Method not allowed.", { status: 405 });
       }
 
-      const object = await env.BUCKET.get(key);
+      const rangeHeader = request.headers.get("range");
+      let object = null;
+      let status = 200;
+      let contentRange = "";
+
+      if (rangeHeader && /^bytes=\d*-\d*$/i.test(rangeHeader.trim())) {
+        const headObj = await env.BUCKET.head(key);
+        if (!headObj) {
+          return new Response("Not found.", { status: 404 });
+        }
+        const totalSize = Number(headObj.size || 0);
+        const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+        const start = match[1] ? Number(match[1]) : 0;
+        const end = match[2]
+          ? Math.min(Number(match[2]), totalSize - 1)
+          : Math.max(0, totalSize - 1);
+
+        if (totalSize > 0 && start <= end && start < totalSize) {
+          const length = end - start + 1;
+          object = await env.BUCKET.get(key, {
+            range: { offset: start, length }
+          });
+          status = 206;
+          contentRange = `bytes ${start}-${end}/${totalSize}`;
+        }
+      }
+
+      if (!object) {
+        object = await env.BUCKET.get(key);
+      }
 
       if (!object) {
         return new Response("Not found.", { status: 404 });
@@ -1546,11 +1588,12 @@ export default {
 
       const headers = new Headers({
         "cache-control": "public, max-age=3600",
-        "x-content-type-options": "nosniff"
+        "x-content-type-options": "nosniff",
+        "accept-ranges": "bytes"
       });
 
       const storedCt = String(object.httpMetadata?.contentType || "").trim();
-      const inferredCt = inferImageMimeFromUrl(key);
+      const inferredCt = inferMediaMimeFromUrl(key);
       if (storedCt && storedCt.toLowerCase() !== "application/octet-stream") {
         headers.set("content-type", storedCt);
       } else if (inferredCt) {
@@ -1559,7 +1602,13 @@ export default {
         headers.set("content-type", storedCt);
       }
 
-      if (typeof object.size === "number" && object.size >= 0) {
+      if (contentRange) {
+        headers.set("content-range", contentRange);
+        const rangeLen = object.range?.length;
+        if (typeof rangeLen === "number" && rangeLen >= 0) {
+          headers.set("content-length", String(rangeLen));
+        }
+      } else if (typeof object.size === "number" && object.size >= 0) {
         headers.set("content-length", String(object.size));
       }
 
@@ -1571,10 +1620,10 @@ export default {
       }
 
       if (request.method === "HEAD") {
-        return new Response(null, { headers });
+        return new Response(null, { status, headers });
       }
 
-      return new Response(object.body, { headers });
+      return new Response(object.body, { status, headers });
     }
 
     /* AUTHENTICATION */
@@ -2726,6 +2775,18 @@ function inferImageMimeFromUrl(rawUrl) {
   if (/\.webp$/i.test(clean)) return "image/webp";
   if (/\.gif$/i.test(clean)) return "image/gif";
   if (/\.avif$/i.test(clean)) return "image/avif";
+  if (/\.svg$/i.test(clean)) return "image/svg+xml";
+  return "";
+}
+
+function inferMediaMimeFromUrl(rawUrl) {
+  const imgMime = inferImageMimeFromUrl(rawUrl);
+  if (imgMime) return imgMime;
+  const clean = String(rawUrl || "").split("?")[0].split("#")[0].toLowerCase();
+  if (/\.mp4$/i.test(clean) || /\.m4v$/i.test(clean)) return "video/mp4";
+  if (/\.webm$/i.test(clean)) return "video/webm";
+  if (/\.mov$/i.test(clean)) return "video/quicktime";
+  if (/\.ogv$/i.test(clean)) return "video/ogg";
   return "";
 }
 
