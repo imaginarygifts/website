@@ -1098,10 +1098,7 @@ async function loadProduct() {
             ?
             product.images
             :
-            []
-        );
-
-        renderProductVideo(
+            [],
             product.video || null
         );
 
@@ -2388,22 +2385,9 @@ function(pid) {
    PRODUCT SLIDER
 ================================================== */
 
-function renderProductVideo(
-    videoData
-) {
-
-    const container =
-        document.getElementById(
-            "productVideoSection"
-        );
-
-    if (!container) return;
-
-    container.innerHTML = "";
-
+function normalizeSliderVideo(videoData) {
     if (!videoData || (!videoData.url && !videoData.videoId)) {
-        container.classList.add("hidden");
-        return;
+        return null;
     }
 
     const isYoutube =
@@ -2411,22 +2395,11 @@ function renderProductVideo(
         Boolean(videoData.videoId) ||
         /(?:youtube\.com|youtu\.be)/i.test(String(videoData.url || ""));
 
-    const heading = document.createElement("div");
-    heading.className = "product-video-heading";
-    heading.innerHTML = `<i class="fa-solid fa-circle-play"></i><span>Product Video</span>`;
-
-    const stage = document.createElement("div");
-    stage.className = "product-video-stage";
-
     if (isYoutube) {
         const parsed = parseYouTubeVideoUrl(
             videoData.url || (videoData.videoId ? `https://www.youtube.com/watch?v=${videoData.videoId}` : "")
         );
-
-        if (!parsed) {
-            container.classList.add("hidden");
-            return;
-        }
+        if (!parsed) return null;
 
         const savedW = Number(videoData.width || 0);
         const savedH = Number(videoData.height || 0);
@@ -2434,78 +2407,43 @@ function renderProductVideo(
             (savedW > 0 && savedH > 0 ? savedW / savedH : parsed.aspectRatio);
         const aspectW = savedW > 0 ? savedW : (aspectRatio < 1 ? 9 : 16);
         const aspectH = savedH > 0 ? savedH : (aspectRatio < 1 ? 16 : 9);
+        const embedSep = parsed.embedUrl.includes("?") ? "&" : "?";
 
-        const frame = document.createElement("div");
-        frame.className = "product-video-frame";
-        frame.style.aspectRatio = `${aspectW} / ${aspectH}`;
-        if (aspectRatio < 1) {
-            frame.style.maxWidth = `min(100%, calc(72vh * ${aspectRatio.toFixed(4)}))`;
-        }
+        return {
+            type: "video",
+            videoType: "youtube",
+            videoId: parsed.videoId,
+            embedUrl: `${parsed.embedUrl}${embedSep}enablejsapi=1`,
+            posterUrl: `https://i.ytimg.com/vi/${parsed.videoId}/hqdefault.jpg`,
+            width: aspectW,
+            height: aspectH,
+            aspectRatio
+        };
+    }
 
-        const iframe = document.createElement("iframe");
-        iframe.src = parsed.embedUrl;
-        iframe.title = `${product?.name || "Product"} Video`;
-        iframe.loading = "lazy";
-        iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
-        iframe.allowFullscreen = true;
-
-        frame.appendChild(iframe);
-        stage.appendChild(frame);
-    } else if (videoData.url) {
+    if (videoData.url) {
         const savedW = Number(videoData.width || 0);
         const savedH = Number(videoData.height || 0);
         const savedRatio = Number(videoData.aspectRatio || 0) ||
             (savedW > 0 && savedH > 0 ? savedW / savedH : 0);
 
-        const frame = document.createElement("div");
-        frame.className = "product-video-frame is-native";
-
-        const applyRatio = (w, h) => {
-            if (w > 0 && h > 0) {
-                const ratio = w / h;
-                frame.style.aspectRatio = `${w} / ${h}`;
-                frame.style.maxWidth = ratio < 1
-                    ? `min(100%, calc(72vh * ${ratio.toFixed(4)}))`
-                    : "100%";
-            }
+        return {
+            type: "video",
+            videoType: "upload",
+            url: videoData.url,
+            width: savedW,
+            height: savedH,
+            aspectRatio: savedRatio
         };
-
-        if (savedW > 0 && savedH > 0) {
-            applyRatio(savedW, savedH);
-        } else if (savedRatio > 0) {
-            applyRatio(Math.round(savedRatio * 1000), 1000);
-        }
-
-        const videoEl = document.createElement("video");
-        videoEl.className = "product-video-player";
-        videoEl.src = videoData.url;
-        videoEl.controls = true;
-        videoEl.playsInline = true;
-        videoEl.preload = "metadata";
-        videoEl.setAttribute("controlsList", "nodownload");
-
-        videoEl.addEventListener("loadedmetadata", () => {
-            if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
-                applyRatio(videoEl.videoWidth, videoEl.videoHeight);
-            }
-        });
-
-        frame.appendChild(videoEl);
-        stage.appendChild(frame);
-    } else {
-        container.classList.add("hidden");
-        return;
     }
 
-    container.appendChild(heading);
-    container.appendChild(stage);
-    container.classList.remove("hidden");
-
+    return null;
 }
 
 
 function renderSlider(
-    images
+    images,
+    videoData = null
 ) {
 
     const slider =
@@ -2547,6 +2485,7 @@ function renderSlider(
 
     slider.innerHTML =
         "";
+    slider.style.height = "";
 
 
     dotsBox.innerHTML =
@@ -2556,11 +2495,25 @@ function renderSlider(
         thumbsBox.innerHTML = "";
     }
 
+    const cleanImages = Array.isArray(images)
+        ? images.filter(Boolean)
+        : [];
+    const normalizedVideo = normalizeSliderVideo(videoData);
 
-    if (
-        !images ||
-        !images.length
-    ) {
+    const slides = [];
+    if (cleanImages.length > 0) {
+        slides.push({ type: "image", src: cleanImages[0] });
+    }
+    if (normalizedVideo) {
+        slides.push(normalizedVideo);
+    }
+    if (cleanImages.length > 1) {
+        cleanImages.slice(1).forEach(src => {
+            slides.push({ type: "image", src });
+        });
+    }
+
+    if (!slides.length) {
 
         if (prevBtn) prevBtn.hidden = true;
         if (nextBtn) nextBtn.hidden = true;
@@ -2570,9 +2523,49 @@ function renderSlider(
     }
 
     let currentIndex = 0;
+    const slideElements = [];
+    let activeVideoEl = null;
+    let activeYoutubeIframe = null;
+    let videoSlideIndex = -1;
+
+    const pauseVideoMedia = () => {
+        if (activeVideoEl && !activeVideoEl.paused) {
+            try {
+                activeVideoEl.pause();
+            } catch {
+                // ignore
+            }
+        }
+        if (activeYoutubeIframe && activeYoutubeIframe.contentWindow) {
+            try {
+                activeYoutubeIframe.contentWindow.postMessage(
+                    JSON.stringify({ event: "command", func: "pauseVideo", args: "" }),
+                    "*"
+                );
+            } catch {
+                // ignore
+            }
+        }
+    };
+
+    const syncSliderHeight = () => {
+        const activeSlide = slideElements[currentIndex];
+        if (!activeSlide) return;
+        const measured = activeSlide.offsetHeight;
+        if (measured > 0) {
+            slider.style.height = `${measured}px`;
+        }
+    };
 
     const updateActiveIndicators = (idx) => {
-        currentIndex = Math.max(0, Math.min(images.length - 1, idx));
+        const nextIndex = Math.max(0, Math.min(slides.length - 1, idx));
+        const changed = nextIndex !== currentIndex;
+
+        if (changed && currentIndex === videoSlideIndex) {
+            pauseVideoMedia();
+        }
+
+        currentIndex = nextIndex;
 
         [...dotsBox.children].forEach((dot, index) => {
             dot.classList.toggle("active", index === currentIndex);
@@ -2583,11 +2576,13 @@ function renderSlider(
                 thumb.classList.toggle("active", index === currentIndex);
             });
         }
+
+        syncSliderHeight();
     };
 
     const goToSlide = (idx) => {
         const clamped =
-            ((idx % images.length) + images.length) % images.length;
+            ((idx % slides.length) + slides.length) % slides.length;
 
         slider.scrollTo({
             left: clamped * slider.clientWidth,
@@ -2598,31 +2593,122 @@ function renderSlider(
     };
 
 
-    images.forEach(
-        (img, index) => {
+    slides.forEach(
+        (slide, index) => {
 
-            const image =
-                document.createElement(
-                    "img"
+            const slideWrap = document.createElement("div");
+
+            if (slide.type === "video") {
+                videoSlideIndex = index;
+                slideWrap.className = "slider-slide is-video";
+
+                const videoBox = document.createElement("div");
+                videoBox.className = "slider-video-box";
+
+                const applyVideoRatio = (w, h) => {
+                    if (w > 0 && h > 0) {
+                        const ratio = w / h;
+                        videoBox.style.aspectRatio = `${w} / ${h}`;
+                        const isDesktop = window.innerWidth >= 900;
+                        const maxH = isDesktop ? "540px" : "74vh";
+                        videoBox.style.maxHeight = maxH;
+                        if (ratio < 1) {
+                            videoBox.style.maxWidth = `min(100%, calc(${maxH} * ${ratio.toFixed(4)}))`;
+                        } else {
+                            videoBox.style.maxWidth = "100%";
+                        }
+                        if (currentIndex === index) {
+                            requestAnimationFrame(syncSliderHeight);
+                        }
+                    }
+                };
+
+                if (slide.videoType === "youtube") {
+                    applyVideoRatio(slide.width, slide.height);
+
+                    const iframe = document.createElement("iframe");
+                    iframe.className = "slider-video-iframe";
+                    iframe.src = slide.embedUrl;
+                    iframe.title = `${product?.name || "Product"} Video`;
+                    iframe.loading = "lazy";
+                    iframe.allow = "accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share";
+                    iframe.allowFullscreen = true;
+
+                    activeYoutubeIframe = iframe;
+                    videoBox.appendChild(iframe);
+                } else {
+                    videoBox.classList.add("is-native");
+                    if (slide.width > 0 && slide.height > 0) {
+                        applyVideoRatio(slide.width, slide.height);
+                    } else if (slide.aspectRatio > 0) {
+                        applyVideoRatio(Math.round(slide.aspectRatio * 1000), 1000);
+                    }
+
+                    const videoEl = document.createElement("video");
+                    videoEl.className = "slider-video-player";
+                    videoEl.src = slide.url;
+                    videoEl.controls = true;
+                    videoEl.playsInline = true;
+                    videoEl.preload = "metadata";
+                    videoEl.setAttribute("controlsList", "nodownload");
+                    if (cleanImages[0]) {
+                        videoEl.poster = cleanImages[0];
+                    }
+
+                    videoEl.addEventListener("loadedmetadata", () => {
+                        if (videoEl.videoWidth > 0 && videoEl.videoHeight > 0) {
+                            slide.width = videoEl.videoWidth;
+                            slide.height = videoEl.videoHeight;
+                            slide.aspectRatio = videoEl.videoWidth / videoEl.videoHeight;
+                            applyVideoRatio(videoEl.videoWidth, videoEl.videoHeight);
+                        }
+                    });
+
+                    activeVideoEl = videoEl;
+                    videoBox.appendChild(videoEl);
+                }
+
+                slideWrap.dataset.videoRatioW = String(slide.width || "");
+                slideWrap.dataset.videoRatioH = String(slide.height || "");
+                slideWrap.appendChild(videoBox);
+                slideWrap._applyVideoRatio = () => {
+                    if (slide.width > 0 && slide.height > 0) {
+                        applyVideoRatio(slide.width, slide.height);
+                    } else if (slide.aspectRatio > 0) {
+                        applyVideoRatio(Math.round(slide.aspectRatio * 1000), 1000);
+                    }
+                };
+            } else {
+                slideWrap.className = "slider-slide is-image";
+
+                const image =
+                    document.createElement(
+                        "img"
+                    );
+
+                image.src =
+                    slide.src;
+
+                image.alt =
+                    product?.name ||
+                    "Product";
+
+                image.loading =
+                    index === 0 ? "eager" : "lazy";
+
+                image.addEventListener("load", () => {
+                    if (currentIndex === index) {
+                        syncSliderHeight();
+                    }
+                });
+
+                slideWrap.appendChild(
+                    image
                 );
+            }
 
-
-            image.src =
-                img;
-
-
-            image.alt =
-                product?.name ||
-                "Product";
-
-
-            image.loading =
-                index === 0 ? "eager" : "lazy";
-
-
-            slider.appendChild(
-                image
-            );
+            slider.appendChild(slideWrap);
+            slideElements.push(slideWrap);
 
 
             const dot =
@@ -2630,6 +2716,12 @@ function renderSlider(
                     "span"
                 );
 
+            if (slide.type === "video") {
+                dot.classList.add("dot-video");
+                dot.setAttribute("title", "Product Video");
+                dot.setAttribute("aria-label", "Watch product video");
+                dot.innerHTML = `<i class="fa-solid fa-play"></i>`;
+            }
 
             if (
                 index === 0
@@ -2648,23 +2740,38 @@ function renderSlider(
                 dot
             );
 
-            if (thumbsBox && images.length > 1) {
+            if (thumbsBox && slides.length > 1) {
 
                 const thumbBtn = document.createElement("button");
                 thumbBtn.type = "button";
                 thumbBtn.className =
-                    index === 0 ? "slider-thumb active" : "slider-thumb";
+                    `${index === 0 ? "slider-thumb active" : "slider-thumb"}${slide.type === "video" ? " is-video" : ""}`;
                 thumbBtn.setAttribute(
                     "aria-label",
-                    `View image ${index + 1}`
+                    slide.type === "video" ? "Watch product video" : `View image ${index + 1}`
                 );
 
-                const thumbImg = document.createElement("img");
-                thumbImg.src = img;
-                thumbImg.alt = `${product?.name || "Product"} thumbnail ${index + 1}`;
-                thumbImg.loading = "lazy";
+                if (slide.type === "video") {
+                    const thumbSrc = slide.posterUrl || cleanImages[0] || "";
+                    if (thumbSrc) {
+                        const thumbImg = document.createElement("img");
+                        thumbImg.src = thumbSrc;
+                        thumbImg.alt = `${product?.name || "Product"} video`;
+                        thumbImg.loading = "lazy";
+                        thumbBtn.appendChild(thumbImg);
+                    }
+                    const badge = document.createElement("span");
+                    badge.className = "slider-thumb-play";
+                    badge.innerHTML = `<i class="fa-solid fa-play"></i>`;
+                    thumbBtn.appendChild(badge);
+                } else {
+                    const thumbImg = document.createElement("img");
+                    thumbImg.src = slide.src;
+                    thumbImg.alt = `${product?.name || "Product"} thumbnail ${index + 1}`;
+                    thumbImg.loading = "lazy";
+                    thumbBtn.appendChild(thumbImg);
+                }
 
-                thumbBtn.appendChild(thumbImg);
                 thumbBtn.onclick = () => goToSlide(index);
 
                 thumbsBox.appendChild(thumbBtn);
@@ -2674,7 +2781,7 @@ function renderSlider(
         }
     );
 
-    const hasMultiple = images.length > 1;
+    const hasMultiple = slides.length > 1;
 
     if (prevBtn) {
         prevBtn.hidden = !hasMultiple;
@@ -2708,6 +2815,19 @@ function renderSlider(
         updateActiveIndicators(i);
 
     };
+
+    if (slider._resizeHandler) {
+        window.removeEventListener("resize", slider._resizeHandler);
+    }
+    slider._resizeHandler = () => {
+        if (videoSlideIndex >= 0 && slideElements[videoSlideIndex]?._applyVideoRatio) {
+            slideElements[videoSlideIndex]._applyVideoRatio();
+        }
+        syncSliderHeight();
+    };
+    window.addEventListener("resize", slider._resizeHandler);
+
+    requestAnimationFrame(syncSliderHeight);
 
 }
 
