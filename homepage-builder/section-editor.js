@@ -1636,45 +1636,58 @@ function addVideoProductPicker(
     field.className = "editor-field video-product-picker";
 
     field.innerHTML = `
-        <label>Linked Product Card (Optional)</label>
+        <label>Select Product (Optional)</label>
         <div class="video-linked-preview ${video.productId ? "" : "hidden"}"></div>
-        <div class="video-product-search-wrap">
-            <i class="fa-solid fa-magnifying-glass"></i>
+        <div class="video-product-picker-box">
             <input
                 type="search"
                 class="video-product-search"
-                placeholder="Search products by name..."
+                placeholder="Search product..."
                 autocomplete="off"
             >
+            <div class="video-product-dropdown hidden" role="listbox" aria-label="Select product to link"></div>
         </div>
-        <div class="video-product-meta">Loading products...</div>
-        <div class="video-product-grid" role="listbox" aria-label="Select product to link"></div>
     `;
 
     parent.appendChild(field);
 
     const previewBox = field.querySelector(".video-linked-preview");
+    const pickerBox = field.querySelector(".video-product-picker-box");
     const searchInput = field.querySelector(".video-product-search");
-    const metaEl = field.querySelector(".video-product-meta");
-    const gridEl = field.querySelector(".video-product-grid");
+    const dropdownEl = field.querySelector(".video-product-dropdown");
 
     let allProducts = [];
     let isLoaded = false;
 
-    function clearLinkedProduct(){
+    function hideDropdown(){
+        dropdownEl.classList.add("hidden");
+    }
+
+    function openDropdown(){
+        renderProductRows(searchInput.value);
+        dropdownEl.classList.remove("hidden");
+    }
+
+    function clearLinkedProduct(shouldFocus = false){
         video.productId = "";
         video.productName = "";
         video.productImage = "";
         video.productPrice = 0;
         video.productOldPrice = 0;
+        searchInput.value = "";
         renderPreview();
-        renderProductCards(searchInput.value);
         onChange();
+        if(shouldFocus){
+            searchInput.focus();
+            openDropdown();
+        } else {
+            hideDropdown();
+        }
     }
 
     function selectProduct(prod){
         if(!prod){
-            clearLinkedProduct();
+            clearLinkedProduct(false);
             return;
         }
         video.productId = prod.id;
@@ -1682,8 +1695,9 @@ function addVideoProductPicker(
         video.productImage = prod.image || "";
         video.productPrice = Number(prod.salePrice || 0);
         video.productOldPrice = prod.basePrice > prod.salePrice ? Number(prod.basePrice) : 0;
+        searchInput.value = prod.name;
         renderPreview();
-        renderProductCards(searchInput.value);
+        hideDropdown();
         onChange();
     }
 
@@ -1708,13 +1722,14 @@ function addVideoProductPicker(
             <button type="button" class="video-linked-clear" title="Unlink product">&times;</button>
         `;
 
-        previewBox.querySelector(".video-linked-clear")?.addEventListener("click", clearLinkedProduct);
+        previewBox.querySelector(".video-linked-clear")?.addEventListener("click", () => {
+            clearLinkedProduct(true);
+        });
     }
 
-    function renderProductCards(filterText = ""){
+    function renderProductRows(filterText = ""){
         if(!isLoaded){
-            metaEl.textContent = "Loading products...";
-            gridEl.innerHTML = `<div class="video-product-empty">Loading products...</div>`;
+            dropdownEl.innerHTML = `<div class="video-product-empty">Loading products...</div>`;
             return;
         }
 
@@ -1727,67 +1742,87 @@ function addVideoProductPicker(
             : allProducts;
 
         if(!allProducts.length){
-            metaEl.textContent = "0 products available";
-            gridEl.innerHTML = `<div class="video-product-empty">No products found in store.</div>`;
+            dropdownEl.innerHTML = `<div class="video-product-empty">No products found in store.</div>`;
             return;
         }
-
-        metaEl.textContent = q
-            ? `Showing ${filtered.length} of ${allProducts.length} products`
-            : `${allProducts.length} products — click a card to link`;
 
         if(!filtered.length){
-            gridEl.innerHTML = `<div class="video-product-empty">No products match "${escapeHtml(filterText.trim())}".</div>`;
+            dropdownEl.innerHTML = `<div class="video-product-empty">No products match "${escapeHtml(filterText.trim())}".</div>`;
             return;
         }
 
-        gridEl.innerHTML = "";
+        dropdownEl.innerHTML = "";
 
         filtered.forEach(p => {
             const isSelected = Boolean(video.productId && video.productId === p.id);
-            const card = document.createElement("button");
-            card.type = "button";
-            card.className = `video-product-card${isSelected ? " selected" : ""}`;
-            card.setAttribute("role", "option");
-            card.setAttribute("aria-selected", isSelected ? "true" : "false");
+            const row = document.createElement("button");
+            row.type = "button";
+            row.className = `video-product-row${isSelected ? " selected" : ""}`;
+            row.setAttribute("role", "option");
+            row.setAttribute("aria-selected", isSelected ? "true" : "false");
 
             const hasOld = p.basePrice > p.salePrice && p.salePrice > 0;
             const priceHtml = p.salePrice > 0
-                ? `<span class="vpc-price">₹${p.salePrice.toLocaleString("en-IN")}</span>${hasOld ? `<span class="vpc-old">₹${p.basePrice.toLocaleString("en-IN")}</span>` : ""}`
+                ? `<div class="vpr-prices"><span class="vpr-price">₹${p.salePrice.toLocaleString("en-IN")}</span>${hasOld ? `<span class="vpr-old">₹${p.basePrice.toLocaleString("en-IN")}</span>` : ""}</div>`
                 : "";
 
-            card.innerHTML = `
-                <div class="vpc-thumb">
+            row.innerHTML = `
+                <div class="vpr-thumb">
                     ${p.image
                         ? `<img src="${escapeAttribute(p.image)}" alt="${escapeAttribute(p.name)}" loading="lazy">`
-                        : `<div class="vpc-thumb-empty"><i class="fa-solid fa-image"></i></div>`
+                        : `<div class="vpr-thumb-empty"><i class="fa-solid fa-image"></i></div>`
                     }
-                    ${isSelected ? `<span class="vpc-check"><i class="fa-solid fa-check"></i></span>` : ""}
                 </div>
-                <div class="vpc-body">
-                    <div class="vpc-name">${escapeHtml(p.name)}</div>
-                    ${priceHtml ? `<div class="vpc-prices">${priceHtml}</div>` : ""}
+                <div class="vpr-body">
+                    <div class="vpr-name">${escapeHtml(p.name)}</div>
+                    ${priceHtml}
                 </div>
+                ${isSelected ? `<span class="vpr-check"><i class="fa-solid fa-check"></i></span>` : ""}
             `;
 
-            card.addEventListener("click", () => {
-                if(isSelected){
-                    clearLinkedProduct();
-                } else {
-                    selectProduct(p);
-                }
+            row.addEventListener("mousedown", (e) => {
+                e.preventDefault();
             });
 
-            gridEl.appendChild(card);
+            row.addEventListener("click", (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                selectProduct(p);
+            });
+
+            dropdownEl.appendChild(row);
         });
     }
 
+    if(video.productId && video.productName){
+        searchInput.value = video.productName;
+    }
+
     renderPreview();
-    renderProductCards("");
+
+    searchInput.addEventListener("focus", () => {
+        if(video.productId && searchInput.value === video.productName){
+            renderProductRows("");
+        } else {
+            renderProductRows(searchInput.value);
+        }
+        dropdownEl.classList.remove("hidden");
+    });
 
     searchInput.addEventListener("input", () => {
-        renderProductCards(searchInput.value);
+        openDropdown();
     });
+
+    const handleOutsideClick = (event) => {
+        if(!document.body.contains(field)){
+            document.removeEventListener("click", handleOutsideClick);
+            return;
+        }
+        if(!pickerBox.contains(event.target)){
+            hideDropdown();
+        }
+    };
+    document.addEventListener("click", handleOutsideClick);
 
     loadEditorProducts().then(products => {
         if(rootContainer.dataset.ytRenderToken !== renderToken){
@@ -1802,10 +1837,13 @@ function addVideoProductPicker(
                 video.productImage = matched.image;
                 video.productPrice = matched.salePrice;
                 video.productOldPrice = matched.basePrice > matched.salePrice ? matched.basePrice : 0;
+                searchInput.value = matched.name;
                 renderPreview();
             }
         }
-        renderProductCards(searchInput.value);
+        if(!dropdownEl.classList.contains("hidden")){
+            renderProductRows(searchInput.value);
+        }
     });
 
 }

@@ -718,11 +718,16 @@ async function loadAdminProducts(){
 
 }
 
-function populateProductDropdown(filterText = "", selectedId = ""){
+function hideAdminProductDropdown(){
+    const dropdown = $("productPickerGrid");
+    if(!dropdown) return;
+    dropdown.classList.add("hidden");
+}
 
-    const grid = $("productPickerGrid");
-    const meta = $("productPickerMeta");
-    if(!grid) return;
+function populateProductDropdown(filterText = "", selectedId = "", shouldOpen = false){
+
+    const dropdown = $("productPickerGrid");
+    if(!dropdown) return;
 
     const activeId = String(selectedId || $("productId")?.value || "").trim();
     const q = String(filterText || "").trim().toLowerCase();
@@ -733,68 +738,67 @@ function populateProductDropdown(filterText = "", selectedId = ""){
         )
         : allProducts;
 
-    if(meta){
-        if(!allProducts.length){
-            meta.textContent = "No products available";
-        } else if(q){
-            meta.textContent = `Showing ${filtered.length} of ${allProducts.length} products`;
-        } else {
-            meta.textContent = `${allProducts.length} products — click a card to select`;
-        }
-    }
-
     if(!filtered.length){
-        grid.innerHTML = `<div class="admin-product-picker-empty">${
+        dropdown.innerHTML = `<div class="admin-product-picker-empty">${
             allProducts.length
                 ? `No products match "${escapeHtml(filterText.trim())}".`
                 : "No products found."
         }</div>`;
+        if(shouldOpen){
+            dropdown.classList.remove("hidden");
+        }
         return;
     }
 
-    grid.innerHTML = "";
+    dropdown.innerHTML = "";
 
     filtered.forEach(p => {
         const isSelected = Boolean(activeId && p.id === activeId);
-        const card = document.createElement("button");
-        card.type = "button";
-        card.className = `admin-product-pick-card${isSelected ? " selected" : ""}`;
-        card.setAttribute("role", "option");
-        card.setAttribute("aria-selected", isSelected ? "true" : "false");
+        const row = document.createElement("button");
+        row.type = "button";
+        row.className = `admin-product-pick-row${isSelected ? " selected" : ""}`;
+        row.setAttribute("role", "option");
+        row.setAttribute("aria-selected", isSelected ? "true" : "false");
 
         const hasOld = p.basePrice > p.salePrice && p.salePrice > 0;
         const priceHtml = p.salePrice > 0
-            ? `<span class="appc-price">₹${p.salePrice.toLocaleString("en-IN")}</span>${hasOld ? `<span class="appc-old">₹${p.basePrice.toLocaleString("en-IN")}</span>` : ""}`
+            ? `<div class="appr-prices"><span class="appr-price">₹${p.salePrice.toLocaleString("en-IN")}</span>${hasOld ? `<span class="appr-old">₹${p.basePrice.toLocaleString("en-IN")}</span>` : ""}</div>`
             : "";
 
-        card.innerHTML = `
-            <div class="appc-thumb">
+        row.innerHTML = `
+            <div class="appr-thumb">
                 ${p.image
                     ? `<img src="${escapeHtml(p.image)}" alt="${escapeHtml(p.name)}" loading="lazy">`
-                    : `<div class="appc-thumb-empty"><i class="fa-solid fa-image"></i></div>`
+                    : `<div class="appr-thumb-empty"><i class="fa-solid fa-image"></i></div>`
                 }
-                ${isSelected ? `<span class="appc-check"><i class="fa-solid fa-check"></i></span>` : ""}
             </div>
-            <div class="appc-body">
-                <div class="appc-name">${escapeHtml(p.name)}</div>
-                ${priceHtml ? `<div class="appc-prices">${priceHtml}</div>` : ""}
+            <div class="appr-body">
+                <div class="appr-name">${escapeHtml(p.name)}</div>
+                ${priceHtml}
             </div>
+            ${isSelected ? `<span class="appr-check"><i class="fa-solid fa-check"></i></span>` : ""}
         `;
 
-        card.addEventListener("click", () => {
-            if(isSelected){
-                setSelectedAdminProduct(null);
-            } else {
-                setSelectedAdminProduct(p);
-            }
-            populateProductDropdown(
-                $("productSearchInput")?.value || "",
-                $("productId")?.value || ""
-            );
+        row.addEventListener("mousedown", (e) => {
+            e.preventDefault();
         });
 
-        grid.appendChild(card);
+        row.addEventListener("click", (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setSelectedAdminProduct(p);
+            if($("productSearchInput")){
+                $("productSearchInput").value = p.name;
+            }
+            hideAdminProductDropdown();
+        });
+
+        dropdown.appendChild(row);
     });
+
+    if(shouldOpen){
+        dropdown.classList.remove("hidden");
+    }
 
 }
 
@@ -2118,9 +2122,8 @@ function openAddModal(){
         $("productSearchInput").value = "";
     }
 
-    populateProductDropdown("", "");
-
     setSelectedAdminProduct(null);
+    hideAdminProductDropdown();
 
 
     $("approved").checked =
@@ -2204,7 +2207,9 @@ function openEditModal(
     const initialProductName = matchedCatalog?.name || review.productName || "";
     const initialProductImage = matchedCatalog?.image || review.productImage || "";
 
-    populateProductDropdown("", initialProductId);
+    if($("productSearchInput")){
+        $("productSearchInput").value = initialProductName || "";
+    }
 
     setSelectedAdminProduct(
         initialProductId || initialProductName
@@ -2215,6 +2220,8 @@ function openEditModal(
             }
             : null
     );
+
+    hideAdminProductDropdown();
 
 
     $("approved").checked =
@@ -3037,14 +3044,37 @@ $("sortFilter")
 
 $("productSearchInput")
     ?.addEventListener(
+        "focus",
+        event => {
+            const currentName = $("productName")?.value || "";
+            const val = event.target.value || "";
+            const queryText = currentName && val === currentName ? "" : val;
+            populateProductDropdown(
+                queryText,
+                $("productId")?.value || "",
+                true
+            );
+        }
+    );
+
+$("productSearchInput")
+    ?.addEventListener(
         "input",
         event => {
             populateProductDropdown(
                 event.target.value,
-                $("productId")?.value || ""
+                $("productId")?.value || "",
+                true
             );
         }
     );
+
+document.addEventListener("click", event => {
+    const wrap = $("adminProductPickerWrap");
+    if(wrap && !wrap.contains(event.target)){
+        hideAdminProductDropdown();
+    }
+});
 
 $("clearProductBtn")
     ?.addEventListener(
@@ -3053,8 +3083,9 @@ $("clearProductBtn")
             setSelectedAdminProduct(null);
             if($("productSearchInput")){
                 $("productSearchInput").value = "";
+                $("productSearchInput").focus();
             }
-            populateProductDropdown("", "");
+            populateProductDropdown("", "", true);
         }
     );
 
