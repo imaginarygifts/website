@@ -29,6 +29,7 @@ const ADMIN_COLLECTIONS = new Set([
   "counters",
   "productAnalytics",
   "customerSessions",
+  "customers",
   "notifications",
   "blogs",
   "blogComments"
@@ -161,6 +162,118 @@ function sessionCookie(value, maxAge = 0) {
     "; SameSite=Lax" +
     "; Max-Age=" + maxAge
   );
+}
+
+function customerSessionCookie(value, maxAge = 0) {
+  return (
+    "customer_session=" + value +
+    "; Path=/" +
+    "; HttpOnly" +
+    "; Secure" +
+    "; SameSite=None" +
+    "; Partitioned" +
+    "; Max-Age=" + maxAge
+  );
+}
+
+async function sha256Hex(input) {
+  const bytes = await crypto.subtle.digest("SHA-256", encoder.encode(String(input || "")));
+  return Array.from(new Uint8Array(bytes))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function randomHex(byteLength = 16) {
+  const arr = crypto.getRandomValues(new Uint8Array(byteLength));
+  return Array.from(arr)
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function timingSafeEqualStr(a, b) {
+  const s1 = String(a || "");
+  const s2 = String(b || "");
+  if (s1.length !== s2.length) return false;
+  let diff = 0;
+  for (let i = 0; i < s1.length; i++) {
+    diff |= s1.charCodeAt(i) ^ s2.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function hasValidCustomerOriginOrHeader(request) {
+  const xrw = String(request.headers.get("x-requested-with") || "").trim();
+  if (xrw) return true;
+  const origin = String(request.headers.get("origin") || "").trim();
+  if (!origin) return false;
+  try {
+    const reqUrl = new URL(request.url);
+    return origin === reqUrl.origin;
+  } catch {
+    return false;
+  }
+}
+
+async function requireCustomer(request, env) {
+  if (!env.DB) return null;
+  const token = cookie(request, "customer_session");
+  if (!token || token.length < 16 || token.length > 200) return null;
+
+  const sessionRow = await env.DB.prepare(`
+    SELECT data
+    FROM documents
+    WHERE collection = 'customerAuthSessions'
+      AND id = ?
+  `)
+    .bind(token)
+    .first();
+
+  if (!sessionRow?.data) return null;
+
+  let session;
+  try {
+    session = JSON.parse(sessionRow.data);
+  } catch {
+    return null;
+  }
+
+  const expiresMs = Date.parse(String(session?.expiresAt || ""));
+  if (!Number.isFinite(expiresMs) || expiresMs <= Date.now() || !session?.customerId) {
+    await env.DB.prepare(`
+      DELETE FROM documents
+      WHERE collection = 'customerAuthSessions' AND id = ?
+    `)
+      .bind(token)
+      .run()
+      .catch(() => {});
+    return null;
+  }
+
+  const customerRow = await env.DB.prepare(`
+    SELECT data
+    FROM documents
+    WHERE collection = 'customers'
+      AND id = ?
+  `)
+    .bind(String(session.customerId))
+    .first();
+
+  if (!customerRow?.data) return null;
+
+  let customer;
+  try {
+    customer = JSON.parse(customerRow.data);
+  } catch {
+    return null;
+  }
+
+  return {
+    sessionToken: token,
+    customer: {
+      id: String(session.customerId),
+      ...customer
+    }
+  };
 }
 
 async function requireAdmin(request, env) {
@@ -437,7 +550,7 @@ async function sendOrderConfirmationWhatsapp(env, orderId, order) {
   const customer = order?.customer || {};
   const customerName = String(customer.name || "Customer").trim();
   const orderNumber = String(order?.orderNumber || orderId || "").trim();
-  const storeName = String(order?.companyName || "Imaginary Gifts").trim();
+  const storeName = String(order?.companyName || "ShopCom Store").trim();
   const total = Number(order?.pricing?.finalAmount ?? order?.finalAmount ?? order?.price ?? 0) || 0;
   const itemsList = Array.isArray(order?.items) && order.items.length
     ? order.items
@@ -485,7 +598,7 @@ async function sendOrderShipmentWhatsapp(env, order) {
   const customer = order?.customer || {};
   const customerName = String(customer.name || "Customer").trim();
   const orderNumber = String(order?.orderNumber || order?.id || "").trim();
-  const storeName = String(order?.companyName || "Imaginary Gifts").trim();
+  const storeName = String(order?.companyName || "ShopCom Store").trim();
 
   const lines = [
     `Hello ${customerName},`,
@@ -547,18 +660,29 @@ async function createOrder(request, env) {
     typeof payload.orderPrefix === "string" &&
     /^[A-Za-z0-9_-]{1,10}$/.test(payload.orderPrefix)
       ? payload.orderPrefix
-      : "IG";
+      : "SC";
 
   const orderId = id();
   const now = new Date().toISOString();
 
   /*
-   * Never trust an order number supplied by the browser.
-   * The server always generates it.
+   * Never trust an order number or customerId supplied by the browser.
+   * The server always generates the order number and links authenticated customers.
    */
+
+  const loggedInCustomer = await requireCustomer(request, env).catch(() => null);
+  const customerAccountsEnabled = await isCustomerAccountsEnabled(env).catch(() => false);
+
+  if (customerAccountsEnabled && !loggedInCustomer) {
+    return json({
+      error: "Please sign in to place your order.",
+      code: "CUSTOMER_AUTH_REQUIRED"
+    }, 401);
+  }
 
   const orderData = {
     ...payload,
+    customerId: loggedInCustomer?.customer?.id || null,
     orderNumber: null,
     createdAt: now,
     updatedAt: now
@@ -659,6 +783,39 @@ async function createOrder(request, env) {
       const orderSaved = results[2]?.meta?.changes === 1;
 
       if (counterUpdated && orderSaved) {
+        if (loggedInCustomer?.customer?.id) {
+          try {
+            const cust = loggedInCustomer.customer;
+            const orderCust = finalOrder?.customer || {};
+            const updatedCust = {
+              ...cust,
+              name: cust.name || String(orderCust.name || "").trim().slice(0, 80),
+              email: cust.email || String(orderCust.email || "").trim().slice(0, 120),
+              address: cust.address?.line1
+                ? cust.address
+                : {
+                    line1: String(orderCust.address || orderCust.addressLine1 || "").trim().slice(0, 220),
+                    line2: String(orderCust.landmark || orderCust.addressLine2 || "").trim().slice(0, 160),
+                    city: String(orderCust.city || "").trim().slice(0, 80),
+                    state: String(orderCust.state || "").trim().slice(0, 80),
+                    pincode: String(orderCust.pincode || "").trim().slice(0, 16)
+                  },
+              lastOrderAt: now,
+              updatedAt: now
+            };
+            delete updatedCust.id;
+            await env.DB.prepare(`
+              UPDATE documents
+              SET data = ?, updated_at = ?
+              WHERE collection = 'customers' AND id = ?
+            `)
+              .bind(JSON.stringify(updatedCust), now, cust.id)
+              .run();
+          } catch (custSyncErr) {
+            console.warn("Customer profile backfill skipped:", custSyncErr);
+          }
+        }
+
         try {
           await recordOrderAnalytics(env, finalOrder);
         } catch (analyticsError) {
@@ -985,6 +1142,20 @@ async function documents(request, env, url, collection, docId) {
 
   if (!docId) {
     return json({ error: "Document id is required." }, 400);
+  }
+
+  if (collection === "settings" && docId === "general" && (method === "PUT" || method === "PATCH")) {
+    if (payload.enableCustomerAccounts === true) {
+      const waCfg = await loadWhatsappConfig(env).catch(() => ({}));
+      if (!isWhatsappConnected(waCfg)) {
+        return json({
+          error: "Connect WhatsApp Business API in API Integrations before enabling Customer Login, Wishlist & My Orders."
+        }, 400);
+      }
+    }
+    if ("enableCustomerAccounts" in payload) {
+      payload.enableCustomerAccounts = Boolean(payload.enableCustomerAccounts);
+    }
   }
 
   if (method === "PUT") {
@@ -1330,19 +1501,20 @@ async function auth(request, env, url) {
       return json({ error: "Email/username and password are required." }, 400);
     }
 
+    const lookupValue = email.trim();
     const user = await env.DB.prepare(`
       SELECT *
       FROM admins
-      WHERE email = ? OR username = ?
+      WHERE LOWER(email) = LOWER(?) OR LOWER(username) = LOWER(?)
     `)
-      .bind(email.trim(), email.trim())
+      .bind(lookupValue, lookupValue)
       .first();
 
     if (
       !user ||
       !(await passwordMatches(password, user.password_hash))
     ) {
-      return json({ error: "Invalid login." }, 401);
+      return json({ error: "Invalid email/username or password." }, 401);
     }
 
     const token = id();
@@ -1456,24 +1628,41 @@ async function auth(request, env, url) {
     return json({ ok: true });
   }
 
+  /* FIRST-RUN ADMIN SETUP STATUS */
+
+  if (
+    url.pathname === "/api/auth/setup-status" &&
+    request.method === "GET"
+  ) {
+    const count = await env.DB.prepare(
+      "SELECT COUNT(*) AS total FROM admins"
+    ).first();
+
+    return json({
+      hasAdmin: Boolean(count && Number(count.total) > 0),
+      requiresSetupKey: Boolean(typeof env.SETUP_KEY === "string" && env.SETUP_KEY.trim())
+    });
+  }
+
   /* FIRST ADMIN SETUP */
 
   if (
     url.pathname === "/api/setup" &&
     request.method === "POST"
   ) {
-    if (
-      !env.SETUP_KEY ||
-      request.headers.get("x-setup-key") !== env.SETUP_KEY
-    ) {
-      return json({ error: "Invalid setup key." }, 403);
+    const configuredSetupKey = typeof env.SETUP_KEY === "string" ? env.SETUP_KEY.trim() : "";
+    if (configuredSetupKey) {
+      const providedKey = String(request.headers.get("x-setup-key") || "");
+      if (!timingSafeEqualStr(providedKey, configuredSetupKey)) {
+        return json({ error: "Invalid setup key." }, 403);
+      }
     }
 
     const count = await env.DB.prepare(
       "SELECT COUNT(*) AS total FROM admins"
     ).first();
 
-    if (count.total) {
+    if (count && Number(count.total) > 0) {
       return json({ error: "An admin already exists." }, 409);
     }
 
@@ -1492,27 +1681,46 @@ async function auth(request, env, url) {
       }, 400);
     }
 
+    if (password.length < 6) {
+      return json({
+        error: "Password must be at least 6 characters."
+      }, 400);
+    }
+
     const adminId = id();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = username.trim();
 
     await env.DB.prepare(`
       INSERT INTO admins
         (id, email, username, password_hash, role, created_at)
-      VALUES (?, ?, ?, ?, ?, ?)
+      SELECT ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (SELECT 1 FROM admins)
     `)
       .bind(
         adminId,
-        email.trim(),
-        username.trim(),
+        cleanEmail,
+        cleanUsername,
         await passwordHash(password),
         "admin",
         new Date().toISOString()
       )
       .run();
 
+    const created = await env.DB.prepare(
+      "SELECT id, email, username FROM admins WHERE id = ?"
+    )
+      .bind(adminId)
+      .first();
+
+    if (!created) {
+      return json({ error: "An admin already exists." }, 409);
+    }
+
     return json({
-      id: adminId,
-      email: email.trim(),
-      username: username.trim()
+      id: created.id,
+      email: created.email,
+      username: created.username
     }, 201);
   }
 
@@ -1639,6 +1847,12 @@ export default {
 
     if (url.pathname === "/api/orders/create") {
       return createOrder(request, env);
+    }
+
+    /* CUSTOMER WHATSAPP OTP AUTH, PROFILE, ORDERS & WISHLIST */
+
+    if (url.pathname.startsWith("/api/customer/")) {
+      return handleCustomerApi(request, env, url);
     }
 
     /* ANALYTICS & CUSTOMER TRACKING */
@@ -2332,7 +2546,7 @@ function toPublicBlogSummary(blog, approvedCommentCount = 0, visitorId = "") {
     excerpt: String(blog.excerpt || ""),
     content: String(blog.content || ""),
     category: String(blog.category || "Stories"),
-    authorName: String(blog.authorName || "Imaginary Gifts"),
+    authorName: String(blog.authorName || "ShopCom Team"),
     source: blog.source === "customer" ? "customer" : "admin",
     coverImage: isSafeHttpOrRelativeUrl(blog.coverImage || "") ? String(blog.coverImage) : "",
     images: sanitizeMediaUrlList(blog.images, 12),
@@ -3088,7 +3302,7 @@ async function handleSeoAndSlugRoutes(request, env, url) {
 
   const origin = getEffectiveOrigin(url, seoSettings);
   const siteName = String(
-    seoSettings?.siteName || generalSettings?.companyName || "Imaginary Gifts"
+    seoSettings?.siteName || generalSettings?.companyName || "ShopCom Store"
   ).trim();
   const defaultImage = toSafeAbsoluteUrl(
     seoSettings?.defaultOgImage || generalSettings?.logoUrl || "",
@@ -3726,7 +3940,7 @@ async function handleAiGenerate(request, env) {
 
   const imageNote = images.length
     ? `Analyze the ${images.length} attached image(s) carefully (colors, material, design, style, craftsmanship, occasion) and base your copy accurately on what is visible.`
-    : "No images attached; use the provided text inputs to craft warm, high-converting gift boutique copy.";
+    : "No images attached; use the provided text inputs to craft engaging, high-converting e-commerce store copy.";
   const regenNote =
     previousOptions.length || attempt > 1
       ? `Regeneration attempt #${attempt}: generate completely fresh angles without repeating:\n- ${previousOptions.join("\n- ")}`
@@ -3854,7 +4068,7 @@ async function handleAiGenerate(request, env) {
         system_instruction: {
           parts: [
             {
-              text: "You are an expert e-commerce copywriter and SEO strategist for Imaginary Gifts, an online personalized gift boutique. Write clear, warm, natural English copy without markdown symbols (#, **) or emoji clutter. Return valid JSON matching the schema."
+              text: "You are an expert e-commerce copywriter and SEO strategist for a modern online store built on ShopCom. Write clear, engaging, natural English copy without markdown symbols (#, **) or emoji clutter. Return valid JSON matching the schema."
             }
           ]
         },
@@ -6135,7 +6349,6 @@ const INTEGRATION_PROVIDERS = new Set([
   "razorpay",
   "gemini",
   "shiprocket",
-  "firebase",
   "whatsapp"
 ]);
 
@@ -6298,24 +6511,6 @@ function sanitizeIntegrationForClient(provider, raw, extras = {}) {
     };
   }
 
-  if (provider === "firebase") {
-    const hasPrivateKey = Boolean(String(doc.privateKey || "").trim());
-    const projectId = String(doc.projectId || "").trim();
-    const messagingSenderId = String(doc.messagingSenderId || "").trim();
-    const vapidKey = String(doc.vapidKey || "").trim();
-    return {
-      provider: "firebase",
-      enabled: Boolean(doc.enabled),
-      projectId,
-      messagingSenderId,
-      vapidKey,
-      hasPrivateKey,
-      privateKeyMask: hasPrivateKey ? "••••(Saved)" : "",
-      configured: Boolean(projectId && messagingSenderId && vapidKey && hasPrivateKey),
-      updatedAt: String(doc.updatedAt || "")
-    };
-  }
-
   if (provider === "whatsapp") {
     const phoneNumberId = String(doc.phoneNumberId || "").trim();
     const hasAccessToken = Boolean(String(doc.accessToken || "").trim());
@@ -6331,6 +6526,17 @@ function sanitizeIntegrationForClient(provider, raw, extras = {}) {
   }
 
   return { provider, enabled: false, configured: false };
+}
+
+async function isCustomerAccountsEnabled(env) {
+  const [general, whatsappCfg] = await Promise.all([
+    loadGeneralSettingsDoc(env).catch(() => null),
+    loadWhatsappConfig(env).catch(() => ({}))
+  ]);
+  return Boolean(
+    general?.enableCustomerAccounts === true &&
+    isWhatsappConnected(whatsappCfg)
+  );
 }
 
 async function buildPublicIntegrationStatus(env) {
@@ -6375,6 +6581,7 @@ async function buildPublicIntegrationStatus(env) {
   const geminiStorefrontChat = Boolean(gemini && geminiRaw?.enableStorefrontChat !== false);
   const geminiAdmin = Boolean(gemini && geminiRaw?.enableAdminCopywriter !== false);
   const whatsapp = Boolean(isWhatsappConnected(whatsappCfg));
+  const customerAccounts = Boolean(whatsapp && general?.enableCustomerAccounts === true);
 
   return {
     shiprocket,
@@ -6382,7 +6589,8 @@ async function buildPublicIntegrationStatus(env) {
     gemini,
     geminiStorefrontChat,
     geminiAdmin,
-    whatsapp
+    whatsapp,
+    customerAccounts
   };
 }
 
@@ -6414,14 +6622,12 @@ async function handleIntegrationsApi(request, env, url) {
       razorpayRaw,
       geminiRaw,
       shiprocketCfg,
-      firebaseRaw,
       whatsappRaw
     ] = await Promise.all([
       loadGeneralSettingsDoc(env),
       loadPrivateIntegrationDoc(env, "razorpay"),
       loadPrivateIntegrationDoc(env, "gemini"),
       loadShiprocketConfig(env),
-      loadPrivateIntegrationDoc(env, "firebase"),
       loadPrivateIntegrationDoc(env, "whatsapp")
     ]);
 
@@ -6445,7 +6651,6 @@ async function handleIntegrationsApi(request, env, url) {
         razorpay: sanitizeIntegrationForClient("razorpay", razorpayRaw, extras),
         gemini: sanitizeIntegrationForClient("gemini", geminiRaw, extras),
         shiprocket: sanitizeIntegrationForClient("shiprocket", shiprocketCfg, extras),
-        firebase: sanitizeIntegrationForClient("firebase", firebaseRaw, extras),
         whatsapp: sanitizeIntegrationForClient("whatsapp", whatsappRaw, extras)
       }
     });
@@ -6555,27 +6760,6 @@ async function handleIntegrationsApi(request, env, url) {
       }
       const label = data?.verified_name || data?.display_phone_number || phoneNumberId;
       return json({ ok: true, connected: true, message: `Connected to WhatsApp Business (${label})!` });
-    }
-
-    if (provider === "firebase") {
-      const projectId = String(body.projectId ?? existing.projectId ?? "").trim();
-      const senderId = String(body.messagingSenderId ?? existing.messagingSenderId ?? "").trim();
-      const vapidKey = String(body.vapidKey ?? existing.vapidKey ?? "").trim();
-      const privateKey = String(body.privateKey || "").trim() || String(existing.privateKey || "").trim();
-      if (!projectId || !senderId || !vapidKey || !privateKey) {
-        return json(
-          {
-            ok: false,
-            error: "Project ID, Messaging Sender ID, VAPID Public Key, and Private / Server Key are all required."
-          },
-          400
-        );
-      }
-      return json({
-        ok: true,
-        connected: true,
-        message: `Firebase Messaging credentials for "${projectId}" validated!`
-      });
     }
   }
 
@@ -6700,31 +6884,6 @@ async function handleIntegrationsApi(request, env, url) {
       if (email !== existing.email || incomingPassword) {
         await clearShiprocketTokenCache(env);
       }
-    } else if (provider === "firebase") {
-      const projectId = String(body.projectId ?? "").trim().slice(0, 120);
-      const messagingSenderId = String(body.messagingSenderId ?? "").trim().slice(0, 80);
-      const vapidKey = String(body.vapidKey ?? "").trim().slice(0, 220);
-      const incomingPrivateKey = typeof body.privateKey === "string" ? body.privateKey.trim() : "";
-      const privateKey = body.clearPrivateKey ? "" : (incomingPrivateKey || String(existing.privateKey || ""));
-
-      if (!projectId || !messagingSenderId || !vapidKey || !privateKey) {
-        return json(
-          {
-            error: "Project ID, Messaging Sender ID, VAPID Public Key, and Private / Server Key are all required."
-          },
-          400
-        );
-      }
-
-      nextConfig = {
-        enabled: body.enabled !== undefined ? Boolean(body.enabled) : true,
-        projectId,
-        messagingSenderId,
-        vapidKey,
-        privateKey,
-        updatedAt: now,
-        updatedBy: admin.id
-      };
     } else if (provider === "whatsapp") {
       const phoneNumberId = String(body.phoneNumberId ?? "").trim().slice(0, 40);
       const incomingAccess = typeof body.accessToken === "string" ? body.accessToken.trim() : "";
@@ -6789,6 +6948,656 @@ async function handleIntegrationsApi(request, env, url) {
   }
 
   return json({ error: "Method not allowed." }, 405);
+}
+
+/* ============================================================================
+   CUSTOMER WHATSAPP OTP AUTHENTICATION, ACCOUNT, ORDERS & WISHLIST API
+============================================================================ */
+
+function maskPhoneNumber(canonicalPhone) {
+  const digits = String(canonicalPhone || "").replace(/\D/g, "");
+  if (digits.length <= 4) return digits;
+  return `${"*".repeat(Math.max(2, digits.length - 4))}${digits.slice(-4)}`;
+}
+
+function sanitizeWishlistArray(rawList) {
+  if (!Array.isArray(rawList)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const entry of rawList) {
+    const cleanId = String(entry || "").trim().slice(0, 120);
+    if (!cleanId || seen.has(cleanId)) continue;
+    seen.add(cleanId);
+    out.push(cleanId);
+    if (out.length >= 100) break;
+  }
+  return out;
+}
+
+function sanitizeCustomerProfile(customer) {
+  if (!customer || typeof customer !== "object") return null;
+  const addr = customer.address && typeof customer.address === "object" ? customer.address : {};
+  return {
+    id: String(customer.id || ""),
+    name: String(customer.name || "").trim(),
+    phone: String(customer.phone || "").trim(),
+    email: String(customer.email || "").trim(),
+    address: {
+      line1: String(addr.line1 || "").trim(),
+      line2: String(addr.line2 || "").trim(),
+      city: String(addr.city || "").trim(),
+      state: String(addr.state || "").trim(),
+      pincode: String(addr.pincode || "").trim()
+    },
+    wishlist: sanitizeWishlistArray(customer.wishlist),
+    loginCount: Number(customer.loginCount || 0) || 0,
+    createdAt: customer.createdAt || "",
+    lastLoginAt: customer.lastLoginAt || ""
+  };
+}
+
+function isOrderOwnedByCustomer(order, customer) {
+  if (!order || !customer) return false;
+  if (order.customerId && customer.id && String(order.customerId) === String(customer.id)) {
+    return true;
+  }
+  const customerPhone = formatWhatsappRecipient(customer.phone);
+  if (!customerPhone) return false;
+  const orderPhone = formatWhatsappRecipient(
+    order?.customer?.phone || order?.phone || ""
+  );
+  return Boolean(orderPhone && orderPhone === customerPhone);
+}
+
+function sanitizeOrderForCustomer(orderId, order) {
+  const sr = order?.shiprocket && typeof order.shiprocket === "object"
+    ? {
+        awbCode: String(order.shiprocket.awbCode || ""),
+        courierName: String(order.shiprocket.courierName || ""),
+        trackingUrl: String(order.shiprocket.trackingUrl || ""),
+        status: String(order.shiprocket.status || "")
+      }
+    : null;
+
+  return {
+    id: String(orderId || order?.id || ""),
+    orderNumber: String(order?.orderNumber || orderId || ""),
+    orderStatus: String(order?.orderStatus || order?.status || "placed"),
+    createdAt: order?.createdAt || "",
+    updatedAt: order?.updatedAt || "",
+    shippedAt: order?.shippedAt || "",
+    customer: {
+      name: String(order?.customer?.name || ""),
+      phone: String(order?.customer?.phone || ""),
+      email: String(order?.customer?.email || ""),
+      address: String(order?.customer?.address || order?.customer?.addressLine1 || ""),
+      landmark: String(order?.customer?.landmark || order?.customer?.addressLine2 || ""),
+      city: String(order?.customer?.city || ""),
+      state: String(order?.customer?.state || ""),
+      pincode: String(order?.customer?.pincode || "")
+    },
+    items: Array.isArray(order?.items) ? order.items : [],
+    productId: order?.productId || null,
+    productName: order?.productName || "",
+    productImage: order?.productImage || "",
+    quantity: Number(order?.quantity || 1) || 1,
+    pricing: order?.pricing || null,
+    finalAmount: Number(order?.pricing?.finalAmount ?? order?.finalAmount ?? order?.price ?? 0) || 0,
+    payment: order?.payment || {
+      mode: order?.paymentMode || "pending",
+      status: order?.paymentStatus || "pending"
+    },
+    couponCode: String(order?.couponCode || order?.pricing?.couponCode || ""),
+    notes: String(order?.notes || ""),
+    shiprocket: sr
+  };
+}
+
+async function getDynamicStoreName(env) {
+  try {
+    const [genRow, seoRow] = await Promise.all([
+      env.DB.prepare("SELECT data FROM documents WHERE collection = 'settings' AND id = 'general'").first(),
+      env.DB.prepare("SELECT data FROM documents WHERE collection = 'settings' AND id = 'seo'").first()
+    ]);
+    const gen = genRow?.data ? JSON.parse(genRow.data) : null;
+    const seo = seoRow?.data ? JSON.parse(seoRow.data) : null;
+    return String(gen?.companyName || seo?.siteName || "ShopCom Store").trim() || "ShopCom Store";
+  } catch {
+    return "ShopCom Store";
+  }
+}
+
+async function handleCustomerApi(request, env, url) {
+  if (!env.DB) {
+    return json({ error: "D1 database is not configured." }, 503);
+  }
+
+  const pathname = url.pathname.replace(/\/+$/, "");
+  const accountsEnabled = await isCustomerAccountsEnabled(env);
+
+  /* Allow logout even if feature was turned off so stale cookies clear cleanly */
+  if (pathname !== "/api/customer/logout" && pathname !== "/api/customer/me" && !accountsEnabled) {
+    return json({
+      error: "Customer accounts are currently disabled for this store."
+    }, 403);
+  }
+
+  /* 1. SEND OTP */
+  if (pathname === "/api/customer/otp/send" && request.method === "POST") {
+    if (!hasValidCustomerOriginOrHeader(request)) {
+      return json({ error: "Forbidden request origin." }, 403);
+    }
+
+    const body = await readBody(request);
+    const canonicalPhone = formatWhatsappRecipient(body?.phone);
+    if (!canonicalPhone) {
+      return json({ error: "Please enter a valid mobile number." }, 400);
+    }
+
+    const pendingName = String(body?.name || "").trim().slice(0, 80);
+
+    const waCfg = await loadWhatsappConfig(env);
+    if (!isWhatsappConnected(waCfg)) {
+      return json({
+        error: "Sign in is currently unavailable. Please contact the store administrator."
+      }, 503);
+    }
+
+    const otpDocId = `otp_${canonicalPhone}`;
+    const existingRow = await env.DB.prepare(`
+      SELECT data FROM documents
+      WHERE collection = 'customerOtps' AND id = ?
+    `)
+      .bind(otpDocId)
+      .first();
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    let windowStart = nowMs;
+    let windowCount = 0;
+
+    if (existingRow?.data) {
+      try {
+        const prev = JSON.parse(existingRow.data);
+        const lastSentMs = Number(prev?.lastSentAt || 0);
+        if (lastSentMs && nowMs - lastSentMs < 45000) {
+          const retryAfterSec = Math.ceil((45000 - (nowMs - lastSentMs)) / 1000);
+          return json({
+            error: `Please wait ${retryAfterSec}s before requesting another OTP.`,
+            retryAfterSec
+          }, 429);
+        }
+        const prevWindowStart = Number(prev?.windowStart || 0);
+        const prevWindowCount = Number(prev?.windowCount || 0);
+        if (prevWindowStart && nowMs - prevWindowStart < 15 * 60 * 1000) {
+          if (prevWindowCount >= 5) {
+            return json({
+              error: "Too many OTP requests for this number. Please try again in 15 minutes."
+            }, 429);
+          }
+          windowStart = prevWindowStart;
+          windowCount = prevWindowCount;
+        }
+      } catch {
+        // Ignore malformed old OTP record
+      }
+    }
+
+    const randUint = crypto.getRandomValues(new Uint32Array(1))[0];
+    const otpCode = String(100000 + (randUint % 900000));
+    const salt = randomHex(16);
+    const otpHash = await sha256Hex(`${salt}:${otpCode}`);
+    const expiresAt = new Date(nowMs + 5 * 60 * 1000).toISOString();
+
+    const storeName = await getDynamicStoreName(env);
+    const greeting = pendingName ? `Hello ${pendingName},` : "Hello,";
+    const waMessage =
+      `${greeting}\n\n` +
+      `Your login OTP for *${storeName}* is: *${otpCode}*\n\n` +
+      `This code is valid for 5 minutes. Never share your OTP with anyone.`;
+
+    const sendRes = await sendWhatsappTextMessage(env, canonicalPhone, waMessage);
+    if (!sendRes?.sent) {
+      return json({
+        error: sendRes?.error || "Could not deliver WhatsApp OTP right now. Please check your WhatsApp number and try again."
+      }, 502);
+    }
+
+    const otpRecord = {
+      phone: canonicalPhone,
+      pendingName,
+      salt,
+      otpHash,
+      expiresAt,
+      attempts: 0,
+      lastSentAt: nowMs,
+      windowStart,
+      windowCount: windowCount + 1
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('customerOtps', ?, ?, ?, ?)
+      ON CONFLICT(collection, id) DO UPDATE SET
+        data = excluded.data,
+        updated_at = excluded.updated_at
+    `)
+      .bind(otpDocId, JSON.stringify(otpRecord), nowIso, nowIso)
+      .run();
+
+    return json({
+      ok: true,
+      maskedPhone: maskPhoneNumber(canonicalPhone),
+      expiresInSec: 300,
+      resendAfterSec: 45
+    });
+  }
+
+  /* 2. VERIFY WHATSAPP OTP & ISSUE SESSION COOKIE */
+  if (pathname === "/api/customer/otp/verify" && request.method === "POST") {
+    if (!hasValidCustomerOriginOrHeader(request)) {
+      return json({ error: "Forbidden request origin." }, 403);
+    }
+
+    const body = await readBody(request);
+    const canonicalPhone = formatWhatsappRecipient(body?.phone);
+    const otpInput = String(body?.otp || "").replace(/\D/g, "").trim();
+
+    if (!canonicalPhone) {
+      return json({ error: "Please enter a valid WhatsApp mobile number." }, 400);
+    }
+    if (!/^\d{6}$/.test(otpInput)) {
+      return json({ error: "Please enter the 6-digit OTP sent to your WhatsApp." }, 400);
+    }
+
+    const otpDocId = `otp_${canonicalPhone}`;
+    const otpRow = await env.DB.prepare(`
+      SELECT data FROM documents
+      WHERE collection = 'customerOtps' AND id = ?
+    `)
+      .bind(otpDocId)
+      .first();
+
+    if (!otpRow?.data) {
+      return json({ error: "OTP has expired or was not requested. Please request a new code." }, 400);
+    }
+
+    let otpRecord;
+    try {
+      otpRecord = JSON.parse(otpRow.data);
+    } catch {
+      return json({ error: "OTP record is invalid. Please request a new code." }, 400);
+    }
+
+    const expiresMs = Date.parse(String(otpRecord?.expiresAt || ""));
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+      await env.DB.prepare("DELETE FROM documents WHERE collection = 'customerOtps' AND id = ?")
+        .bind(otpDocId)
+        .run();
+      return json({ error: "OTP has expired. Please request a new code." }, 400);
+    }
+
+    const currentAttempts = Number(otpRecord?.attempts || 0);
+    if (currentAttempts >= 5) {
+      await env.DB.prepare("DELETE FROM documents WHERE collection = 'customerOtps' AND id = ?")
+        .bind(otpDocId)
+        .run();
+      return json({ error: "Too many incorrect OTP attempts. Please request a new code." }, 429);
+    }
+
+    const candidateHash = await sha256Hex(`${otpRecord.salt || ""}:${otpInput}`);
+    if (!timingSafeEqualStr(candidateHash, otpRecord.otpHash)) {
+      const nextAttempts = currentAttempts + 1;
+      if (nextAttempts >= 5) {
+        await env.DB.prepare("DELETE FROM documents WHERE collection = 'customerOtps' AND id = ?")
+          .bind(otpDocId)
+          .run();
+        return json({ error: "Too many incorrect OTP attempts. Please request a new code." }, 429);
+      }
+      otpRecord.attempts = nextAttempts;
+      await env.DB.prepare(`
+        UPDATE documents SET data = ?, updated_at = ?
+        WHERE collection = 'customerOtps' AND id = ?
+      `)
+        .bind(JSON.stringify(otpRecord), new Date().toISOString(), otpDocId)
+        .run();
+
+      return json({
+        error: `Incorrect OTP. ${5 - nextAttempts} attempt${5 - nextAttempts === 1 ? "" : "s"} remaining.`
+      }, 400);
+    }
+
+    // Consume OTP (single-use)
+    await env.DB.prepare("DELETE FROM documents WHERE collection = 'customerOtps' AND id = ?")
+      .bind(otpDocId)
+      .run();
+
+    const nowIso = new Date().toISOString();
+    const customerId = `cust_${canonicalPhone}`;
+    const existingCustRow = await env.DB.prepare(`
+      SELECT data FROM documents
+      WHERE collection = 'customers' AND id = ?
+    `)
+      .bind(customerId)
+      .first();
+
+    let existingCust = null;
+    if (existingCustRow?.data) {
+      try {
+        existingCust = JSON.parse(existingCustRow.data);
+      } catch {
+        existingCust = null;
+      }
+    }
+
+    const suppliedName = String(body?.name || otpRecord?.pendingName || "").trim().slice(0, 80);
+    const mergedWishlist = sanitizeWishlistArray([
+      ...(Array.isArray(existingCust?.wishlist) ? existingCust.wishlist : []),
+      ...(Array.isArray(body?.guestWishlist) ? body.guestWishlist : [])
+    ]);
+
+    const customerData = {
+      name: suppliedName || String(existingCust?.name || "").trim(),
+      phone: canonicalPhone,
+      email: String(existingCust?.email || "").trim(),
+      address: existingCust?.address && typeof existingCust.address === "object"
+        ? existingCust.address
+        : { line1: "", line2: "", city: "", state: "", pincode: "" },
+      wishlist: mergedWishlist,
+      loginCount: (Number(existingCust?.loginCount || 0) || 0) + 1,
+      verifiedAt: existingCust?.verifiedAt || nowIso,
+      createdAt: existingCust?.createdAt || nowIso,
+      lastLoginAt: nowIso,
+      updatedAt: nowIso
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('customers', ?, ?, ?, ?)
+      ON CONFLICT(collection, id) DO UPDATE SET
+        data = excluded.data,
+        updated_at = excluded.updated_at
+    `)
+      .bind(customerId, JSON.stringify(customerData), customerData.createdAt, nowIso)
+      .run();
+
+    const sessionToken = `${crypto.randomUUID()}-${randomHex(16)}`;
+    const maxAgeSec = 60 * 60 * 24 * 30;
+    const sessionData = {
+      customerId,
+      phone: canonicalPhone,
+      createdAt: nowIso,
+      expiresAt: new Date(Date.now() + maxAgeSec * 1000).toISOString()
+    };
+
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('customerAuthSessions', ?, ?, ?, ?)
+    `)
+      .bind(sessionToken, JSON.stringify(sessionData), nowIso, nowIso)
+      .run();
+
+    return new Response(
+      JSON.stringify({
+        ok: true,
+        customer: sanitizeCustomerProfile({ id: customerId, ...customerData })
+      }),
+      {
+        status: 200,
+        headers: {
+          "content-type": "application/json; charset=utf-8",
+          "cache-control": "no-store",
+          "set-cookie": customerSessionCookie(sessionToken, maxAgeSec)
+        }
+      }
+    );
+  }
+
+  /* 3. CURRENT AUTHENTICATED CUSTOMER */
+  if (pathname === "/api/customer/me" && request.method === "GET") {
+    if (!accountsEnabled) {
+      return json({ authenticated: false, customer: null, enabled: false });
+    }
+    const auth = await requireCustomer(request, env);
+    if (!auth) {
+      return json({ authenticated: false, customer: null, enabled: true });
+    }
+    return json({
+      authenticated: true,
+      enabled: true,
+      customer: sanitizeCustomerProfile(auth.customer)
+    });
+  }
+
+  /* 4. UPDATE CUSTOMER PROFILE */
+  if (pathname === "/api/customer/profile" && (request.method === "PATCH" || request.method === "PUT")) {
+    if (!hasValidCustomerOriginOrHeader(request)) {
+      return json({ error: "Forbidden request origin." }, 403);
+    }
+    const auth = await requireCustomer(request, env);
+    if (!auth) {
+      return json({ error: "Please log in to update your profile." }, 401);
+    }
+
+    const body = await readBody(request);
+    const nextName =
+      body?.name !== undefined
+        ? String(body.name || "").trim().slice(0, 80)
+        : String(auth.customer.name || "");
+
+    const rawEmail =
+      body?.email !== undefined
+        ? String(body.email || "").trim().slice(0, 120)
+        : String(auth.customer.email || "");
+    if (rawEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)) {
+      return json({ error: "Please enter a valid email address." }, 400);
+    }
+
+    const prevAddr = auth.customer.address || {};
+    const inAddr = body?.address && typeof body.address === "object" ? body.address : {};
+    const nextAddress = {
+      line1: inAddr.line1 !== undefined ? String(inAddr.line1 || "").trim().slice(0, 220) : String(prevAddr.line1 || ""),
+      line2: inAddr.line2 !== undefined ? String(inAddr.line2 || "").trim().slice(0, 160) : String(prevAddr.line2 || ""),
+      city: inAddr.city !== undefined ? String(inAddr.city || "").trim().slice(0, 80) : String(prevAddr.city || ""),
+      state: inAddr.state !== undefined ? String(inAddr.state || "").trim().slice(0, 80) : String(prevAddr.state || ""),
+      pincode: inAddr.pincode !== undefined ? String(inAddr.pincode || "").trim().slice(0, 16) : String(prevAddr.pincode || "")
+    };
+
+    const nowIso = new Date().toISOString();
+    const updatedCustomer = {
+      ...auth.customer,
+      name: nextName,
+      email: rawEmail,
+      address: nextAddress,
+      updatedAt: nowIso
+    };
+    const toStore = { ...updatedCustomer };
+    delete toStore.id;
+
+    await env.DB.prepare(`
+      UPDATE documents SET data = ?, updated_at = ?
+      WHERE collection = 'customers' AND id = ?
+    `)
+      .bind(JSON.stringify(toStore), nowIso, auth.customer.id)
+      .run();
+
+    return json({
+      ok: true,
+      customer: sanitizeCustomerProfile(updatedCustomer)
+    });
+  }
+
+  /* 5. LOGOUT CUSTOMER */
+  if (pathname === "/api/customer/logout" && request.method === "POST") {
+    if (!hasValidCustomerOriginOrHeader(request)) {
+      return json({ error: "Forbidden request origin." }, 403);
+    }
+    const token = cookie(request, "customer_session");
+    if (token) {
+      await env.DB.prepare(`
+        DELETE FROM documents
+        WHERE collection = 'customerAuthSessions' AND id = ?
+      `)
+        .bind(token)
+        .run()
+        .catch(() => {});
+    }
+
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: {
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+        "set-cookie": customerSessionCookie("", 0)
+      }
+    });
+  }
+
+  /* 6. CUSTOMER WISHLIST (SYNCED TO ACCOUNT) */
+  if (pathname === "/api/customer/wishlist") {
+    const auth = await requireCustomer(request, env);
+    if (!auth) {
+      return json({ error: "Authentication required." }, 401);
+    }
+
+    if (request.method === "GET") {
+      return json({
+        ok: true,
+        wishlist: sanitizeWishlistArray(auth.customer.wishlist)
+      });
+    }
+
+    if (request.method === "POST") {
+      if (!hasValidCustomerOriginOrHeader(request)) {
+        return json({ error: "Forbidden request origin." }, 403);
+      }
+
+      const body = await readBody(request);
+      const action = String(body?.action || "toggle").toLowerCase();
+      let list = sanitizeWishlistArray(auth.customer.wishlist);
+
+      if (action === "sync" && Array.isArray(body?.productIds)) {
+        list = sanitizeWishlistArray([...list, ...body.productIds]);
+      } else {
+        const productId = String(body?.productId || "").trim().slice(0, 120);
+        if (!productId) {
+          return json({ error: "productId is required." }, 400);
+        }
+        const exists = list.includes(productId);
+        if (action === "add") {
+          if (!exists) list = sanitizeWishlistArray([productId, ...list]);
+        } else if (action === "remove") {
+          list = list.filter((x) => x !== productId);
+        } else {
+          list = exists
+            ? list.filter((x) => x !== productId)
+            : sanitizeWishlistArray([productId, ...list]);
+        }
+      }
+
+      const nowIso = new Date().toISOString();
+      const toStore = {
+        ...auth.customer,
+        wishlist: list,
+        updatedAt: nowIso
+      };
+      delete toStore.id;
+
+      await env.DB.prepare(`
+        UPDATE documents SET data = ?, updated_at = ?
+        WHERE collection = 'customers' AND id = ?
+      `)
+        .bind(JSON.stringify(toStore), nowIso, auth.customer.id)
+        .run();
+
+      return json({
+        ok: true,
+        wishlist: list
+      });
+    }
+
+    return json({ error: "Method not allowed." }, 405);
+  }
+
+  /* 7. CUSTOMER OWN ORDERS LIST (STRICTLY AUTHENTICATED & SCOPED) */
+  if (pathname === "/api/customer/orders" && request.method === "GET") {
+    const auth = await requireCustomer(request, env);
+    if (!auth) {
+      return json({ error: "Please log in with WhatsApp OTP to view your orders." }, 401);
+    }
+
+    const { results } = await env.DB.prepare(`
+      SELECT id, data, created_at
+      FROM documents
+      WHERE collection = 'orders'
+      ORDER BY created_at DESC
+    `).all();
+
+    const matched = [];
+    for (const row of results || []) {
+      try {
+        const parsed = JSON.parse(row.data);
+        if (isOrderOwnedByCustomer(parsed, auth.customer)) {
+          matched.push(sanitizeOrderForCustomer(row.id, parsed));
+        }
+      } catch {
+        // Ignore corrupted doc
+      }
+    }
+
+    matched.sort((a, b) => Date.parse(b.createdAt || "") - Date.parse(a.createdAt || ""));
+
+    return json({
+      ok: true,
+      orders: matched
+    });
+  }
+
+  /* 8. CUSTOMER SINGLE ORDER DETAILS (STRICT OWNERSHIP VERIFICATION) */
+  const orderDetailMatch = pathname.match(/^\/api\/customer\/orders\/([^/]+)$/);
+  if (orderDetailMatch && request.method === "GET") {
+    const auth = await requireCustomer(request, env);
+    if (!auth) {
+      return json({ error: "Please log in with WhatsApp OTP to view order details." }, 401);
+    }
+
+    let orderId = "";
+    try {
+      orderId = decodeURIComponent(orderDetailMatch[1]).trim();
+    } catch {
+      return json({ error: "Invalid order ID." }, 400);
+    }
+
+    const row = await env.DB.prepare(`
+      SELECT id, data
+      FROM documents
+      WHERE collection = 'orders' AND id = ?
+    `)
+      .bind(orderId)
+      .first();
+
+    if (!row?.data) {
+      return json({ error: "Order not found." }, 404);
+    }
+
+    let parsed;
+    try {
+      parsed = JSON.parse(row.data);
+    } catch {
+      return json({ error: "Order not found." }, 404);
+    }
+
+    if (!isOrderOwnedByCustomer(parsed, auth.customer)) {
+      return json({ error: "Order not found." }, 404);
+    }
+
+    return json({
+      ok: true,
+      order: sanitizeOrderForCustomer(row.id, parsed)
+    });
+  }
+
+  return json({ error: "Customer endpoint not found." }, 404);
 }
 
 export {

@@ -13,6 +13,19 @@ import {
     buildProductUrl,
     buildCategoryUrl as buildSeoCategoryUrl
 } from "./seo-utils.js";
+import {
+    getCustomerSession,
+    isCustomerAccountsEnabled,
+    getCachedCustomerAccountsEnabled,
+    onCustomerAuthChange,
+    onCustomerAccountsStatusChange,
+    openCustomerLoginModal,
+    formatDisplayPhone
+} from "./customer-auth.js";
+import {
+    getWishlistIds,
+    syncAllWishlistButtons
+} from "./wishlist.js";
 
 
 /*==================================================
@@ -60,6 +73,8 @@ let searchProductsLoaded = false;
 
 let searchLoading = false;
 
+let latestSidebarCustomer = null;
+
 
 /*==================================================
     INITIALIZE
@@ -69,12 +84,18 @@ function initializeTopbar() {
 
     initializeSidebar();
 
+    initializeSidebarAccountSlot();
+
     initializeSearch();
 
     Promise.all([
         loadSidebarCategories(),
-        loadSidebarTags()
-    ]);
+        loadSidebarTags(),
+        isCustomerAccountsEnabled().then((enabled) => (enabled ? getCustomerSession() : null))
+    ]).then(() => {
+        renderSidebarAccountSlot();
+        syncAllWishlistButtons();
+    });
 
 }
 
@@ -171,6 +192,124 @@ function initializeSidebar() {
             }
         );
 
+}
+
+function initializeSidebarAccountSlot() {
+    if (!sidebar) return;
+
+    let slot = document.getElementById("sidebarAccountSlot");
+    if (!slot) {
+        slot = document.createElement("div");
+        slot.id = "sidebarAccountSlot";
+        slot.className = "sidebar-account-slot";
+        const header = sidebar.querySelector(".sidebar-header");
+        if (header && header.nextSibling) {
+            sidebar.insertBefore(slot, header.nextSibling);
+        } else {
+            sidebar.prepend(slot);
+        }
+    }
+
+    onCustomerAuthChange((customer) => {
+        latestSidebarCustomer = customer;
+        renderSidebarAccountSlot();
+    });
+
+    onCustomerAccountsStatusChange(() => {
+        renderSidebarAccountSlot();
+    });
+
+    window.addEventListener("shopcomWishlistChanged", () => {
+        updateSidebarWishlistBadge();
+    });
+
+    renderSidebarAccountSlot();
+}
+
+function updateSidebarWishlistBadge() {
+    const badge = document.getElementById("sidebarWishlistBadge");
+    if (!badge) return;
+    const count = getWishlistIds().length;
+    badge.textContent = String(count);
+    badge.classList.toggle("is-zero", count <= 0);
+}
+
+function renderSidebarAccountSlot() {
+    const slot = document.getElementById("sidebarAccountSlot");
+    if (!slot) return;
+
+    if (!getCachedCustomerAccountsEnabled()) {
+        slot.style.display = "none";
+        slot.innerHTML = "";
+        return;
+    }
+
+    slot.style.display = "";
+    const wishlistCount = getWishlistIds().length;
+    const customer = latestSidebarCustomer;
+
+    if (customer) {
+        const displayName =
+            String(customer.name || "").trim() ||
+            formatDisplayPhone(customer.phone) ||
+            "My Account";
+        const phoneSub = formatDisplayPhone(customer.phone);
+        const initial = displayName.replace(/[^a-zA-Z0-9]/g, "").charAt(0).toUpperCase() || "U";
+
+        slot.innerHTML = `
+            <a href="/account.html" class="sidebar-account-card is-logged-in">
+                <span class="sidebar-account-avatar">${escapeHtml(initial)}</span>
+                <span class="sidebar-account-meta">
+                    <span class="sidebar-account-title">${escapeHtml(displayName)}</span>
+                    <span class="sidebar-account-sub">
+                        <i class="fa-solid fa-circle-check" style="color:#22c55e;"></i>
+                        ${escapeHtml(phoneSub || "My Account")}
+                    </span>
+                </span>
+                <i class="fa-solid fa-chevron-right sidebar-account-arrow"></i>
+            </a>
+            <div class="sidebar-account-quicklinks">
+                <a href="/my-orders.html" class="sidebar-quick-pill">
+                    <i class="fa-solid fa-box"></i>
+                    <span>My Orders</span>
+                </a>
+                <a href="/wishlist.html" class="sidebar-quick-pill">
+                    <i class="fa-solid fa-heart" style="color:#f43f5e;"></i>
+                    <span>Wishlist</span>
+                    <span id="sidebarWishlistBadge" class="sidebar-wishlist-badge ${wishlistCount <= 0 ? "is-zero" : ""}">${wishlistCount}</span>
+                </a>
+            </div>
+        `;
+    } else {
+        slot.innerHTML = `
+            <button type="button" id="sidebarLoginTriggerBtn" class="sidebar-account-card">
+                <span class="sidebar-account-avatar"><i class="fa-solid fa-user"></i></span>
+                <span class="sidebar-account-meta">
+                    <span class="sidebar-account-title">Login / Sign In</span>
+                    <span class="sidebar-account-sub">
+                        Access My Orders &amp; Wishlist
+                    </span>
+                </span>
+                <i class="fa-solid fa-chevron-right sidebar-account-arrow"></i>
+            </button>
+            <div class="sidebar-account-quicklinks">
+                <a href="/my-orders.html" class="sidebar-quick-pill">
+                    <i class="fa-solid fa-box"></i>
+                    <span>My Orders</span>
+                </a>
+                <a href="/wishlist.html" class="sidebar-quick-pill">
+                    <i class="fa-solid fa-heart" style="color:#f43f5e;"></i>
+                    <span>Wishlist</span>
+                    <span id="sidebarWishlistBadge" class="sidebar-wishlist-badge is-zero">0</span>
+                </a>
+            </div>
+        `;
+
+        slot.querySelector("#sidebarLoginTriggerBtn")?.addEventListener("click", () => {
+            closeSidebar();
+            openCustomerLoginModal();
+        });
+    }
 }
 
 

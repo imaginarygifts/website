@@ -1,0 +1,1049 @@
+/* ============================================================================
+   CUSTOMER ACCOUNT, WHATSAPP OTP MODAL, MY ORDERS & WISHLIST STYLES
+   Supports Dark (default) and Light (html[data-theme="light"]) themes
+============================================================================ */
+
+:root {
+  --ca-bg: #0b0c10;
+  --ca-surface: #14161e;
+  --ca-surface-2: #1c1f2b;
+  --ca-border: rgba(255, 255, 255, 0.1);
+  --ca-border-strong: rgba(255, 255, 255, 0.18);
+  --ca-text: #f8fafc;
+  --ca-muted: #94a3b8;
+  --ca-accent: #f43f5e;
+  --ca-accent-2: #ec4899;
+  --ca-wa: #25d366;
+  --ca-wa-dark: #16a34a;
+  --ca-danger: #ef4444;
+  --ca-success: #22c55e;
+  --ca-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+}
+
+html[data-theme="light"] {
+  --ca-bg: #f8fafc;
+  --ca-surface: #ffffff;
+  --ca-surface-2: #f1f5f9;
+  --ca-border: #e2e8f0;
+  --ca-border-strong: #cbd5e1;
+  --ca-text: #0f172a;
+  --ca-muted: #64748b;
+  --ca-shadow: 0 20px 45px rgba(15, 23, 42, 0.12);
+}
+
+/* ============================================================================
+   SIDEBAR TOP CUSTOMER ACCOUNT / LOGIN SLOT
+============================================================================ */
+
+.sidebar-account-slot {
+  padding: 12px 14px 8px;
+  border-bottom: 1px solid var(--ca-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sidebar-account-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(244, 63, 94, 0.14), rgba(37, 211, 102, 0.1));
+  border: 1px solid rgba(244, 63, 94, 0.28);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  transition: transform 0.18s ease, border-color 0.18s ease, background 0.18s ease;
+}
+
+.sidebar-account-card:hover {
+  transform: translateY(-1px);
+  border-color: rgba(244, 63, 94, 0.52);
+}
+
+.sidebar-account-card.is-logged-in {
+  background: linear-gradient(135deg, rgba(37, 211, 102, 0.14), rgba(59, 130, 246, 0.1));
+  border-color: rgba(37, 211, 102, 0.34);
+}
+
+.sidebar-account-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #f43f5e, #ec4899);
+  color: #fff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 800;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+
+.sidebar-account-card.is-logged-in .sidebar-account-avatar {
+  background: linear-gradient(135deg, #16a34a, #25d366);
+}
+
+.sidebar-account-meta {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sidebar-account-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ca-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-account-sub {
+  font-size: 11.5px;
+  color: var(--ca-muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sidebar-account-arrow {
+  font-size: 12px;
+  color: var(--ca-muted);
+  flex-shrink: 0;
+}
+
+.sidebar-account-quicklinks {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 7px;
+}
+
+.sidebar-quick-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--ca-surface-2);
+  border: 1px solid var(--ca-border);
+  color: var(--ca-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.sidebar-quick-pill:hover {
+  border-color: var(--ca-accent);
+}
+
+.sidebar-wishlist-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--ca-accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.sidebar-wishlist-badge.is-zero {
+  display: none;
+}
+
+/* ============================================================================
+   WISHLIST HEART BUTTONS ON PRODUCT CARDS & PRODUCT PAGE
+   Hidden by default until Admin Settings enables Customer Accounts
+============================================================================ */
+
+html:not(.customer-accounts-enabled) .store-wishlist-btn,
+html:not(.customer-accounts-enabled) .product-wishlist,
+html:not(.customer-accounts-enabled) .pdp-wishlist-btn {
+  display: none !important;
+}
+
+.store-wishlist-btn,
+.product-wishlist {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 6;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  cursor: pointer;
+  transition: transform 0.18s ease, background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+  padding: 0;
+}
+
+html[data-theme="light"] .store-wishlist-btn,
+html[data-theme="light"] .product-wishlist {
+  background: rgba(255, 255, 255, 0.92);
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.12);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.1);
+}
+
+.store-wishlist-btn:hover,
+.product-wishlist:hover {
+  transform: scale(1.08);
+  border-color: #f43f5e;
+  color: #f43f5e;
+}
+
+.store-wishlist-btn.active,
+.product-wishlist.active,
+.pdp-wishlist-btn.active {
+  background: #f43f5e !important;
+  border-color: #f43f5e !important;
+  color: #ffffff !important;
+}
+
+.pdp-wishlist-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ca-border-strong);
+  background: var(--ca-surface-2);
+  color: var(--ca-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.18s ease;
+}
+
+.pdp-wishlist-btn:hover {
+  border-color: #f43f5e;
+  color: #f43f5e;
+}
+
+/* ============================================================================
+   WHATSAPP OTP LOGIN MODAL
+============================================================================ */
+
+.otp-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  background: rgba(2, 6, 23, 0.72);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.otp-modal-backdrop.open {
+  display: flex;
+}
+
+.otp-modal-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--ca-surface);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-border-strong);
+  border-radius: 20px;
+  padding: 24px 22px;
+  box-shadow: var(--ca-shadow);
+  position: relative;
+  animation: caFadeUp 0.2s ease;
+}
+
+@keyframes caFadeUp {
+  from { opacity: 0; transform: translateY(12px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.otp-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--ca-border);
+  background: var(--ca-surface-2);
+  color: var(--ca-text);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+}
+
+.otp-modal-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(37, 211, 102, 0.14);
+  color: #22c55e;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 10px;
+}
+
+.otp-modal-title {
+  margin: 0 0 6px;
+  font-size: 21px;
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+.otp-modal-subtitle {
+  margin: 0 0 18px;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--ca-muted);
+}
+
+.otp-field {
+  margin-bottom: 14px;
+}
+
+.otp-field label {
+  display: block;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ca-text);
+  margin-bottom: 6px;
+}
+
+.otp-field label span {
+  font-weight: 500;
+  color: var(--ca-muted);
+}
+
+.otp-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ca-border-strong);
+  background: var(--ca-surface-2);
+  color: var(--ca-text);
+  font-size: 15px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.16s ease;
+}
+
+.otp-input:focus {
+  border-color: var(--ca-accent);
+}
+
+.otp-input-code {
+  text-align: center;
+  letter-spacing: 0.4em;
+  font-size: 22px;
+  font-weight: 800;
+}
+
+.otp-status-banner {
+  display: none;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin-bottom: 14px;
+}
+
+.otp-status-banner.show {
+  display: block;
+}
+
+.otp-status-banner.error {
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  color: #f87171;
+}
+
+html[data-theme="light"] .otp-status-banner.error {
+  color: #b91c1c;
+}
+
+.otp-status-banner.success {
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  color: #4ade80;
+}
+
+html[data-theme="light"] .otp-status-banner.success {
+  color: #15803d;
+}
+
+.otp-btn-primary {
+  width: 100%;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: none;
+  background: linear-gradient(135deg, #f43f5e, #ec4899);
+  color: #ffffff;
+  font-size: 14.5px;
+  font-weight: 800;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+.otp-btn-primary:hover:not(:disabled) {
+  opacity: 0.94;
+  transform: translateY(-1px);
+}
+
+.otp-btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.otp-secondary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.otp-link-btn {
+  background: none;
+  border: none;
+  padding: 4px 2px;
+  color: var(--ca-muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.otp-link-btn:hover:not(:disabled) {
+  color: var(--ca-text);
+  text-decoration: underline;
+}
+
+.otp-link-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+   CUSTOMER PAGES LAYOUT (ACCOUNT, MY ORDERS, WISHLIST)
+============================================================================ */
+
+.ca-page-shell {
+  min-height: calc(100vh - 180px);
+  background: var(--ca-bg);
+  color: var(--ca-text);
+  padding: 24px 16px 64px;
+}
+
+.ca-container {
+  max-width: 1080px;
+  margin: 0 auto;
+}
+
+.ca-page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.ca-page-head h1 {
+  margin: 0;
+  font-size: clamp(22px, 3.2vw, 30px);
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ca-page-head p {
+  margin: 5px 0 0;
+  color: var(--ca-muted);
+  font-size: 14px;
+}
+
+.ca-nav-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.ca-nav-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ca-border);
+  background: var(--ca-surface);
+  color: var(--ca-text);
+  text-decoration: none;
+  font-size: 13.5px;
+  font-weight: 700;
+  transition: all 0.16s ease;
+}
+
+.ca-nav-tab:hover {
+  border-color: var(--ca-accent);
+}
+
+.ca-nav-tab.active {
+  background: linear-gradient(135deg, #f43f5e, #ec4899);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.ca-card {
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-radius: 18px;
+  padding: 20px;
+}
+
+.ca-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.ca-stats-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.ca-stat-card {
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-radius: 16px;
+  padding: 16px 18px;
+  text-decoration: none;
+  color: inherit;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.16s ease, transform 0.16s ease;
+}
+
+.ca-stat-card:hover {
+  border-color: var(--ca-accent);
+  transform: translateY(-1px);
+}
+
+.ca-stat-label {
+  font-size: 12.5px;
+  color: var(--ca-muted);
+  font-weight: 600;
+}
+
+.ca-stat-value {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+.ca-profile-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--ca-border);
+}
+
+.ca-avatar-lg {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #16a34a, #25d366);
+  color: #ffffff;
+  font-size: 24px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ca-verified-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(34, 197, 94, 0.14);
+  color: #22c55e;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ca-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.ca-form-grid .full {
+  grid-column: 1 / -1;
+}
+
+.ca-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 18px;
+  border-radius: 12px;
+  border: 1px solid var(--ca-border-strong);
+  background: var(--ca-surface-2);
+  color: var(--ca-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  text-decoration: none;
+  transition: all 0.16s ease;
+}
+
+.ca-btn:hover {
+  border-color: var(--ca-accent);
+}
+
+.ca-btn-primary {
+  background: linear-gradient(135deg, #f43f5e, #ec4899);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.ca-btn-primary:hover {
+  opacity: 0.94;
+}
+
+.ca-btn-wa {
+  background: linear-gradient(135deg, #16a34a, #25d366);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.ca-btn-danger {
+  background: rgba(239, 68, 68, 0.12);
+  border-color: rgba(239, 68, 68, 0.34);
+  color: #ef4444;
+}
+
+/* ============================================================================
+   MY ORDERS CARDS & ORDER DETAIL MODAL
+============================================================================ */
+
+.orders-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.order-card {
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-radius: 16px;
+  padding: 18px;
+  cursor: pointer;
+  transition: border-color 0.18s ease, transform 0.18s ease;
+}
+
+.order-card:hover {
+  border-color: var(--ca-accent);
+  transform: translateY(-2px);
+}
+
+.order-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--ca-border);
+}
+
+.order-num {
+  font-size: 15.5px;
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+.order-date {
+  font-size: 12.5px;
+  color: var(--ca-muted);
+}
+
+.order-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: capitalize;
+  background: rgba(59, 130, 246, 0.15);
+  color: #60a5fa;
+}
+
+.order-status-badge.delivered,
+.order-status-badge.completed {
+  background: rgba(34, 197, 94, 0.15);
+  color: #22c55e;
+}
+
+.order-status-badge.shipped,
+.order-status-badge.dispatched {
+  background: rgba(168, 85, 247, 0.16);
+  color: #c084fc;
+}
+
+.order-status-badge.cancelled,
+.order-status-badge.failed {
+  background: rgba(239, 68, 68, 0.15);
+  color: #f87171;
+}
+
+.order-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.order-thumbs {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.order-thumb {
+  width: 58px;
+  height: 58px;
+  border-radius: 12px;
+  object-fit: cover;
+  background: var(--ca-surface-2);
+  border: 1px solid var(--ca-border);
+  flex-shrink: 0;
+}
+
+.order-items-summary {
+  min-width: 0;
+  flex: 1;
+}
+
+.order-items-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--ca-text);
+  margin-bottom: 4px;
+}
+
+.order-items-meta {
+  font-size: 12.5px;
+  color: var(--ca-muted);
+}
+
+.order-card-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.order-total {
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+/* ORDER DETAILS MODAL */
+
+.order-detail-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 11500;
+  background: rgba(2, 6, 23, 0.75);
+  backdrop-filter: blur(6px);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.order-detail-backdrop.open {
+  display: flex;
+}
+
+.order-detail-modal {
+  width: 100%;
+  max-width: 680px;
+  max-height: 90vh;
+  overflow-y: auto;
+  background: var(--ca-surface);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-border-strong);
+  border-radius: 20px;
+  padding: 22px;
+  box-shadow: var(--ca-shadow);
+}
+
+.order-detail-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--ca-surface-2);
+  border: 1px solid var(--ca-border);
+}
+
+.order-detail-item img {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  object-fit: cover;
+  flex-shrink: 0;
+}
+
+/* ============================================================================
+   WISHLIST HORIZONTAL COMPACT CARDS
+============================================================================ */
+
+.wishlist-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+  gap: 12px;
+}
+
+.wishlist-card {
+  background: var(--ca-surface);
+  border: 1px solid var(--ca-border);
+  border-radius: 14px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  transition: transform 0.16s ease, border-color 0.16s ease;
+}
+
+.wishlist-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--ca-accent);
+}
+
+.wishlist-card-thumb {
+  width: 72px;
+  height: 72px;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ca-surface-2);
+  border: 1px solid var(--ca-border);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  color: var(--ca-muted);
+}
+
+.wishlist-card-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.wishlist-card-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wishlist-card-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ca-text);
+  text-decoration: none;
+  line-height: 1.3;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.wishlist-card-title:hover {
+  color: var(--ca-accent);
+}
+
+.wishlist-card-price {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wishlist-card-price .sale {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ca-text);
+}
+
+.wishlist-card-price .mrp {
+  font-size: 12px;
+  color: var(--ca-muted);
+  text-decoration: line-through;
+}
+
+.wishlist-card-price .off {
+  font-size: 11px;
+  font-weight: 700;
+  color: #22c55e;
+}
+
+.wishlist-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.wishlist-card-actions .ca-btn {
+  padding: 8px 11px;
+  font-size: 12px;
+  border-radius: 10px;
+  white-space: nowrap;
+}
+
+.wishlist-remove-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--ca-border-strong);
+  background: var(--ca-surface-2);
+  color: var(--ca-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  font-size: 13px;
+  transition: all 0.16s ease;
+  flex-shrink: 0;
+}
+
+.wishlist-remove-btn:hover {
+  border-color: rgba(239, 68, 68, 0.5);
+  background: rgba(239, 68, 68, 0.14);
+  color: #ef4444;
+}
+
+.ca-empty-state {
+  text-align: center;
+  padding: 46px 20px;
+  background: var(--ca-surface);
+  border: 1px dashed var(--ca-border-strong);
+  border-radius: 18px;
+}
+
+.ca-empty-state i {
+  font-size: 38px;
+  color: var(--ca-accent);
+  margin-bottom: 12px;
+}
+
+.ca-empty-state h2,
+.ca-empty-state h3 {
+  margin: 0 0 8px;
+  font-size: 19px;
+}
+
+.ca-empty-state p {
+  margin: 0 auto 18px;
+  max-width: 420px;
+  color: var(--ca-muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+@media (max-width: 720px) {
+  .ca-grid-2,
+  .ca-stats-row,
+  .ca-form-grid,
+  .wishlist-list {
+    grid-template-columns: 1fr;
+  }
+
+  .order-card-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 520px) {
+  .wishlist-card {
+    flex-wrap: wrap;
+    align-items: center;
+    padding: 10px;
+    gap: 10px;
+  }
+
+  .wishlist-card-thumb {
+    width: 62px;
+    height: 62px;
+  }
+
+  .wishlist-card-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid var(--ca-border);
+  }
+
+  .wishlist-card-actions .ca-btn {
+    flex: 1;
+  }
+}

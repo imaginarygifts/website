@@ -20,6 +20,10 @@ import {
     toAbsoluteUrl,
     truncateSeoText
 } from "./seo-utils.js";
+import {
+    isWishlisted,
+    toggleWishlist
+} from "./wishlist.js";
 
 
 
@@ -232,7 +236,7 @@ function updateStorePageMeta(catObj = null, subObj = null){
     const brandName =
         storeSeoSettings.siteName ||
         storeGeneralSettings.companyName ||
-        "Imaginary Gifts";
+        "ShopCom Store";
 
     const shopDefaultTitle =
         storeSeoSettings.shopTitle ||
@@ -1699,11 +1703,23 @@ function createProductCard(
         CARD HTML
     ----------------------------------------------*/
 
+    const wishActive = isWishlisted(product.id);
+
     card.innerHTML = `
 
         <div class="img-wrap">
 
             ${badges}
+
+            <button
+                type="button"
+                class="store-wishlist-btn ${wishActive ? "active" : ""}"
+                data-wishlist-product-id="${escapeAttribute(product.id)}"
+                aria-pressed="${wishActive ? "true" : "false"}"
+                aria-label="${wishActive ? "Remove from wishlist" : "Add to wishlist"}"
+            >
+                <i class="${wishActive ? "fa-solid" : "fa-regular"} fa-heart"></i>
+            </button>
 
 
             ${
@@ -1831,12 +1847,27 @@ function createProductCard(
 
 
     /*----------------------------------------------
+        WISHLIST BUTTON CLICK
+    ----------------------------------------------*/
+
+    const wishBtn = card.querySelector(".store-wishlist-btn");
+    if (wishBtn) {
+        wishBtn.addEventListener("click", (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            toggleWishlist(product.id);
+        });
+    }
+
+    /*----------------------------------------------
         CARD CLICK
     ----------------------------------------------*/
 
     card.addEventListener(
         "click",
-        () => {
+        (event) => {
+
+            if (event.target.closest(".store-wishlist-btn")) return;
 
             if (typeof window.__trackProductClick === "function") {
                 window.__trackProductClick(product.id, product.name || "", true);

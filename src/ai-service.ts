@@ -190,7 +190,7 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
   const imageGuidance =
     imageCount > 0
       ? `You are given ${imageCount} uploaded image(s) of the actual product/subject. Carefully inspect visual details in the images (materials, colors, shape, lighting, engraving/printing, style, occasion, craftsmanship) and weave accurate visual details directly into your writing. Do not invent visual traits that contradict the images.`
-      : 'No images were attached; rely on the provided text inputs and craft compelling, realistic copy for a bespoke gift store.';
+      : 'No images were attached; rely on the provided text inputs and craft compelling, realistic e-commerce copy matching the store niche.';
 
   const regenerateGuidance =
     previousOptions.length > 0 || attempt > 1
@@ -210,19 +210,19 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
 
   const contextBlock = contextLines.length
     ? contextLines.join('\n')
-    : 'No text entered yet — infer the product or gift story entirely from the attached images.';
+    : 'No text entered yet — infer the product or article topic entirely from the attached images.';
 
   const baseSystem =
-    'You are an expert e-commerce copywriter and SEO strategist for Imaginary Gifts, an online customized and personalized gift boutique. Write clear, natural, warm, high-converting English copy without markdown symbols (#, **, *) or emoji spam. Always return valid JSON strictly matching the schema.';
+    'You are an expert e-commerce copywriter and SEO strategist for a modern online store built on ShopCom. Automatically match the tone and vocabulary to the product category and brand context (clothing, electronics, art, home decor, personalized gifts, general merchandise, etc.). Write clear, natural, high-converting English copy without markdown symbols (#, **, *) or emoji spam. Always return valid JSON strictly matching the schema.';
 
   if (req.mode === 'product-title') {
     return {
       systemInstruction: baseSystem,
       userPrompt: [
-        'Generate 3 product title options for this gift item: one SHORT, one MEDIUM, and one LONG.',
+        'Generate 3 product title options for this product: one SHORT, one MEDIUM, and one LONG.',
         '- short: Clean, punchy 3–6 word catalog title.',
         '- medium: Balanced 6–10 word storefront title highlighting the key feature or material.',
-        '- long: Descriptive, SEO-rich 11–16 word title including gift occasion and personalization angle.',
+        '- long: Descriptive, SEO-rich 11–16 word title highlighting key benefits, use case, and style.',
         imageGuidance,
         regenerateGuidance,
         'Context:',
@@ -244,10 +244,10 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
     return {
       systemInstruction: baseSystem,
       userPrompt: [
-        'Generate 3 product description options for this gift item: one SHORT, one MEDIUM, and one LONG.',
+        'Generate 3 product description options for this product: one SHORT, one MEDIUM, and one LONG.',
         '- short: Concise 2–3 sentences (~40–60 words) ideal for quick shoppers.',
-        '- medium: Well-structured 1–2 paragraphs (~90–130 words) covering craftsmanship, personalization appeal, and ideal gifting occasions.',
-        '- long: Rich, persuasive multi-paragraph storefront description (~160–220 words) detailing design, emotional value, occasions, and why it makes a memorable keepsake. Separate paragraphs with blank lines.',
+        '- medium: Well-structured 1–2 paragraphs (~90–130 words) covering quality, key features, and everyday value.',
+        '- long: Rich, persuasive multi-paragraph storefront description (~160–220 words) detailing design, materials, benefits, and ideal use cases. Separate paragraphs with blank lines.',
         imageGuidance,
         regenerateGuidance,
         'Context:',
@@ -272,7 +272,7 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
         'Analyze the product images and context to generate BOTH:',
         '1) 3 product title options (short: 3–6 words, medium: 6–10 words, long: 11–16 SEO words).',
         '2) 3 product description options (short: 40–60 words, medium: 90–130 words, long: 160–220 words with blank lines between paragraphs).',
-        '3) 6–10 comma-separated SEO keywords tailored for gift shoppers.',
+        '3) 6–10 comma-separated SEO keywords tailored for online shoppers in this category.',
         imageGuidance,
         regenerateGuidance,
         'Context:',
@@ -299,7 +299,7 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
     return {
       systemInstruction: baseSystem,
       userPrompt: [
-        'Generate 3 engaging blog headline options for Imaginary Gifts: one SHORT, one MEDIUM, and one LONG.',
+        'Generate 3 engaging blog headline options for this online store: one SHORT, one MEDIUM, and one LONG.',
         '- short: Crisp, editorial 4–7 word headline.',
         '- medium: Compelling 8–12 word blog title with clear reader benefit.',
         '- long: Search-friendly 12–18 word headline optimized for Google & WhatsApp previews.',
@@ -324,10 +324,10 @@ function buildPromptAndSchema(req: AiGenerateRequest, imageCount: number): {
     return {
       systemInstruction: baseSystem,
       userPrompt: [
-        'Write 3 complete blog article versions for Imaginary Gifts: one SHORT, one MEDIUM, and one LONG.',
+        'Write 3 complete blog article versions for this online store: one SHORT, one MEDIUM, and one LONG.',
         '- short: Quick-read journal post (~150–200 words, 3 short paragraphs).',
-        '- medium: Well-rounded gift guide or story (~300–400 words, 4–5 engaging paragraphs).',
-        '- long: In-depth editorial article (~500–650 words, 6–8 paragraphs with clear storytelling, gifting tips, and warm closing call-to-action).',
+        '- medium: Well-rounded buying guide or story (~300–400 words, 4–5 engaging paragraphs).',
+        '- long: In-depth editorial article (~500–650 words, 6–8 paragraphs with clear storytelling, helpful tips, and a strong closing call-to-action).',
         'Use plain text with blank lines between paragraphs (no markdown # or ** syntax). Naturally mention linked products if provided.',
         imageGuidance,
         regenerateGuidance,

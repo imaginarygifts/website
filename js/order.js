@@ -34,6 +34,11 @@ import {
 import { createStoreOrder } from "./order-api.js";
 
 import { clearCart } from "./cart.js";
+import {
+    getCustomerSession,
+    isCustomerAccountsEnabled,
+    requireCustomerLogin
+} from "./customer-auth.js";
 
 
 /* ======================================================
@@ -53,7 +58,7 @@ let siteSettings = {
     metaDescription: "",
     metaKeywords: "",
     razorpayKeyId: "",
-    orderPrefix: "IG"
+    orderPrefix: "SC"
 
 };
 
@@ -394,15 +399,53 @@ function applySiteSettings() {
    LOAD ORDER
 ====================================================== */
 
+function prefillOrderFormFromCustomer(loggedInCustomer) {
+    if (!loggedInCustomer) return;
+    const nameEl = document.getElementById("custName");
+    const phoneEl = document.getElementById("custPhone");
+    const addrEl = document.getElementById("custAddress");
+    const pinEl = document.getElementById("custPincode");
+
+    if (nameEl && !nameEl.value.trim() && loggedInCustomer.name) {
+        nameEl.value = loggedInCustomer.name;
+    }
+    if (phoneEl && !phoneEl.value.trim() && loggedInCustomer.phone) {
+        const digits = String(loggedInCustomer.phone).replace(/\D/g, "");
+        phoneEl.value = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+    }
+    const addr = loggedInCustomer.address || {};
+    const fullAddress = [addr.line1, addr.line2, addr.city, addr.state].filter(Boolean).join(", ");
+    if (addrEl && !addrEl.value.trim() && fullAddress) {
+        addrEl.value = fullAddress;
+    }
+    if (pinEl && !pinEl.value.trim() && addr.pincode) {
+        pinEl.value = addr.pincode;
+    }
+}
+
 async function loadOrder() {
 
     try {
 
-        await Promise.all([
+        const [, , , accountsEnabled, loggedInCustomer] = await Promise.all([
             loadSiteSettings(),
             checkWhatsappApiConnected(),
-            loadIntegrationStatus()
+            loadIntegrationStatus(),
+            isCustomerAccountsEnabled().catch(() => false),
+            getCustomerSession().catch(() => null)
         ]);
+
+        if (loggedInCustomer) {
+            prefillOrderFormFromCustomer(loggedInCustomer);
+        } else if (accountsEnabled) {
+            requireCustomerLogin({
+                subtitle: "Please sign in to complete your checkout."
+            }).then((auth) => {
+                if (auth?.customer) {
+                    prefillOrderFormFromCustomer(auth.customer);
+                }
+            });
+        }
 
 
         const raw =
@@ -5111,6 +5154,18 @@ async function() {
 
 
     try {
+
+        const auth = await requireCustomerLogin({
+            subtitle: "Please sign in to place your order."
+        });
+
+        if (!auth.allowed) {
+            return;
+        }
+
+        if (auth.customer) {
+            prefillOrderFormFromCustomer(auth.customer);
+        }
 
         const customer =
             validateForm();

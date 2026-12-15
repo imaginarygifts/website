@@ -26,6 +26,7 @@ import {
 } from "./cart.js";
 
 import { getIntegrationStatus } from "./site-settings.js";
+import { requireCustomerLogin } from "./customer-auth.js";
 
 
 /* ============================================================
@@ -33,12 +34,12 @@ import { getIntegrationStatus } from "./site-settings.js";
    ============================================================ */
 
 let siteSettings = {
-    companyName: "Imaginary Gifts",
+    companyName: "ShopCom Store",
     whatsapp: "",
     email: "",
     logoUrl: "",
     razorpayKeyId: "",
-    orderPrefix: "IG",
+    orderPrefix: "SC",
     orderButton: "whatsapp",
     websiteTitle: ""
 };
@@ -1901,6 +1902,36 @@ async function checkoutFromCart() {
         return;
     }
 
+    const auth = await requireCustomerLogin({
+        subtitle: "Please sign in to proceed to checkout."
+    });
+
+    if (!auth.allowed) {
+        return;
+    }
+
+    if (auth.customer) {
+        const nameEl = document.getElementById("cartCustomerName");
+        const phoneEl = document.getElementById("cartCustomerPhone");
+        const addrEl = document.getElementById("cartCustomerAddress");
+        const pinEl = document.getElementById("cartCustomerPincode");
+        if (nameEl && !nameEl.value.trim() && auth.customer.name) {
+            nameEl.value = auth.customer.name;
+        }
+        if (phoneEl && !phoneEl.value.trim() && auth.customer.phone) {
+            const digits = String(auth.customer.phone).replace(/\D/g, "");
+            phoneEl.value = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+        }
+        const addr = auth.customer.address || {};
+        const fullAddr = [addr.line1, addr.line2, addr.city, addr.state].filter(Boolean).join(", ");
+        if (addrEl && !addrEl.value.trim() && fullAddr) {
+            addrEl.value = fullAddr;
+        }
+        if (pinEl && !pinEl.value.trim() && addr.pincode) {
+            pinEl.value = addr.pincode;
+        }
+    }
+
 
     const checkoutButton =
         document.getElementById(
@@ -2266,7 +2297,7 @@ function buildCartWhatsAppMessage(
     const companyName =
         String(
             siteSettings.companyName ||
-            "Imaginary Gifts"
+            "ShopCom Store"
         ).trim();
 
 
@@ -2904,7 +2935,7 @@ async function saveCartOrder(
 
         companyName:
             siteSettings.companyName ||
-            "Imaginary Gifts",
+            "ShopCom Store",
 
         orderPrefix:
             siteSettings.orderPrefix ||

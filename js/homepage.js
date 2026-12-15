@@ -19,6 +19,7 @@ import {
 import { renderYoutubeCarousel } from "./youtube-carousel.js";
 import { buildProductUrl } from "./seo-utils.js";
 import { addToCart } from "./cart.js";
+import { isWishlisted, toggleWishlist } from "./wishlist.js";
 
 const homepageProductLookup = new Map();
 
@@ -2494,15 +2495,19 @@ function createProductCard(
 
 
                 <button
-                    class="product-wishlist"
+                    class="product-wishlist ${isWishlisted(product.id) ? "active" : ""}"
                     type="button"
+                    data-wishlist-product-id="${escapeAttribute(product.id)}"
+                    aria-pressed="${isWishlisted(product.id) ? "true" : "false"}"
+                    aria-label="${isWishlisted(product.id) ? "Remove from wishlist" : "Add to wishlist"}"
                     onclick="
                         event.preventDefault();
                         event.stopPropagation();
+                        window.toggleShopcomWishlist && window.toggleShopcomWishlist(this.dataset.wishlistProductId);
                     "
                 >
 
-                    ♡
+                    ${isWishlisted(product.id) ? "♥" : "♡"}
 
                 </button>
 

@@ -685,13 +685,31 @@ export async function signInWithEmailAndPassword(
   email,
   password
 ) {
-  const result = await request("/auth/login", {
-    method: "POST",
-    body: JSON.stringify({
-      email,
-      password
-    })
-  });
+  const cleanedIdentifier = String(email || "").trim();
+  let result;
+
+  try {
+    result = await request("/auth/login", {
+      method: "POST",
+      body: JSON.stringify({
+        email: cleanedIdentifier,
+        password
+      })
+    });
+  } catch (err) {
+    const lowerIdentifier = cleanedIdentifier.toLowerCase();
+    if (err?.status === 401 && lowerIdentifier && lowerIdentifier !== cleanedIdentifier) {
+      result = await request("/auth/login", {
+        method: "POST",
+        body: JSON.stringify({
+          email: lowerIdentifier,
+          password
+        })
+      });
+    } else {
+      throw err;
+    }
+  }
 
   const normalizedUser = normalizeUser(result.user);
   auth.currentUser = normalizedUser;

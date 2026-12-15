@@ -588,10 +588,11 @@ function openManualTrackingWhatsapp() {
   const name = orderData.customer?.name || "Customer";
   const orderNo = orderData.orderNumber || orderId;
 
+  const storeName = String(orderData?.companyName || "ShopCom Store").trim();
   const lines = [
     `Hello ${name},`,
     "",
-    `Your order ${orderNo} from *Imaginary Gifts* has been shipped!`
+    `Your order ${orderNo} from *${storeName}* has been shipped!`
   ];
   if (courier) lines.push(`Courier: ${courier}`);
   if (awb) lines.push(`AWB / Tracking No: *${awb}*`);

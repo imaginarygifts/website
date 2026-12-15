@@ -268,7 +268,7 @@ async function showBrowserNotification(notif) {
     return;
   }
 
-  const title = String(notif.title || "Imaginary Gifts").slice(0, 120);
+  const title = String(notif.title || "ShopCom Store").slice(0, 120);
   const body = String(notif.message || notif.body || "").slice(0, 400);
   const url = sanitizeNavUrl(notif.url || "/");
   const icon =
@@ -490,7 +490,7 @@ function mountPushPermissionPopup() {
   injectPushPopupStyles();
 
   const companyName =
-    document.documentElement.getAttribute("data-company") || "Imaginary Gifts";
+    document.documentElement.getAttribute("data-company") || "ShopCom Store";
 
   const popup = document.createElement("aside");
   popup.id = "igPushPopup";

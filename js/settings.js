@@ -135,7 +135,9 @@ async function loadSettings() {
             setFrontendThemeValue("dark");
 
             setValue("orderButton", "whatsapp");
-            setValue("orderPrefix", "IG");
+            setValue("orderPrefix", "SC");
+            savedEnableCustomerAccounts = false;
+            applyCustomerAccountsToggleState();
 
             setValue("aboutUs", "");
             setValue("contactUs", "");
@@ -160,7 +162,9 @@ async function loadSettings() {
         setFrontendThemeValue(settings.frontendTheme);
 
         setValue("orderButton", settings.orderButton || "whatsapp");
-        setValue("orderPrefix", settings.orderPrefix || "IG");
+        setValue("orderPrefix", settings.orderPrefix || "SC");
+        savedEnableCustomerAccounts = settings.enableCustomerAccounts === true;
+        applyCustomerAccountsToggleState();
 
         setValue("aboutUs", settings.aboutUs);
         setValue("contactUs", settings.contactUs);
@@ -190,12 +194,46 @@ async function loadSettings() {
 
 }
 
+let whatsappApiConnected = false;
+let savedEnableCustomerAccounts = false;
+
+function applyCustomerAccountsToggleState() {
+    const toggleEl = document.getElementById("enableCustomerAccounts");
+    const badgeEl = document.getElementById("customerAccountsWaBadge");
+    const hintEl = document.getElementById("customerAccountsHint");
+    if (!toggleEl) return;
+
+    if (!whatsappApiConnected) {
+        toggleEl.checked = false;
+        toggleEl.disabled = true;
+        if (badgeEl) {
+            badgeEl.textContent = "WhatsApp API Required";
+            badgeEl.className = "settings-wa-badge is-locked";
+        }
+        if (hintEl) {
+            hintEl.className = "settings-toggle-hint";
+            hintEl.innerHTML =
+                'Connect WhatsApp Business API in <a href="api-integrations.html">API Integrations</a> to unlock Customer Login, Wishlist &amp; My Orders.';
+        }
+        return;
+    }
+
+    toggleEl.disabled = false;
+    toggleEl.checked = Boolean(savedEnableCustomerAccounts);
+    if (badgeEl) {
+        badgeEl.textContent = "WhatsApp API Connected";
+        badgeEl.className = "settings-wa-badge is-ready";
+    }
+    if (hintEl) {
+        hintEl.className = "settings-toggle-hint is-ready";
+        hintEl.textContent =
+            "WhatsApp Business API is connected. You can turn Customer Login, Wishlist & My Orders on or off anytime.";
+    }
+}
+
 async function syncOrderButtonRazorpayAvailability() {
     const selectEl = document.getElementById("orderButton");
-    if (!selectEl) return;
-
-    const buyNowOption = selectEl.querySelector('option[value="buyNow"]');
-    if (!buyNowOption) return;
+    const buyNowOption = selectEl?.querySelector('option[value="buyNow"]');
 
     try {
         const resp = await fetch("/api/integrations/public", {
@@ -205,20 +243,26 @@ async function syncOrderButtonRazorpayAvailability() {
         });
         const data = await resp.json().catch(() => null);
         const razorpayConnected = Boolean(resp.ok && data?.razorpay);
+        whatsappApiConnected = Boolean(resp.ok && data?.whatsapp);
 
-        buyNowOption.textContent = razorpayConnected
-            ? "Buy Now"
-            : "Buy Now (Requires Razorpay in API Integrations)";
+        if (buyNowOption) {
+            buyNowOption.textContent = razorpayConnected
+                ? "Buy Now"
+                : "Buy Now (Requires Razorpay in API Integrations)";
 
-        const fieldWrap = selectEl.closest(".form-group");
-        const helpEl = fieldWrap?.querySelector("small");
-        if (helpEl) {
-            helpEl.textContent = razorpayConnected
-                ? "This controls the main sticky order button shown on product pages."
-                : "Buy Now only appears on the storefront when Razorpay is connected in API Integrations; otherwise WhatsApp Order is shown.";
+            const fieldWrap = selectEl.closest(".form-group");
+            const helpEl = fieldWrap?.querySelector("small");
+            if (helpEl) {
+                helpEl.textContent = razorpayConnected
+                    ? "This controls the main sticky order button shown on product pages."
+                    : "Buy Now only appears on the storefront when Razorpay is connected in API Integrations; otherwise WhatsApp Order is shown.";
+            }
         }
+
+        applyCustomerAccountsToggleState();
     } catch {
-        // ignore network hiccup
+        whatsappApiConnected = false;
+        applyCustomerAccountsToggleState();
     }
 }
 
@@ -394,7 +438,7 @@ async function handleSave(event) {
             ORDER PREFIX
         ==========================================*/
 
-        let orderPrefix = getValue("orderPrefix") || "IG";
+        let orderPrefix = getValue("orderPrefix") || "SC";
 
         orderPrefix = orderPrefix
             .replace(/\s+/g, "")
@@ -403,7 +447,7 @@ async function handleSave(event) {
             .replace(/[^A-Z0-9]/g, "");
 
         if (!orderPrefix) {
-            orderPrefix = "IG";
+            orderPrefix = "SC";
         }
 
         /*==========================================
@@ -411,6 +455,16 @@ async function handleSave(event) {
         ==========================================*/
 
         const frontendTheme = getFrontendThemeValue();
+
+        /*==========================================
+            CUSTOMER ACCOUNTS TOGGLE (WHATSAPP GATED)
+        ==========================================*/
+
+        const enableCustomerAccountsEl = document.getElementById("enableCustomerAccounts");
+        const enableCustomerAccounts = Boolean(
+            whatsappApiConnected && enableCustomerAccountsEl?.checked
+        );
+        savedEnableCustomerAccounts = enableCustomerAccounts;
 
         /*==========================================
             COLLECT SETTINGS
@@ -429,6 +483,8 @@ async function handleSave(event) {
             orderButton,
 
             orderPrefix,
+
+            enableCustomerAccounts,
 
             aboutUs: getValue("aboutUs"),
 

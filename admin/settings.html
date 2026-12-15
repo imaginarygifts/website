@@ -160,7 +160,7 @@
                     <input
                         type="text"
                         id="companyName"
-                        placeholder="Imaginary Gifts"
+                        placeholder="Your Store Name (e.g. ShopCom Store)"
                         autocomplete="organization"
                     >
 
@@ -180,14 +180,13 @@
                     <input
                         type="tel"
                         id="whatsapp"
-                        placeholder="919876543210"
+                        placeholder="91XXXXXXXXXX"
                         autocomplete="tel"
                     >
 
 
                     <small>
-                        Include country code,
-                        e.g. 919876543210
+                        Include country code without + (e.g. 91 followed by 10-digit number)
                     </small>
 
                 </div>
@@ -206,7 +205,7 @@
                     <input
                         type="email"
                         id="email"
-                        placeholder="hello@example.com"
+                        placeholder="support@shopcom.in"
                         autocomplete="email"
                     >
 
@@ -359,13 +358,13 @@
                         <input
                             type="text"
                             id="orderPrefix"
-                            placeholder="IG"
+                            placeholder="SC"
                             maxlength="10"
                             autocomplete="off"
                         >
 
                         <small>
-                            Example: IG → IG-1001, IG-1002, IG-1003
+                            Example: SC → SC-1001, SC-1002, SC-1003
                         </small>
 
                     </div>
@@ -407,6 +406,58 @@
                 </div>
 
 
+
+            </div>
+
+
+
+            <!-- =========================================
+                 CUSTOMER ACCOUNTS, WISHLIST & MY ORDERS
+            ========================================== -->
+
+            <div class="settings-card">
+
+                <div class="settings-card-header">
+
+                    <h2>
+                        Customer Login, Wishlist &amp; My Orders
+                    </h2>
+
+                    <p>
+                        Control storefront customer sign-in, wishlist saving, and order history. Disabled by default and requires WhatsApp Business API.
+                    </p>
+
+                </div>
+
+                <div class="settings-toggle-row" id="customerAccountsToggleRow">
+
+                    <div class="settings-toggle-copy">
+                        <div class="settings-toggle-title-row">
+                            <label for="enableCustomerAccounts" class="settings-toggle-label">
+                                Enable Frontend Login, Wishlist &amp; My Orders
+                            </label>
+                            <span id="customerAccountsWaBadge" class="settings-wa-badge is-locked">
+                                WhatsApp API Required
+                            </span>
+                        </div>
+                        <p class="settings-toggle-desc">
+                            When turned on, customers sign in with OTP before saving to Wishlist, using Buy Now, or completing Checkout, and can track their orders under My Orders.
+                        </p>
+                        <small id="customerAccountsHint" class="settings-toggle-hint">
+                            Connect WhatsApp Business API in <a href="api-integrations.html">API Integrations</a> to unlock this feature.
+                        </small>
+                    </div>
+
+                    <label class="settings-switch" aria-label="Enable Customer Login, Wishlist and My Orders">
+                        <input
+                            type="checkbox"
+                            id="enableCustomerAccounts"
+                            disabled
+                        >
+                        <span class="settings-switch-slider"></span>
+                    </label>
+
+                </div>
 
             </div>
 

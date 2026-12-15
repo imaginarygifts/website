@@ -102,7 +102,7 @@ function updateLivePreview() {
   } catch {}
 
   const siteName =
-    String(siteNameInput?.value || generalSettings.companyName || "Imaginary Gifts").trim();
+    String(siteNameInput?.value || generalSettings.companyName || "ShopCom Store").trim();
   const fallbackLogo =
     String(defaultOgImageInput?.value || generalSettings.logoUrl || "").trim();
 
@@ -116,11 +116,11 @@ function updateLivePreview() {
     title =
       String(homeTitleInput?.value || "").trim() ||
       generalSettings.siteTitle ||
-      `${siteName} — Customized Gifts`;
+      `${siteName} — Online Store`;
     desc =
       String(homeDescInput?.value || "").trim() ||
       generalSettings.metaDescription ||
-      `Shop customized and personalized gifts from ${siteName}.`;
+      `Shop quality products online from ${siteName}.`;
     img = String(homeOgImageInput?.value || "").trim() || fallbackLogo;
     url = `${origin}/`;
   } else if (activePreviewMode === "shop") {
@@ -128,13 +128,13 @@ function updateLivePreview() {
       String(shopTitleInput?.value || "").trim() || `Shop All Products | ${siteName}`;
     desc =
       String(shopDescInput?.value || "").trim() ||
-      `Explore our full range of personalized gifts at ${siteName}.`;
+      `Explore our full product catalog at ${siteName}.`;
     img = String(shopOgImageInput?.value || "").trim() || fallbackLogo;
     url = `${origin}/shop`;
   } else {
     const sample = productsList[0] || {
-      name: "Custom LED Heart Photo Frame",
-      description: "Personalized engraved acrylic LED photo lamp with warm glow and fast shipping.",
+      name: "Featured Store Product",
+      description: "High-quality product crafted with care and delivered safely to your doorstep.",
       basePrice: 899,
       salePrice: 599,
       images: []

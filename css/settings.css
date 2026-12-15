@@ -1301,3 +1301,142 @@ body{
         flex-direction: column-reverse;
     }
 }
+
+/*==================================================
+    CUSTOMER ACCOUNTS FEATURE TOGGLE
+==================================================*/
+
+.settings-toggle-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 16px 18px;
+    border-radius: 12px;
+    border: 1px solid #2d2d37;
+    background: #121218;
+}
+
+.settings-toggle-copy {
+    flex: 1;
+    min-width: 0;
+}
+
+.settings-toggle-title-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.settings-toggle-label {
+    font-size: 15px;
+    font-weight: 700;
+    color: #ffffff;
+    cursor: pointer;
+    margin: 0;
+}
+
+.settings-wa-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.2px;
+}
+
+.settings-wa-badge.is-locked {
+    background: rgba(245, 158, 11, 0.14);
+    color: #fbbf24;
+    border: 1px solid rgba(245, 158, 11, 0.35);
+}
+
+.settings-wa-badge.is-ready {
+    background: rgba(16, 185, 129, 0.14);
+    color: #34d399;
+    border: 1px solid rgba(16, 185, 129, 0.35);
+}
+
+.settings-toggle-desc {
+    margin: 0 0 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: #a3a3b2;
+}
+
+.settings-toggle-hint {
+    display: block;
+    font-size: 12px;
+    color: #fbbf24;
+    line-height: 1.45;
+}
+
+.settings-toggle-hint.is-ready {
+    color: #86efac;
+}
+
+.settings-toggle-hint a {
+    color: #60a5fa;
+    text-decoration: underline;
+    font-weight: 600;
+}
+
+.settings-switch {
+    position: relative;
+    display: inline-block;
+    width: 52px;
+    height: 30px;
+    flex-shrink: 0;
+}
+
+.settings-switch input {
+    opacity: 0;
+    width: 0;
+    height: 0;
+    position: absolute;
+}
+
+.settings-switch-slider {
+    position: absolute;
+    inset: 0;
+    cursor: pointer;
+    background: #2f2f3b;
+    border: 1px solid #444454;
+    border-radius: 999px;
+    transition: background 0.2s ease, border-color 0.2s ease, opacity 0.2s ease;
+}
+
+.settings-switch-slider::before {
+    content: "";
+    position: absolute;
+    width: 22px;
+    height: 22px;
+    left: 3px;
+    top: 3px;
+    border-radius: 50%;
+    background: #ffffff;
+    transition: transform 0.2s ease;
+}
+
+.settings-switch input:checked + .settings-switch-slider {
+    background: #2563eb;
+    border-color: #3b82f6;
+}
+
+.settings-switch input:checked + .settings-switch-slider::before {
+    transform: translateX(22px);
+}
+
+.settings-switch input:disabled + .settings-switch-slider {
+    opacity: 0.42;
+    cursor: not-allowed;
+}
+
+@media (max-width: 600px) {
+    .settings-toggle-row {
+        align-items: flex-start;
+    }
+}

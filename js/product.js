@@ -9,6 +9,8 @@ import {
 } from "./cloudflare-api.js";
 import { createStoreOrder } from "./order-api.js";
 import { parseYouTubeVideoUrl } from "./video-compressor.js";
+import { isWishlisted, toggleWishlist } from "./wishlist.js";
+import { requireCustomerLogin } from "./customer-auth.js";
 
 import {
     doc,
@@ -301,7 +303,7 @@ function applySiteSettings() {
 
     const companyName =
         siteSettings.companyName ||
-        "Imaginary Gifts";
+        "ShopCom Store";
 
 
     /* PAGE TITLE */
@@ -727,7 +729,7 @@ function updatePageMeta() {
     const companyName =
         seoSettings.siteName ||
         siteSettings.companyName ||
-        "Imaginary Gifts";
+        "ShopCom Store";
 
     const rawName = String(product.name || companyName).trim();
     const pageTitle = rawName;
@@ -1556,11 +1558,30 @@ function render() {
        PRICE (BELOW VARIANTS, ABOVE BUTTONS)
     ================================================== */
 
+    const wishSaved = isWishlisted(product.id);
     html += priceHTML;
+    html += `
+        <div style="margin: 12px 0 6px;">
+            <button
+                type="button"
+                id="pdpWishlistBtn"
+                class="pdp-wishlist-btn ${wishSaved ? "active" : ""}"
+                data-wishlist-product-id="${escapeAttribute(product.id)}"
+                aria-pressed="${wishSaved ? "true" : "false"}"
+            >
+                <i class="${wishSaved ? "fa-solid" : "fa-regular"} fa-heart"></i>
+                <span data-wishlist-label>${wishSaved ? "Saved in Wishlist" : "Add to Wishlist"}</span>
+            </button>
+        </div>
+    `;
 
 
     details.innerHTML =
         html;
+
+    document.getElementById("pdpWishlistBtn")?.addEventListener("click", () => {
+        toggleWishlist(product.id);
+    });
 
     updateCustomDeliveryChargeDisplay();
 
@@ -4321,7 +4342,42 @@ function validateVariantSelections() {
    ORDER NOW / WHATSAPP
 ================================================== */
 
-window.orderNow = function() {
+function prefillProductOrderModalFromCustomer(customer) {
+    if (!customer) return;
+    const nameEl = document.getElementById("custName");
+    const phoneEl = document.getElementById("custPhone");
+    const addrEl = document.getElementById("custAddress");
+    const pinEl = document.getElementById("custPincode");
+    if (nameEl && !nameEl.value.trim() && customer.name) {
+        nameEl.value = customer.name;
+    }
+    if (phoneEl && !phoneEl.value.trim() && customer.phone) {
+        const digits = String(customer.phone).replace(/\D/g, "");
+        phoneEl.value = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+    }
+    const addr = customer.address || {};
+    const fullAddress = [addr.line1, addr.line2, addr.city, addr.state].filter(Boolean).join(", ");
+    if (addrEl && !addrEl.value.trim() && fullAddress) {
+        addrEl.value = fullAddress;
+    }
+    if (pinEl && !pinEl.value.trim() && addr.pincode) {
+        pinEl.value = addr.pincode;
+    }
+}
+
+window.orderNow = async function() {
+
+    const auth = await requireCustomerLogin({
+        subtitle: "Please sign in to place your order."
+    });
+
+    if (!auth.allowed) {
+        return;
+    }
+
+    if (auth.customer) {
+        prefillProductOrderModalFromCustomer(auth.customer);
+    }
 
     handleProductAction(
         "whatsapp"
@@ -5461,10 +5517,22 @@ function() {
    BUY NOW
 ================================================== */
 
-window.buyNow = function() {
+window.buyNow = async function() {
+
+    const auth = await requireCustomerLogin({
+        subtitle: "Please sign in to continue with Buy Now."
+    });
+
+    if (!auth.allowed) {
+        return;
+    }
+
+    if (auth.customer) {
+        prefillProductOrderModalFromCustomer(auth.customer);
+    }
 
     if (!integrationStatus.razorpay || !siteSettings.razorpayKeyId) {
-        window.orderNow();
+        handleProductAction("whatsapp");
         return;
     }
 

@@ -232,7 +232,7 @@ function renderBlogFeed() {
     feedContainer.innerHTML = `
       <div class="blog-empty-box">
         <h3>${verifiedBlogs.length ? "No matching stories found" : "No verified stories published yet"}</h3>
-        <p>${verifiedBlogs.length ? "Try clearing your search or selecting another category." : "Be the first to share a story or gift guide with our community."}</p>
+        <p>${verifiedBlogs.length ? "Try clearing your search or selecting another category." : "Be the first to share a story or buying guide with our community."}</p>
         <button type="button" class="blog-btn blog-btn-primary" id="emptyWriteBlogBtn" style="margin-top: 14px;">
           <i class="fa-solid fa-pen-nib" aria-hidden="true"></i> Write a Blog
         </button>
@@ -264,7 +264,7 @@ function renderBlogFeed() {
         <h2 class="blog-featured-title">${escapeHtml(featured.title)}</h2>
         <p class="blog-excerpt">${escapeHtml(featured.excerpt || truncateSeoText(featured.content, 175))}</p>
         <div class="blog-card-footer">
-          <span>By ${escapeHtml(featured.authorName || "Imaginary Gifts")}</span>
+          <span>By ${escapeHtml(featured.authorName || "ShopCom Team")}</span>
           <span>
             <i class="fa-regular fa-heart" aria-hidden="true"></i> ${Number(featured.likesCount || 0)}
             &nbsp;&nbsp;
@@ -300,7 +300,7 @@ function renderBlogFeed() {
                 <h3 class="blog-card-title">${escapeHtml(b.title)}</h3>
                 <p class="blog-excerpt">${escapeHtml(b.excerpt || truncateSeoText(b.content, 120))}</p>
                 <div class="blog-card-footer">
-                  <span>${escapeHtml(b.authorName || "Imaginary Gifts")}</span>
+                  <span>${escapeHtml(b.authorName || "ShopCom Team")}</span>
                   <span>
                     <i class="fa-regular fa-heart" aria-hidden="true"></i> ${Number(b.likesCount || 0)}
                     &nbsp;&nbsp;
@@ -422,7 +422,7 @@ function renderBlogReader(blog, comments) {
       <div class="blog-meta-line">
         <span>${escapeHtml(blog.category || "Stories")}</span>
         <span aria-hidden="true">·</span>
-        <span>By ${escapeHtml(blog.authorName || "Imaginary Gifts")}</span>
+        <span>By ${escapeHtml(blog.authorName || "ShopCom Team")}</span>
         <span aria-hidden="true">·</span>
         <span>${escapeHtml(dateLabel)}</span>
         <span aria-hidden="true">·</span>
@@ -650,8 +650,8 @@ function navigateToFeed(pushHistory = false) {
     } catch {}
   }
   setPageSeoMeta(
-    "Blog & Gift Stories",
-    "Explore gift guides, customer stories, videos, and inspiration.",
+    "Blog & Stories",
+    "Explore buying guides, customer stories, videos, and inspiration.",
     "/blog"
   );
   window.scrollTo({ top: 0, behavior: "smooth" });

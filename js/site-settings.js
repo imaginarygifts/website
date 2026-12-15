@@ -63,15 +63,15 @@ const DEFAULT_SETTINGS = {
 
     logoUrl: "",
 
-    companyName: "Imaginary Gifts",
+    companyName: "ShopCom Store",
 
     whatsapp: "",
 
     email: "",
 
-    siteTitle: "Imaginary Gifts - Customized Gifts",
+    siteTitle: "ShopCom Store — Online Shopping",
 
-    metaDescription: "Customized gifts from Imaginary Gifts",
+    metaDescription: "Shop quality products online with fast delivery. Powered by ShopCom.",
 
     frontendTheme: "dark",
 
@@ -506,7 +506,7 @@ function applySiteSettings(settings) {
     const pageUsesCustomDescription =
         document.documentElement.dataset.customMetaDescription === "true" || isProductPage || isBlogPage;
 
-    const brandName = seo.siteName || settings.companyName || "Imaginary Gifts";
+    const brandName = seo.siteName || settings.companyName || "ShopCom Store";
 
     const resolvedTitle = isShopOrCatPage
         ? (seo.shopTitle || settings.siteTitle || `Shop | ${brandName}`)

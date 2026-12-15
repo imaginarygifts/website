@@ -885,6 +885,8 @@ window.sendWhatsappMessage = function (type) {
     const name = order?.customer?.name || "";
     const orderId = order?.orderNumber || "";
     const amount = getOrderTotal(order);
+    const storeName = String(order?.companyName || "ShopCom Store").trim();
+    const productLink = `${window.location.origin}/product.html?id=${encodeURIComponent(order.productId || "")}`;
 
     let message = "";
 
@@ -892,12 +894,12 @@ window.sendWhatsappMessage = function (type) {
       message =
 `Hello ${name} 👋
 
-Your payment for order ${orderId} from *Imaginary Gifts* is pending.
+Your payment for order ${orderId} from *${storeName}* is pending.
 
 Amount: ₹${amount}
 
 Product:
-https://imaginarygifts.shopcom.in/product.html?id=${order.productId}
+${productLink}
 
 Please complete the payment.
 
@@ -908,12 +910,12 @@ Thank you.`;
       message =
 `Hello ${name} 👋
 
-Your order ${orderId} from *Imaginary Gifts* is currently *${getOrderStatus(order)}*.
+Your order ${orderId} from *${storeName}* is currently *${getOrderStatus(order)}*.
 
 We will update you once its Ready.
 
 Product:
-https://imaginarygifts.shopcom.in/product.html?id=${order.productId}
+${productLink}
 
 Thank you for shopping with us.`;
     }
@@ -922,10 +924,10 @@ Thank you for shopping with us.`;
       message =
 `Hello ${name} 👋
 
-Your order ${orderId} from *Imaginary Gifts* has been confirmed.
+Your order ${orderId} from *${storeName}* has been confirmed.
 
 Product:
-https://imaginarygifts.shopcom.in/product.html?id=${order.productId}
+${productLink}
 
 We will start preparing your order shortly.
 
@@ -936,14 +938,14 @@ Thank you for choosing us.`;
       message =
 `Hello ${name} 👋
 
-Payment status for order ${orderId} from *Imaginary Gifts*:
+Payment status for order ${orderId} from *${storeName}*:
 
 Status: *${getPaymentStatus(order)}*
 
 Amount: ₹${amount}
 
 Product:
-https://imaginarygifts.shopcom.in/product.html?id=${order.productId}
+${productLink}
 
 Thank you.`;
     }
@@ -1292,10 +1294,11 @@ function buildTrackingWhatsappUrl(order) {
   const name = order?.customer?.name || "Customer";
   const orderNo = order?.orderNumber || order?.id || "";
 
+  const storeName = String(order?.companyName || "ShopCom Store").trim();
   const lines = [
     `Hello ${name},`,
     "",
-    `Your order ${orderNo} from *Imaginary Gifts* has been shipped!`
+    `Your order ${orderNo} from *${storeName}* has been shipped!`
   ];
   if (courier) lines.push(`Courier: ${courier}`);
   if (awb) lines.push(`AWB / Tracking No: *${awb}*`);

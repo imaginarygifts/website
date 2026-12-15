@@ -4,7 +4,6 @@ const PROVIDER_LABELS = {
   razorpay: "Razorpay Payments",
   gemini: "Google Gemini AI",
   shiprocket: "Shiprocket Shipping",
-  firebase: "Firebase Messaging (FCM)",
   whatsapp: "WhatsApp Business API"
 };
 
@@ -124,13 +123,6 @@ function applyIntegrationData(provider, cfg) {
     document.getElementById("srEmail").value = cfg.email || "";
     document.getElementById("srPassword").value = "";
     setHint("hint-srPassword", cfg.hasPassword ? "Saved" : "");
-  } else if (provider === "firebase") {
-    document.getElementById("fbEnabled").checked = Boolean(cfg.enabled);
-    document.getElementById("fbProjectId").value = cfg.projectId || "";
-    document.getElementById("fbSenderId").value = cfg.messagingSenderId || "";
-    document.getElementById("fbVapidKey").value = cfg.vapidKey || "";
-    document.getElementById("fbPrivateKey").value = "";
-    setHint("hint-fbPrivateKey", cfg.hasPrivateKey ? "Saved (Server Only)" : "");
   } else if (provider === "whatsapp") {
     document.getElementById("waEnabled").checked = Boolean(cfg.enabled);
     document.getElementById("waPhoneNumberId").value = cfg.phoneNumberId || "";
@@ -159,15 +151,6 @@ function collectProviderPayload(provider) {
       enabled: document.getElementById("srEnabled").checked,
       email: document.getElementById("srEmail").value.trim(),
       password: document.getElementById("srPassword").value
-    };
-  }
-  if (provider === "firebase") {
-    return {
-      enabled: document.getElementById("fbEnabled").checked,
-      projectId: document.getElementById("fbProjectId").value.trim(),
-      messagingSenderId: document.getElementById("fbSenderId").value.trim(),
-      vapidKey: document.getElementById("fbVapidKey").value.trim(),
-      privateKey: document.getElementById("fbPrivateKey").value.trim()
     };
   }
   if (provider === "whatsapp") {
@@ -200,19 +183,6 @@ function validateProviderPayload(provider, payload) {
     }
     if (!payload.password && !saved.hasPassword) {
       return "Shiprocket API Password is required.";
-    }
-  } else if (provider === "firebase") {
-    if (!payload.projectId) {
-      return "Firebase Project ID is required.";
-    }
-    if (!payload.messagingSenderId) {
-      return "Messaging Sender ID is required.";
-    }
-    if (!payload.vapidKey) {
-      return "Web Push VAPID Public Key is required.";
-    }
-    if (!payload.privateKey && !saved.hasPrivateKey) {
-      return "Service Account Private Key / FCM Server Key is required.";
     }
   } else if (provider === "whatsapp") {
     if (!payload.phoneNumberId || !/^\d{5,30}$/.test(payload.phoneNumberId)) {

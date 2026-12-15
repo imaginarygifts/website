@@ -736,7 +736,10 @@ function adaptSetCookieForPreview(rawCookie: string, isHttps: boolean): string {
   if (isHttps) {
     adapted = adapted.replace(/;\s*SameSite=Lax/i, '; SameSite=None');
   } else {
-    adapted = adapted.replace(/;\s*Secure/i, '');
+    adapted = adapted
+      .replace(/;\s*Secure/gi, '')
+      .replace(/;\s*Partitioned/gi, '')
+      .replace(/;\s*SameSite=None/gi, '; SameSite=Lax');
   }
   return adapted;
 }
@@ -838,7 +841,9 @@ async function shouldFallbackBlogProxy(
     req.path === '/api/data/blogs' ||
     req.path.startsWith('/api/data/blogs/') ||
     req.path === '/api/data/blogComments' ||
-    req.path.startsWith('/api/data/blogComments/');
+    req.path.startsWith('/api/data/blogComments/') ||
+    req.path === '/api/data/customers' ||
+    req.path.startsWith('/api/data/customers/');
   if (isBlogCollection) {
     if (upstream.status === 403) return true;
     if (upstream.status === 404) {
@@ -915,7 +920,9 @@ async function hydrateGeneralAndShiprocketForIntegrations(
           .prepare(
             `INSERT INTO documents (collection, id, data, created_at, updated_at)
              VALUES ('settings', 'general', ?, ?, ?)
-             ON CONFLICT(collection, id) DO NOTHING`
+             ON CONFLICT(collection, id) DO UPDATE SET
+               data = excluded.data,
+               updated_at = excluded.updated_at`
           )
           .bind(JSON.stringify(copy), nowIso, nowIso)
           .run();
@@ -1468,6 +1475,8 @@ app.use(async (req, res) => {
     const isLocalWhatsappRoute =
       req.path === '/api/whatsapp/status' || req.path.startsWith('/api/whatsapp/');
 
+    const isLocalCustomerRoute = req.path.startsWith('/api/customer/');
+
     const isLocalShiprocketIntercept =
       Boolean(cfWorkerUrl) &&
       req.path.startsWith('/api/shiprocket/') &&
@@ -1547,13 +1556,97 @@ app.use(async (req, res) => {
     }
 
     // Optional: proxy /api/* and /media/* directly to an existing deployed Cloudflare Worker
-    // (keep /api/og-image and /api/whatsapp/* local so local integration settings work immediately)
+    // (keep /api/og-image, /api/whatsapp/*, and /api/customer/* local so local auth & integrations work immediately)
     if (
       cfWorkerUrl &&
       !isLocalWhatsappRoute &&
+      !isLocalCustomerRoute &&
       req.path !== '/api/og-image' &&
       (req.path.startsWith('/api/') || req.path.startsWith('/media/'))
     ) {
+      // Enforce WhatsApp gate when saving settings/general with enableCustomerAccounts = true
+      if (
+        req.path === '/api/data/settings/general' &&
+        (req.method === 'PUT' || req.method === 'PATCH') &&
+        Buffer.isBuffer(requestBody)
+      ) {
+        try {
+          const settingsBody = JSON.parse(requestBody.toString('utf-8') || '{}') as Record<string, unknown>;
+          if (settingsBody?.enableCustomerAccounts === true) {
+            const waRow = await envBindings.DB.prepare(
+              `SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'whatsapp'`
+            ).first();
+            const waCfg = waRow?.data ? (JSON.parse(String(waRow.data)) as Record<string, unknown>) : null;
+            const waConnected = Boolean(
+              waCfg &&
+                waCfg.enabled !== false &&
+                String(waCfg.phoneNumberId || '').trim() &&
+                String(waCfg.accessToken || '').trim()
+            );
+            if (!waConnected) {
+              res.status(400).json({
+                error:
+                  'Connect WhatsApp Business API in API Integrations before enabling Customer Login, Wishlist & My Orders.',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Let upstream handle malformed JSON
+        }
+      }
+
+      // Enforce compulsory customer login on POST /api/orders/create when customerAccounts is enabled
+      if (req.path === '/api/orders/create' && req.method === 'POST') {
+        try {
+          await hydrateGeneralAndShiprocketForIntegrations(cfWorkerUrl, '', envBindings.DB);
+          const [genRow, waRow] = await Promise.all([
+            envBindings.DB.prepare(
+              `SELECT data FROM documents WHERE collection = 'settings' AND id = 'general'`
+            ).first(),
+            envBindings.DB.prepare(
+              `SELECT data FROM documents WHERE collection = 'privateIntegrations' AND id = 'whatsapp'`
+            ).first(),
+          ]);
+          const genData = genRow?.data ? (JSON.parse(String(genRow.data)) as Record<string, unknown>) : null;
+          const waCfg = waRow?.data ? (JSON.parse(String(waRow.data)) as Record<string, unknown>) : null;
+          const waConnected = Boolean(
+            waCfg &&
+              waCfg.enabled !== false &&
+              String(waCfg.phoneNumberId || '').trim() &&
+              String(waCfg.accessToken || '').trim()
+          );
+          const customerAccountsEnabled = Boolean(waConnected && genData?.enableCustomerAccounts === true);
+
+          if (customerAccountsEnabled) {
+            let authenticatedCustomer = false;
+            const custSessionToken = extractCookieValue(headers.get('cookie') || '', 'customer_session');
+            if (custSessionToken) {
+              const sRow = await envBindings.DB.prepare(
+                `SELECT data FROM documents WHERE collection = 'customerAuthSessions' AND id = ?`
+              )
+                .bind(custSessionToken)
+                .first();
+              if (sRow?.data) {
+                const sParsed = JSON.parse(String(sRow.data)) as { customerId?: string; expiresAt?: string };
+                if (sParsed?.customerId && Date.parse(String(sParsed.expiresAt || '')) > Date.now()) {
+                  authenticatedCustomer = true;
+                }
+              }
+            }
+            if (!authenticatedCustomer) {
+              res.status(401).json({
+                error: 'Please sign in to place your order.',
+                code: 'CUSTOMER_AUTH_REQUIRED',
+              });
+              return;
+            }
+          }
+        } catch {
+          // Proceed safely if local check fails
+        }
+      }
+
       const targetUrl = `${cfWorkerUrl}${req.originalUrl}`;
       const proxyHeaders = new Headers(headers);
       proxyHeaders.delete('host');
@@ -1569,6 +1662,32 @@ app.use(async (req, res) => {
 
       const useLocalFallback = await shouldFallbackBlogProxy(req, requestBody, upstream);
       if (!useLocalFallback) {
+        if (
+          req.path === '/api/data/settings/general' &&
+          (req.method === 'PUT' || req.method === 'PATCH') &&
+          upstream.ok
+        ) {
+          try {
+            const savedGeneral = (await upstream.clone().json().catch(() => null)) as Record<string, unknown> | null;
+            if (savedGeneral && typeof savedGeneral === 'object') {
+              const nowIso = new Date().toISOString();
+              const copyGeneral = { ...savedGeneral };
+              delete copyGeneral.id;
+              await envBindings.DB.prepare(
+                `INSERT INTO documents (collection, id, data, created_at, updated_at)
+                 VALUES ('settings', 'general', ?, ?, ?)
+                 ON CONFLICT(collection, id) DO UPDATE SET
+                   data = excluded.data,
+                   updated_at = excluded.updated_at`
+              )
+                .bind(JSON.stringify(copyGeneral), nowIso, nowIso)
+                .run();
+            }
+          } catch {
+            // Best-effort local mirror
+          }
+        }
+
         if (req.path === '/api/orders/create' && req.method === 'POST' && upstream.ok) {
           const orderPayload = (await upstream.clone().json().catch(() => null)) as {
             id?: string;
@@ -1584,6 +1703,28 @@ app.use(async (req, res) => {
             } catch {
               parsedReqBody = {};
             }
+
+            // Link logged-in local customerId and mirror order into local D1 so My Orders works seamlessly
+            let linkedCustomerId: string | null = null;
+            try {
+              const custSessionToken = extractCookieValue(headers.get('cookie') || '', 'customer_session');
+              if (custSessionToken) {
+                const sRow = await envBindings.DB.prepare(
+                  `SELECT data FROM documents WHERE collection = 'customerAuthSessions' AND id = ?`
+                )
+                  .bind(custSessionToken)
+                  .first();
+                if (sRow?.data) {
+                  const sParsed = JSON.parse(String(sRow.data)) as { customerId?: string; expiresAt?: string };
+                  if (sParsed?.customerId && Date.parse(String(sParsed.expiresAt || '')) > Date.now()) {
+                    linkedCustomerId = String(sParsed.customerId);
+                  }
+                }
+              }
+            } catch {
+              linkedCustomerId = null;
+            }
+
             const waResult = await sendOrderConfirmationWhatsapp(
               envBindings,
               String(orderPayload.id),
@@ -1594,10 +1735,37 @@ app.use(async (req, res) => {
               orderPayload.order && typeof orderPayload.order === 'object'
                 ? {
                     ...orderPayload.order,
+                    ...(linkedCustomerId ? { customerId: linkedCustomerId } : {}),
                     whatsappAutoSent: autoSent,
                     ...(autoSent ? { whatsappOrderNotifiedAt: new Date().toISOString() } : {}),
                   }
                 : orderPayload.order;
+
+            // Mirror order into local D1 so /api/customer/orders finds it immediately
+            if (mergedOrder && typeof mergedOrder === 'object') {
+              try {
+                const nowIso = new Date().toISOString();
+                const copyForLocal: Record<string, unknown> = { ...mergedOrder };
+                delete copyForLocal.id;
+                await envBindings.DB.prepare(
+                  `INSERT INTO documents (collection, id, data, created_at, updated_at)
+                   VALUES ('orders', ?, ?, ?, ?)
+                   ON CONFLICT(collection, id) DO UPDATE SET
+                     data = excluded.data,
+                     updated_at = excluded.updated_at`
+                )
+                  .bind(
+                    String(orderPayload.id),
+                    JSON.stringify(copyForLocal),
+                    String(copyForLocal.createdAt || nowIso),
+                    nowIso
+                  )
+                  .run();
+              } catch (mirrorErr) {
+                console.warn('Order local mirror skipped:', mirrorErr);
+              }
+            }
+
             const outHeaders = new Headers(upstream.headers);
             outHeaders.delete('content-length');
             outHeaders.set('content-type', 'application/json; charset=utf-8');
@@ -2027,7 +2195,7 @@ const server = app.listen(PORT, HOST, () => {
     : `D1=${useRemoteD1 ? 'Cloudflare D1' : 'Local SQLite'}, R2=${
         useRemoteR2 ? 'Cloudflare R2' : 'Local FS'
       }`;
-  console.log(`Imaginary Gifts server listening on http://${HOST}:${PORT} [${mode}]`);
+  console.log(`ShopCom Storefront server listening on http://${HOST}:${PORT} [${mode}]`);
 });
 
 server.on('error', (err) => {

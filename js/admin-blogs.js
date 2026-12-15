@@ -274,8 +274,8 @@ function resetComposer() {
   if (saveBlogBtn) saveBlogBtn.textContent = "Publish Verified Blog";
   if (composerTabBtn) composerTabBtn.textContent = "Create / Edit Blog";
   form?.reset();
-  if (blogCategoryInput) blogCategoryInput.value = "Gift Guide";
-  if (blogAuthorInput) blogAuthorInput.value = "Imaginary Gifts Team";
+  if (blogCategoryInput) blogCategoryInput.value = "Buying Guide";
+  if (blogAuthorInput) blogAuthorInput.value = "ShopCom Team";
   if (blogStatusSelect) blogStatusSelect.value = "approved";
   manualSlugEdited = false;
   draftImages = [];
@@ -294,8 +294,8 @@ function loadBlogIntoComposer(blog) {
   if (saveBlogBtn) saveBlogBtn.textContent = "Save Changes";
   if (blogTitleInput) blogTitleInput.value = blog.title || "";
   if (blogSlugInput) blogSlugInput.value = blog.slug || slugify(blog.title || "");
-  if (blogCategoryInput) blogCategoryInput.value = blog.category || "Gift Guide";
-  if (blogAuthorInput) blogAuthorInput.value = blog.authorName || "Imaginary Gifts Team";
+  if (blogCategoryInput) blogCategoryInput.value = blog.category || "Buying Guide";
+  if (blogAuthorInput) blogAuthorInput.value = blog.authorName || "ShopCom Team";
   if (blogStatusSelect) {
     if (blog.verified === true && blog.status === "approved") {
       blogStatusSelect.value = "approved";
@@ -399,7 +399,7 @@ function renderBlogsList() {
               <span>·</span>
               <span>${b.source === "customer" ? "Customer Post" : "Admin Post"}</span>
               <span>·</span>
-              <span>By ${escapeHtml(b.authorName || "Imaginary Gifts")}</span>
+              <span>By ${escapeHtml(b.authorName || "ShopCom Team")}</span>
               <span>·</span>
               <span>${escapeHtml(b.category || "Stories")}</span>
               <span>·</span>
@@ -829,8 +829,8 @@ form?.addEventListener("submit", async (e) => {
     slug,
     excerpt,
     content,
-    category: String(blogCategoryInput?.value || "Gift Guide").trim() || "Gift Guide",
-    authorName: String(blogAuthorInput?.value || "Imaginary Gifts Team").trim() || "Imaginary Gifts Team",
+    category: String(blogCategoryInput?.value || "Buying Guide").trim() || "Buying Guide",
+    authorName: String(blogAuthorInput?.value || "ShopCom Team").trim() || "ShopCom Team",
     source: existing?.source || "admin",
     status: statusVal,
     verified: isVerified,

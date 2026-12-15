@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>API Integrations — Imaginary Gifts Admin</title>
+  <title>API Integrations — ShopCom Admin</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -24,7 +24,7 @@
     </button>
     <div class="suite-page-heading">
       <h1 class="suite-page-title">API Integrations</h1>
-      <span class="suite-page-subtitle">Required credentials for Razorpay, Gemini, Shiprocket, Firebase &amp; WhatsApp protected by Admin ID &amp; Password verification</span>
+      <span class="suite-page-subtitle">Required credentials for Razorpay, Gemini, Shiprocket &amp; WhatsApp protected by Admin ID &amp; Password verification</span>
     </div>
   </div>
 
@@ -41,7 +41,7 @@
   <section class="kpi-grid cols-4" aria-label="API integration summary">
     <div class="kpi-card">
       <span class="kpi-label">Total Integrations</span>
-      <span class="kpi-value" id="kpiTotalApis">5</span>
+      <span class="kpi-value" id="kpiTotalApis">4</span>
     </div>
     <div class="kpi-card">
       <span class="kpi-label">Active &amp; Connected</span>
@@ -60,11 +60,10 @@
   <!-- Filter Tabs & Security Pill -->
   <div class="integrations-filter-bar">
     <div class="integrations-tabs" role="tablist" aria-label="Filter integrations">
-      <button type="button" class="integration-tab-btn active" data-filter="all">All APIs (5)</button>
+      <button type="button" class="integration-tab-btn active" data-filter="all">All APIs (4)</button>
       <button type="button" class="integration-tab-btn" data-filter="payments">Payments</button>
       <button type="button" class="integration-tab-btn" data-filter="ai">Gemini AI</button>
       <button type="button" class="integration-tab-btn" data-filter="shipping">Shipping</button>
-      <button type="button" class="integration-tab-btn" data-filter="messaging">Messaging</button>
       <button type="button" class="integration-tab-btn" data-filter="whatsapp">WhatsApp</button>
     </div>
 
@@ -248,80 +247,7 @@
       </div>
     </article>
 
-    <!-- 4. FIREBASE CLOUD MESSAGING (REQUIRED FCM INPUTS ONLY) -->
-    <article class="integration-card" data-category="messaging" data-provider="firebase">
-      <div class="integration-card-head">
-        <div class="integration-brand">
-          <div class="integration-icon icon-firebase">
-            <svg viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"></path>
-              <path d="M13.73 21a2 2 0 0 1-3.46 0"></path>
-            </svg>
-          </div>
-          <div class="integration-title-block">
-            <div class="integration-title-row">
-              <h2 class="integration-title">Firebase Messaging (FCM)</h2>
-              <span class="integration-cat-tag">Messaging</span>
-            </div>
-            <p class="integration-desc">Required Firebase Cloud Messaging credentials for web push notifications.</p>
-          </div>
-        </div>
-        <span class="integration-status" id="status-firebase">Not Connected</span>
-      </div>
-
-      <div class="integration-card-body">
-        <label class="integration-toggle-row">
-          <span>
-            Enable Firebase Messaging
-            <small>Activates FCM credentials for push notifications.</small>
-          </span>
-          <input type="checkbox" id="fbEnabled">
-        </label>
-
-        <div class="field-grid-2">
-          <div class="int-field">
-            <label for="fbProjectId">
-              <span>Firebase Project ID <span class="req-mark">*</span></span>
-            </label>
-            <input type="text" id="fbProjectId" class="int-input" placeholder="my-store-project" autocomplete="off" required>
-          </div>
-          <div class="int-field">
-            <label for="fbSenderId">
-              <span>Messaging Sender ID <span class="req-mark">*</span></span>
-            </label>
-            <input type="text" id="fbSenderId" class="int-input" placeholder="123456789012" autocomplete="off" required>
-          </div>
-        </div>
-
-        <div class="int-field">
-          <label for="fbVapidKey">
-            <span>Web Push VAPID Public Key <span class="req-mark">*</span></span>
-          </label>
-          <input type="text" id="fbVapidKey" class="int-input" placeholder="BEl62iUYgUivxIkv..." autocomplete="off" required>
-        </div>
-
-        <div class="int-field">
-          <label for="fbPrivateKey">
-            <span>Service Account Private Key / FCM Server Key <span class="req-mark">*</span></span>
-            <span class="saved-badge" id="hint-fbPrivateKey"></span>
-          </label>
-          <textarea id="fbPrivateKey" class="int-textarea" placeholder="Paste private key or FCM server key (stored server-side only)"></textarea>
-        </div>
-
-        <div class="card-feedback" id="msg-firebase"></div>
-      </div>
-
-      <div class="integration-card-foot">
-        <span class="integration-updated" id="updated-firebase">Not saved yet</span>
-        <div class="integration-actions">
-          <button type="button" class="btn btn-sm" data-test-provider="firebase">Validate</button>
-          <button type="button" class="btn btn-sm btn-danger hidden" data-remove-provider="firebase">Disconnect</button>
-          <button type="button" class="btn btn-sm btn-primary" data-save-provider="firebase">Save / Add API</button>
-        </div>
-      </div>
-    </article>
-
-    <!-- 5. WHATSAPP BUSINESS CLOUD API (REQUIRED INPUTS ONLY) -->
+    <!-- 4. WHATSAPP BUSINESS CLOUD API (REQUIRED INPUTS ONLY) -->
     <article class="integration-card" data-category="whatsapp" data-provider="whatsapp">
       <div class="integration-card-head">
         <div class="integration-brand">

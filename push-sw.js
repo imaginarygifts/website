@@ -23,7 +23,7 @@ function sanitizeNotificationUrl(rawUrl) {
 
 self.addEventListener("push", (event) => {
   let payload = {
-    title: "Imaginary Gifts",
+    title: "ShopCom Store",
     body: "You have a new update."
   };
 
@@ -41,7 +41,7 @@ self.addEventListener("push", (event) => {
     }
   }
 
-  const title = String(payload.title || "Imaginary Gifts").slice(0, 120);
+  const title = String(payload.title || "ShopCom Store").slice(0, 120);
   const options = {
     body: String(payload.body || payload.message || "").slice(0, 400),
     icon: payload.icon || "/favicon.ico",

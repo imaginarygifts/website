@@ -132,7 +132,7 @@ export function renderStorefrontFooter(settings = {}) {
 
   const seo = settings?.seo || {};
   const companyName = String(
-    settings?.companyName || seo.siteName || "Imaginary Gifts"
+    settings?.companyName || seo.siteName || "ShopCom Store"
   ).trim();
   const logoUrl = String(settings?.logoUrl || "").trim();
   const description = pickFooterDescription(settings);
@@ -183,7 +183,6 @@ export function renderStorefrontFooter(settings = {}) {
     buildLinkColumn("Explore", [
       { label: "Home", href: "/" },
       { label: "Shop All", href: "/shop" },
-      { label: "Catalogue", href: "/catalogue.html" },
       { label: "Blog", href: "/blog" }
     ])
   );

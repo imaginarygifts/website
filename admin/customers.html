@@ -2,13 +2,97 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>Customers — Imaginary Gifts Admin</title>
+  <title>Customers — ShopCom Admin</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../css/admin-sidebar.css">
   <link rel="stylesheet" href="../css/admin-suite.css">
+  <style>
+    .cust-detail-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 9999;
+      background: rgba(2, 6, 23, 0.7);
+      backdrop-filter: blur(5px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+    }
+    .cust-detail-backdrop.open {
+      display: flex;
+    }
+    .cust-detail-modal {
+      width: 100%;
+      max-width: 720px;
+      max-height: 88vh;
+      overflow-y: auto;
+      background: var(--bg-panel, #111827);
+      color: var(--text-primary, #f8fafc);
+      border: 1px solid var(--border-color, rgba(255,255,255,0.12));
+      border-radius: 16px;
+      padding: 22px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+    }
+    .cust-detail-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin: 14px 0;
+    }
+    .cust-detail-box {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-color, rgba(255,255,255,0.1));
+    }
+    .cust-detail-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--text-muted, #94a3b8);
+      margin-bottom: 6px;
+    }
+    .cust-order-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: rgba(255,255,255,0.03);
+      border: 1px solid var(--border-color, rgba(255,255,255,0.08));
+      text-decoration: none;
+      color: inherit;
+      margin-bottom: 8px;
+    }
+    .cust-order-row:hover {
+      border-color: #38bdf8;
+    }
+    .cust-tag-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      background: rgba(34, 197, 94, 0.14);
+      color: #4ade80;
+    }
+    .cust-wishlist-pill {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 8px;
+      background: rgba(244, 63, 94, 0.12);
+      border: 1px solid rgba(244, 63, 94, 0.28);
+      font-size: 12px;
+      margin: 0 6px 6px 0;
+    }
+  </style>
 </head>
 <body>
 
@@ -22,13 +106,14 @@
       </svg>
     </button>
     <div class="suite-page-heading">
-      <h1 class="suite-page-title">Customers &amp; Shopper Intelligence</h1>
-      <span class="suite-page-subtitle">Abandoned carts, buyers, 5+ min visitors, and web notification targeting</span>
+      <h1 class="suite-page-title">Customers &amp; Shopper Directory</h1>
+      <span class="suite-page-subtitle">Registered WhatsApp OTP accounts, buyers, wishlists, abandoned carts &amp; full customer history</span>
     </div>
   </div>
 
   <div class="suite-topbar-actions">
-    <button type="button" id="notifySegmentBtn" class="btn btn-sky">Notify This Segment</button>
+    <button type="button" id="exportCustomersCsvBtn" class="btn">Export CSV</button>
+    <button type="button" id="notifySegmentBtn" class="btn btn-sky">Notify Segment</button>
     <a href="notifications.html" class="btn hide-mobile">Notifications Center</a>
   </div>
 </header>
@@ -46,14 +131,24 @@
     <div class="toolbar-row">
       <div class="segmented-tabs" id="segmentTabs" role="tablist" aria-label="Customer segments">
         <button type="button" class="seg-btn active" data-segment="all">All <span class="seg-count" id="cntAll">0</span></button>
-        <button type="button" class="seg-btn" data-segment="abandoned">Abandoned Cart <span class="seg-count" id="cntAbandoned">0</span></button>
+        <button type="button" class="seg-btn" data-segment="registered">OTP Accounts <span class="seg-count" id="cntRegistered">0</span></button>
         <button type="button" class="seg-btn" data-segment="buyers">Buyers <span class="seg-count" id="cntBuyers">0</span></button>
-        <button type="button" class="seg-btn" data-segment="engaged">5+ Min Visitors <span class="seg-count" id="cntEngaged">0</span></button>
-        <button type="button" class="seg-btn" data-segment="push">Push Subscribers <span class="seg-count" id="cntPush">0</span></button>
+        <button type="button" class="seg-btn" data-segment="wishlist">Has Wishlist <span class="seg-count" id="cntWishlist">0</span></button>
+        <button type="button" class="seg-btn" data-segment="abandoned">Abandoned Cart <span class="seg-count" id="cntAbandoned">0</span></button>
+        <button type="button" class="seg-btn" data-segment="engaged">5+ Min <span class="seg-count" id="cntEngaged">0</span></button>
+        <button type="button" class="seg-btn" data-segment="push">Push Subs <span class="seg-count" id="cntPush">0</span></button>
       </div>
 
       <div class="filter-controls">
-        <input type="search" id="customerSearch" class="input-field" placeholder="Search name, phone, item..." aria-label="Search customers">
+        <select id="customerSort" class="input-field" aria-label="Sort customers">
+          <option value="lastActive">Sort: Recently Active</option>
+          <option value="highestSpent">Sort: Highest Spent</option>
+          <option value="mostOrders">Sort: Most Orders</option>
+          <option value="newestJoined">Sort: Newest Registered</option>
+          <option value="mostWishlist">Sort: Most Wishlist Items</option>
+          <option value="nameAsc">Sort: Name (A–Z)</option>
+        </select>
+        <input type="search" id="customerSearch" class="input-field" placeholder="Search name, phone, email, order..." aria-label="Search customers">
         <button type="button" id="refreshCustomersBtn" class="btn">Refresh</button>
       </div>
     </div>
@@ -73,22 +168,36 @@
             <th class="checkbox-cell">
               <input type="checkbox" id="selectAllCustomers" class="suite-check" aria-label="Select all visible customers">
             </th>
-            <th>Customer / Visitor</th>
-            <th>Segment &amp; Activity</th>
-            <th>Cart / Order Details</th>
-            <th class="num-col">Time on Site</th>
+            <th>Customer / Account</th>
+            <th>Status &amp; Segments</th>
+            <th>Orders / Wishlist / Cart</th>
+            <th class="num-col">Orders</th>
             <th class="num-col">Total Spent</th>
-            <th>Web Push</th>
-            <th class="num-col">Action</th>
+            <th class="num-col">Last Active</th>
+            <th class="num-col">Actions</th>
           </tr>
         </thead>
         <tbody id="customersTableBody">
-          <tr><td colspan="8" class="empty-state">Loading customer intelligence...</td></tr>
+          <tr><td colspan="8" class="empty-state">Loading customer directory...</td></tr>
         </tbody>
       </table>
     </div>
   </section>
 </main>
+
+<!-- CUSTOMER DETAILS MODAL -->
+<div id="customerDetailBackdrop" class="cust-detail-backdrop" aria-hidden="true">
+  <div class="cust-detail-modal" role="dialog" aria-modal="true" aria-labelledby="customerDetailName">
+    <div style="display:flex; align-items:flex-start; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--border-color, rgba(255,255,255,0.1));">
+      <div>
+        <h2 id="customerDetailName" style="margin:0; font-size:20px;">Customer Details</h2>
+        <div id="customerDetailSub" style="font-size:13px; color:var(--text-muted, #94a3b8); margin-top:4px;"></div>
+      </div>
+      <button type="button" id="closeCustomerDetailBtn" class="btn btn-sm">Close</button>
+    </div>
+    <div id="customerDetailBody"></div>
+  </div>
+</div>
 
 <script type="module" src="../js/guard.js"></script>
 <script type="module" src="../js/admin-sidebar.js"></script>

@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>My Account — ShopCom Store</title>
+    <meta id="siteMetaDescription" name="description" content="Manage your profile, saved shipping address, orders, and wishlist.">
+
+    <link rel="stylesheet" href="css/topbar.css">
+    <link rel="stylesheet" href="css/cart-sidebar.css">
+    <link rel="stylesheet" href="css/storefront-footer.css">
+    <link rel="stylesheet" href="css/frontend-theme.css">
+    <link rel="stylesheet" href="css/customer-account.css">
+
+    <script>
+        try {
+            if (localStorage.getItem("ig_frontend_theme") === "light") {
+                document.documentElement.setAttribute("data-theme", "light");
+            }
+        } catch (e) {}
+    </script>
+
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css">
+</head>
+
+<body>
+
+<header class="site-topbar">
+    <button type="button" class="topbar-button menu-button" id="menuButton" aria-label="Open menu" aria-expanded="false">
+        <i class="fa-solid fa-bars"></i>
+    </button>
+
+    <div class="topbar-logo">
+        <a href="/" id="logoLink" data-logo-link aria-label="Home">
+            <img id="siteLogo" data-site-logo src="" alt="Store Logo">
+        </a>
+    </div>
+
+    <button type="button" class="topbar-button search-button" id="searchButton" aria-label="Search">
+        <i class="fa-solid fa-magnifying-glass"></i>
+    </button>
+
+    <button type="button" class="topbar-button cart-button" id="cartButton" aria-label="Shopping Cart">
+        <i class="fa-solid fa-cart-shopping"></i>
+        <span id="cartCount" class="cart-count">0</span>
+    </button>
+</header>
+
+<div id="searchOverlay" class="search-overlay" aria-hidden="true">
+    <div class="search-panel">
+        <div class="search-header">
+            <div class="search-title">Search Products</div>
+            <button type="button" class="search-close-button" id="closeSearchButton" aria-label="Close search">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div class="search-input-wrapper">
+            <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
+            <input type="search" id="searchInput" class="search-input" placeholder="Search for products..." autocomplete="off">
+            <button type="button" id="clearSearchButton" class="clear-search-button" aria-label="Clear search">
+                <i class="fa-solid fa-xmark"></i>
+            </button>
+        </div>
+        <div id="searchResults" class="search-results">
+            <div class="search-message">Search for a product</div>
+        </div>
+    </div>
+</div>
+
+<div id="sidebarOverlay" class="sidebar-overlay" aria-hidden="true"></div>
+
+<aside id="sidebar" class="site-sidebar" aria-hidden="true">
+    <div class="sidebar-header">
+        <strong data-company-name>ShopCom Store</strong>
+        <button type="button" class="sidebar-close-button" id="closeSidebarButton" aria-label="Close menu">
+            <i class="fa-solid fa-xmark"></i>
+        </button>
+    </div>
+
+    <a href="/" class="sidebar-link" data-home-link>
+        <i class="fa-solid fa-house"></i>
+        <span>Home</span>
+    </a>
+
+    <a href="/shop" class="sidebar-link">
+        <i class="fa-solid fa-bag-shopping"></i>
+        <span>Shop</span>
+    </a>
+
+    <a href="/blog" class="sidebar-link">
+        <i class="fa-solid fa-book-open"></i>
+        <span>Blog</span>
+    </a>
+
+    <div class="sidebar-expandable">
+        <button type="button" class="sidebar-expand-button" id="categoriesToggle" aria-expanded="false">
+            <span><i class="fa-solid fa-layer-group"></i> Categories</span>
+            <i class="fa-solid fa-chevron-down sidebar-chevron"></i>
+        </button>
+        <div id="sidebarCategories" class="sidebar-submenu">
+            <div class="sidebar-loading">Loading categories...</div>
+        </div>
+    </div>
+
+    <div class="sidebar-expandable">
+        <button type="button" class="sidebar-expand-button" id="tagsToggle" aria-expanded="false">
+            <span><i class="fa-solid fa-tags"></i> Tags</span>
+            <i class="fa-solid fa-chevron-down sidebar-chevron"></i>
+        </button>
+        <div id="sidebarTags" class="sidebar-submenu">
+            <div class="sidebar-loading">Loading tags...</div>
+        </div>
+    </div>
+
+    <a href="/aboutus" class="sidebar-link">
+        <i class="fa-solid fa-circle-info"></i>
+        <span>About Us</span>
+    </a>
+    <a href="/contact-us" class="sidebar-link">
+        <i class="fa-solid fa-headset"></i>
+        <span>Contact Us</span>
+    </a>
+</aside>
+
+<main class="ca-page-shell">
+    <div class="ca-container">
+        <div class="ca-page-head">
+            <div>
+                <h1><i class="fa-solid fa-circle-user"></i> My Account</h1>
+                <p>Manage your profile, saved address, orders, and wishlist.</p>
+            </div>
+            <button type="button" id="accountLogoutBtn" class="ca-btn ca-btn-danger" style="display:none;">
+                <i class="fa-solid fa-right-from-bracket"></i> Log Out
+            </button>
+        </div>
+
+        <nav class="ca-nav-tabs" aria-label="Account sections">
+            <a href="/account.html" class="ca-nav-tab active"><i class="fa-solid fa-user"></i> Profile</a>
+            <a href="/my-orders.html" class="ca-nav-tab"><i class="fa-solid fa-box"></i> My Orders</a>
+            <a href="/wishlist.html" class="ca-nav-tab"><i class="fa-solid fa-heart"></i> Wishlist</a>
+        </nav>
+
+        <div id="accountContent">
+            <div class="ca-card" style="text-align:center; padding:36px;">
+                <i class="fa-solid fa-spinner fa-spin" style="font-size:24px;"></i>
+                <p style="margin-top:10px; color:var(--ca-muted);">Checking your session...</p>
+            </div>
+        </div>
+    </div>
+</main>
+
+<script type="module" src="js/site-settings.js"></script>
+<script type="module" src="js/cart-sidebar.js"></script>
+<script type="module" src="js/cart.js"></script>
+<script type="module" src="js/topbar.js"></script>
+<script type="module" src="js/account.js"></script>
+</body>
+</html>
