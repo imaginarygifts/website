@@ -18,7 +18,8 @@ import {
     mergeUniqueKeywords,
     formatTagAsKeyword,
     toAbsoluteUrl,
-    truncateSeoText
+    truncateSeoText,
+    buildProductImageAlt
 } from "./seo-utils.js";
 import {
     isWishlisted,
@@ -271,11 +272,27 @@ function updateStorePageMeta(catObj = null, subObj = null){
         );
     }
 
+    const matchingProducts = allProducts
+        .filter((p) => {
+            if (catObj && p.categoryId !== catObj.id) return false;
+            if (subObj && p.subCategoryId !== subObj.id && p.categoryId !== subObj.id) return false;
+            return true;
+        })
+        .slice(0, 18);
+
+    const catKeywordsAll = allCategories.slice(0, 12).map(c => c.name).filter(Boolean);
+    const prodKeywords = matchingProducts
+        .slice(0, 10)
+        .flatMap((p) => [p.name, ...(Array.isArray(p.tags) ? p.tags.slice(0, 2).map(formatTagAsKeyword) : [])])
+        .filter(Boolean);
+
     const keywords = mergeUniqueKeywords(
         catObj?.name,
         subObj?.name,
         activeTag !== "all" ? formatTagAsKeyword(activeTag) : "",
         storeSeoSettings.shopKeywords,
+        catKeywordsAll,
+        prodKeywords,
         storeSeoSettings.globalKeywords
     );
 
@@ -329,6 +346,61 @@ function updateStorePageMeta(catObj = null, subObj = null){
         document.head.appendChild(canonical);
     }
     canonical.href = canonicalUrl;
+
+    /* SCHEMA.ORG COLLECTIONPAGE + ITEMLIST + BREADCRUMB */
+    let jsonLdScript = document.getElementById("storeCollectionJsonLd");
+    if (!jsonLdScript) {
+        jsonLdScript = document.createElement("script");
+        jsonLdScript.id = "storeCollectionJsonLd";
+        jsonLdScript.type = "application/ld+json";
+        document.head.appendChild(jsonLdScript);
+    }
+    const breadcrumbs = [
+        { "@type": "ListItem", position: 1, name: brandName, item: `${canonicalOrigin}/` },
+        { "@type": "ListItem", position: 2, name: "Shop", item: `${canonicalOrigin}/shop` }
+    ];
+    if (catObj) {
+        breadcrumbs.push({
+            "@type": "ListItem",
+            position: 3,
+            name: catObj.name,
+            item: toAbsoluteUrl(buildCategoryUrl(catObj), canonicalOrigin)
+        });
+    }
+    if (subObj && catObj) {
+        breadcrumbs.push({
+            "@type": "ListItem",
+            position: 4,
+            name: subObj.name,
+            item: canonicalUrl
+        });
+    }
+    jsonLdScript.textContent = JSON.stringify({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "CollectionPage",
+                name: pageTitle,
+                description: pageDesc,
+                url: canonicalUrl,
+                ...(keywords.length ? { keywords: keywords.join(", ") } : {}),
+                mainEntity: {
+                    "@type": "ItemList",
+                    numberOfItems: matchingProducts.length,
+                    itemListElement: matchingProducts.map((p, idx) => ({
+                        "@type": "ListItem",
+                        position: idx + 1,
+                        name: String(p.name || "Product").trim(),
+                        url: toAbsoluteUrl(buildProductUrl(p), canonicalOrigin)
+                    }))
+                }
+            },
+            {
+                "@type": "BreadcrumbList",
+                itemListElement: breadcrumbs
+            }
+        ]
+    });
 }
 
 async function loadStoreSeoSettings(){
@@ -1734,6 +1806,13 @@ function createProductCard(
                         image
                     )}"
                     alt="${escapeAttribute(
+                        buildProductImageAlt(
+                            product,
+                            allCategories.find(c => c.id === product.categoryId)?.name || "",
+                            0
+                        )
+                    )}"
+                    title="${escapeAttribute(
                         name
                     )}"
                 >

@@ -571,6 +571,20 @@ async function loadOrder() {
         setupShippingQuoteListeners();
         await fetchLiveShippingQuote({ silent: true });
 
+        try {
+            const checkoutValue = orderItems.reduce(
+                (sum, item) => sum + (Number(item?.unitPrice ?? item?.price ?? 0) || 0) * Math.max(1, Number(item?.quantity || 1) || 1),
+                0
+            );
+            window.__trackMetaEvent?.("InitiateCheckout", {
+                content_ids: orderItems.map((i) => i.productId || i.id).filter(Boolean),
+                num_items: orderItems.reduce((sum, i) => sum + Math.max(1, Number(i?.quantity || 1) || 1), 0),
+                content_type: "product",
+                currency: "INR",
+                value: checkoutValue
+            });
+        } catch {}
+
 
         console.log(
             "Order data loaded:",
@@ -4890,6 +4904,17 @@ async function saveOrder(
 function showOrderSuccess(
     order
 ) {
+
+    try {
+        window.__trackMetaEvent?.("Purchase", {
+            content_ids: Array.isArray(order?.items)
+                ? order.items.map((i) => i.productId || i.id).filter(Boolean)
+                : [],
+            content_type: "product",
+            currency: "INR",
+            value: Number(order?.pricing?.finalAmount || order?.pricing?.subtotal || 0) || 0
+        }, order?.orderNumber ? `purchase_${order.orderNumber}` : "");
+    } catch {}
 
     const autoSent = Boolean(order?.whatsappAutoSent || whatsappApiConnected);
 

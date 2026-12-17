@@ -16,7 +16,7 @@ import {
   getDownloadURL,
   listAll
 } from "./cloudflare-api.js";
-import { slugify } from "./seo-utils.js";
+import { slugify, buildProductSeoFileName } from "./seo-utils.js";
 import { getIntegrationStatus } from "./integration-status.js";
 import { createProductVideoController } from "./video-compressor.js";
 
@@ -5420,9 +5420,7 @@ async function(){
         const imgRef =
           ref(
             storage,
-            `products/${Date.now()}-${Math.random()
-              .toString(36)
-              .substring(2, 8)}-${file.name}`
+            `products/${buildProductSeoFileName(name, file.name)}`
           );
 
 
@@ -5453,11 +5451,9 @@ async function(){
 
     const savedVideo = await productVideoController.resolveForSave(
       async (videoFile) => {
-        const cleanVideoName = String(videoFile.name || "video.webm")
-          .replace(/[^a-zA-Z0-9._-]+/g, "-");
         const videoRef = ref(
           storage,
-          `products/videos/${Date.now()}-${Math.random().toString(36).substring(2, 8)}-${cleanVideoName}`
+          `products/videos/${buildProductSeoFileName(name, videoFile.name || "video.webm")}`
         );
         await uploadBytes(videoRef, videoFile);
         return getDownloadURL(videoRef);

@@ -1472,6 +1472,54 @@ app.use(async (req, res) => {
       return;
     }
 
+    if (req.path.startsWith('/api/seo/')) {
+      const cookieHeader = headers.get('cookie') || '';
+      if (cfWorkerUrl && req.path !== '/api/seo/meta/capi-event') {
+        if (cookieHeader) {
+          await syncRemoteAdminSessionToLocalDb(cfWorkerUrl, cookieHeader, envBindings.DB);
+        }
+        await syncPublicSeoCatalogToLocalDb();
+      }
+      const localReq = new Request(fullUrl, {
+        method: req.method,
+        headers,
+        body: requestBody,
+      });
+      const localRes = await worker.fetch(localReq, envBindings);
+
+      if (
+        cfWorkerUrl &&
+        localRes.ok &&
+        cookieHeader &&
+        req.method === 'POST' &&
+        (req.path === '/api/seo/integrations/meta-ads' ||
+          req.path === '/api/seo/integrations/google-adsense' ||
+          req.path === '/api/seo/integrations/google-shopping')
+      ) {
+        try {
+          const seoRow = await envBindings.DB.prepare(
+            `SELECT data FROM documents WHERE collection = 'settings' AND id = 'seo'`
+          ).first();
+          if (seoRow?.data) {
+            await fetch(`${cfWorkerUrl}/api/data/settings/seo`, {
+              method: 'PUT',
+              headers: {
+                cookie: cookieHeader,
+                'content-type': 'application/json',
+                'x-requested-with': 'XMLHttpRequest',
+              },
+              body: String(seoRow.data),
+            });
+          }
+        } catch {
+          // Non-fatal sync
+        }
+      }
+
+      await sendWebResponse(res, localRes, isHttps);
+      return;
+    }
+
     const isLocalWhatsappRoute =
       req.path === '/api/whatsapp/status' || req.path.startsWith('/api/whatsapp/');
 
@@ -1999,6 +2047,34 @@ function isStorefrontSeoRoute(pathname: string): boolean {
   if (p === '/product' || p === '/product.html' || p.startsWith('/product/')) return true;
   if (p.startsWith('/category/')) return true;
   if (p === '/blog' || p === '/blog.html' || p.startsWith('/blog/')) return true;
+  if (
+    p === '/aboutus' ||
+    p === '/aboutus.html' ||
+    p === '/contact-us' ||
+    p === '/contact-us.html' ||
+    p === '/shipping' ||
+    p === '/shipping.html' ||
+    p === '/refund' ||
+    p === '/refund.html' ||
+    p === '/privacy-policy' ||
+    p === '/privacy-policy.html' ||
+    p === '/t&c' ||
+    p === '/t&c.html'
+  ) {
+    return true;
+  }
+  if (
+    p === '/robots.txt' ||
+    p === '/sitemap.xml' ||
+    p === '/ads.txt' ||
+    p === '/llms.txt' ||
+    p === '/llms-full.txt' ||
+    p === '/feeds/google-shopping.xml' ||
+    p === '/feeds/meta-catalog.xml' ||
+    p === '/google-shopping-feed.xml'
+  ) {
+    return true;
+  }
   return false;
 }
 

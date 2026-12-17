@@ -47,7 +47,9 @@ import {
     mergeUniqueKeywords,
     formatTagAsKeyword,
     toAbsoluteUrl,
-    truncateSeoText
+    truncateSeoText,
+    extractFilenameKeywords,
+    buildProductImageAlt
 } from "./seo-utils.js";
 import { getIntegrationStatus } from "./site-settings.js";
 
@@ -839,12 +841,17 @@ function updatePageMeta() {
         }
     }
 
+    const imageFileKeywords = Array.isArray(product.images)
+        ? product.images.slice(0, 3).map(extractFilenameKeywords).filter(Boolean)
+        : [];
+
     const mergedKeywords = mergeUniqueKeywords(
         product.seoKeywords,
         product.metaKeywords,
         rawName,
         rawTags,
         autoTagCategoryKeywords ? productCategoryNames : [],
+        imageFileKeywords,
         seoSettings.globalKeywords,
         siteSettings.metaKeywords
     );
@@ -863,7 +870,7 @@ function updatePageMeta() {
     if (image) {
         setMeta("property", "og:image", image);
         setMeta("property", "og:image:secure_url", image);
-        setMeta("property", "og:image:alt", rawName);
+        setMeta("property", "og:image:alt", buildProductImageAlt(product, productCategoryNames, 0));
     }
 
     if (salePrice > 0) {
@@ -884,37 +891,65 @@ function updatePageMeta() {
         setMeta("name", "twitter:image", image);
     }
 
-    /* SCHEMA.ORG PRODUCT JSON-LD */
+    /* SCHEMA.ORG PRODUCT + IMAGE OBJECTS + BREADCRUMBS JSON-LD */
     const allAbsoluteImages = Array.isArray(product.images)
-        ? product.images.map(img => toAbsoluteUrl(img)).filter(Boolean)
+        ? product.images.map(img => toAbsoluteUrl(img, canonicalOrigin)).filter(Boolean)
         : (image ? [image] : []);
+
+    const imageObjects = allAbsoluteImages.map((imgUrl, idx) => ({
+        "@type": "ImageObject",
+        contentUrl: imgUrl,
+        url: imgUrl,
+        name: buildProductImageAlt(product, productCategoryNames, idx),
+        caption: `${rawName}${rawTags.length ? ` (${rawTags.slice(0, 3).join(", ")})` : ""}`
+    }));
+
+    const breadcrumbItems = [
+        { "@type": "ListItem", position: 1, name: companyName, item: `${canonicalOrigin}/` },
+        { "@type": "ListItem", position: 2, name: "Shop", item: `${canonicalOrigin}/shop` },
+        { "@type": "ListItem", position: 3, name: rawName, item: canonicalUrl }
+    ];
 
     setProductJsonLd({
         "@context": "https://schema.org",
-        "@type": "Product",
-        name: rawName,
-        description: truncateSeoText(rawDescription, 500),
-        image: allAbsoluteImages.length ? allAbsoluteImages : undefined,
-        sku: product.sku || product.id,
-        brand: {
-            "@type": "Brand",
-            name: companyName
-        },
-        category: productCategoryNames.join(" > ") || undefined,
-        keywords: mergedKeywords.join(", ") || undefined,
-        offers: {
-            "@type": "Offer",
-            url: canonicalUrl,
-            priceCurrency: "INR",
-            price: salePrice > 0 ? String(salePrice) : "0",
-            availability: isOutOfStock
-                ? "https://schema.org/OutOfStock"
-                : "https://schema.org/InStock",
-            itemCondition: "https://schema.org/NewCondition"
-        }
+        "@graph": [
+            {
+                "@type": "Product",
+                "@id": `${canonicalUrl}#product`,
+                name: rawName,
+                description: truncateSeoText(rawDescription, 500),
+                image: imageObjects.length ? imageObjects : undefined,
+                sku: product.sku || product.id,
+                mpn: product.id,
+                brand: {
+                    "@type": "Brand",
+                    name: seoSettings.googleShoppingBrand || companyName
+                },
+                category: productCategoryNames.join(" > ") || undefined,
+                keywords: mergedKeywords.join(", ") || undefined,
+                offers: {
+                    "@type": "Offer",
+                    url: canonicalUrl,
+                    priceCurrency: "INR",
+                    price: salePrice > 0 ? String(salePrice) : "0",
+                    availability: isOutOfStock
+                        ? "https://schema.org/OutOfStock"
+                        : "https://schema.org/InStock",
+                    itemCondition: "https://schema.org/NewCondition",
+                    seller: {
+                        "@type": "Organization",
+                        name: companyName
+                    }
+                }
+            },
+            {
+                "@type": "BreadcrumbList",
+                itemListElement: breadcrumbItems
+            }
+        ]
     });
 
-    /* EXPOSE ACTIVE PRODUCT META FOR SHARE & ANALYTICS */
+    /* EXPOSE ACTIVE PRODUCT META FOR SHARE, PIXEL & ANALYTICS */
     window.__activeProductId = product.id;
     window.__activeProductMeta = {
         id: product.id,
@@ -925,6 +960,18 @@ function updatePageMeta() {
         url: canonicalUrl,
         image
     };
+
+    try {
+        if (typeof window.__trackMetaEvent === "function") {
+            window.__trackMetaEvent("ViewContent", {
+                content_ids: [product.id],
+                content_name: rawName,
+                content_type: "product",
+                currency: "INR",
+                value: Number(salePrice || 0)
+            });
+        }
+    } catch {}
 }
 
 
@@ -1695,6 +1742,10 @@ function render() {
                             )}"
 
                             alt="${escapeAttribute(
+                                buildProductImageAlt(related, productCategoryNames, 0)
+                            )}"
+
+                            title="${escapeAttribute(
                                 related.name ||
                                 ""
                             )}"
@@ -2710,9 +2761,13 @@ function renderSlider(
                 image.src =
                     slide.src;
 
-                image.alt =
-                    product?.name ||
-                    "Product";
+                const slideImgAlt = buildProductImageAlt(
+                    product,
+                    productCategoryNames,
+                    index
+                );
+                image.alt = slideImgAlt;
+                image.title = product?.name || slideImgAlt;
 
                 image.loading =
                     index === 0 ? "eager" : "lazy";

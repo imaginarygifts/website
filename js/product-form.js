@@ -15,6 +15,7 @@ import {
   getDownloadURL,
   listAll
 } from "./cloudflare-api.js";
+import { buildProductSeoFileName } from "./seo-utils.js";
 
 // Inputs
 const nameInput = document.getElementById("name");
@@ -594,7 +595,7 @@ if (selectedOption.dataset.type === "sub") {
     const uploadedImages = [...galleryImages];
 
     for (let file of images) {
-      const imgRef = ref(storage, `products/${Date.now()}-${file.name}`);
+      const imgRef = ref(storage, `products/${buildProductSeoFileName(name, file.name)}`);
       await uploadBytes(imgRef, file);
       const url = await getDownloadURL(imgRef);
       uploadedImages.push(url);

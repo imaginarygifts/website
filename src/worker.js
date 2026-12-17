@@ -1926,6 +1926,12 @@ export default {
       return handleShiprocketApi(request, env, url);
     }
 
+    /* SEO, META ADS MANAGER, GOOGLE ADSENSE & GOOGLE SHOPPING API */
+
+    if (url.pathname.startsWith("/api/seo/")) {
+      return handleSeoApi(request, env, url);
+    }
+
     /* R2 UPLOADS */
 
     if (url.pathname === "/api/uploads") {
@@ -1960,10 +1966,30 @@ export default {
       );
     }
 
-    /* SITEMAP & ROBOTS */
+    /* SITEMAP, ROBOTS, ADS.TXT, LLMS.TXT & SHOPPING FEEDS */
 
     if (url.pathname === "/robots.txt" && (request.method === "GET" || request.method === "HEAD")) {
-      return handleRobotsTxt(url);
+      return handleRobotsTxt(env, url);
+    }
+
+    if (url.pathname === "/ads.txt" && (request.method === "GET" || request.method === "HEAD")) {
+      return handleAdsTxt(env);
+    }
+
+    if (
+      (url.pathname === "/llms.txt" || url.pathname === "/llms-full.txt") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return handleLlmsTxt(env, url, url.pathname === "/llms-full.txt");
+    }
+
+    if (
+      (url.pathname === "/feeds/google-shopping.xml" ||
+        url.pathname === "/google-shopping-feed.xml" ||
+        url.pathname === "/feeds/meta-catalog.xml") &&
+      (request.method === "GET" || request.method === "HEAD")
+    ) {
+      return handleShoppingFeedXml(env, url);
     }
 
     if (url.pathname === "/sitemap.xml" && (request.method === "GET" || request.method === "HEAD")) {
@@ -3127,7 +3153,65 @@ function buildSeoHtmlResponse(request, html) {
   });
 }
 
-function buildSeoHeadBlock(meta, includeBaseHref = false, origin = "") {
+function sanitizePixelId(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return /^\d{8,24}$/.test(digits) ? digits : "";
+}
+
+function normalizeAdsensePublisherId(value) {
+  const raw = String(value || "").trim().toLowerCase();
+  if (/^ca-pub-\d{10,20}$/.test(raw)) return raw;
+  if (/^pub-\d{10,20}$/.test(raw)) return `ca-${raw}`;
+  if (/^\d{10,20}$/.test(raw)) return `ca-pub-${raw}`;
+  return "";
+}
+
+function sanitizeVerificationToken(value) {
+  let raw = String(value || "").trim();
+  const contentMatch = raw.match(/content=["']([^"']+)["']/i);
+  if (contentMatch) raw = contentMatch[1].trim();
+  return /^[A-Za-z0-9._-]{8,128}$/.test(raw) ? raw : "";
+}
+
+function sanitizeMerchantId(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  return /^\d{5,24}$/.test(digits) ? digits : "";
+}
+
+function sanitizeAdAccountDigits(value) {
+  const clean = String(value || "").trim().replace(/^act_/i, "").replace(/\D/g, "");
+  return /^\d{5,28}$/.test(clean) ? clean : "";
+}
+
+function extractFilenameKeywords(urlStr) {
+  try {
+    const rawClean = String(urlStr || "").split("?")[0].split("#")[0];
+    let decoded = rawClean;
+    try {
+      decoded = decodeURIComponent(rawClean);
+    } catch {}
+    const base = decoded.split("/").pop() || "";
+    const noExt = base.replace(/\.[a-z0-9]{2,5}$/i, "");
+    return noExt
+      .replace(/^\d{10,16}-([a-z0-9]{4,8}-)?/i, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+function escapeXml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function buildSeoHeadBlock(meta, includeBaseHref = false, origin = "", seoSettings = null) {
   const lines = [];
   lines.push(`    <meta charset="UTF-8">`);
   lines.push(`    <meta name="viewport" content="width=device-width, initial-scale=1.0">`);
@@ -3136,12 +3220,31 @@ function buildSeoHeadBlock(meta, includeBaseHref = false, origin = "") {
   }
   lines.push(`    <title>${escapeHtmlAttr(meta.title)}</title>`);
   lines.push(`    <meta name="description" content="${escapeHtmlAttr(meta.description)}">`);
+  lines.push(`    <meta name="robots" content="${escapeHtmlAttr(meta.robots || "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1")}">`);
   if (meta.keywords) {
     lines.push(`    <meta name="keywords" content="${escapeHtmlAttr(meta.keywords)}">`);
   }
   if (meta.canonicalUrl) {
     lines.push(`    <link rel="canonical" href="${escapeHtmlAttr(meta.canonicalUrl)}">`);
   }
+  if (origin) {
+    lines.push(`    <link rel="alternate" type="text/plain" title="LLMs Context" href="${escapeHtmlAttr(origin + "/llms.txt")}">`);
+    lines.push(`    <link rel="alternate" type="application/rss+xml" title="Google Shopping Feed" href="${escapeHtmlAttr(origin + "/feeds/google-shopping.xml")}">`);
+  }
+
+  const googleVerify = sanitizeVerificationToken(seoSettings?.googleSiteVerification);
+  if (googleVerify) {
+    lines.push(`    <meta name="google-site-verification" content="${escapeHtmlAttr(googleVerify)}">`);
+  }
+  const fbVerify = sanitizeVerificationToken(seoSettings?.metaDomainVerification);
+  if (fbVerify) {
+    lines.push(`    <meta name="facebook-domain-verification" content="${escapeHtmlAttr(fbVerify)}">`);
+  }
+  const adsenseId = normalizeAdsensePublisherId(seoSettings?.adsensePublisherId);
+  if (adsenseId) {
+    lines.push(`    <meta name="google-adsense-account" content="${escapeHtmlAttr(adsenseId)}">`);
+  }
+
   lines.push(`    <meta property="og:type" content="${escapeHtmlAttr(meta.ogType || "website")}">`);
   if (meta.siteName) {
     lines.push(`    <meta property="og:site_name" content="${escapeHtmlAttr(meta.siteName)}">`);
@@ -3178,10 +3281,24 @@ function buildSeoHeadBlock(meta, includeBaseHref = false, origin = "") {
   if (meta.jsonLd) {
     lines.push(`    <script type="application/ld+json">${safeJsonLd(meta.jsonLd)}</script>`);
   }
+
+  if (adsenseId && seoSettings?.adsenseEnabled !== false) {
+    lines.push(
+      `    <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${escapeHtmlAttr(adsenseId)}" crossorigin="anonymous"></script>`
+    );
+  }
+
+  const pixelId = sanitizePixelId(seoSettings?.metaPixelId);
+  if (pixelId && seoSettings?.metaPixelEnabled !== false) {
+    lines.push(
+      `    <script>!function(f,b,e,v,n,t,s){if(f.fbq)return;n=f.fbq=function(){n.callMethod?n.callMethod.apply(n,arguments):n.queue.push(arguments)};if(!f._fbq)f._fbq=n;n.push=n;n.loaded=!0;n.version='2.0';n.queue=[];t=b.createElement(e);t.async=!0;t.src=v;s=b.getElementsByTagName(e)[0];s.parentNode.insertBefore(t,s)}(window,document,'script','https://connect.facebook.net/en_US/fbevents.js');fbq('init',${JSON.stringify(pixelId)});fbq('track','PageView');window.__metaPixelId=${JSON.stringify(pixelId)};</script>`
+    );
+  }
+
   return lines.join("\n");
 }
 
-function injectSeoIntoHtml(html, meta, includeBaseHref = false, origin = "") {
+function injectSeoIntoHtml(html, meta, includeBaseHref = false, origin = "", seoSettings = null) {
   let cleaned = html;
 
   // Strip existing charset, viewport, and SEO tags inside <head> so charset is always first and zero duplicates remain
@@ -3190,12 +3307,13 @@ function injectSeoIntoHtml(html, meta, includeBaseHref = false, origin = "") {
   cleaned = cleaned.replace(/<title[\s\S]*?<\/title>/i, "");
   cleaned = cleaned.replace(/<base\b[^>]*>/gi, "");
   cleaned = cleaned.replace(/<link\b[^>]*rel=["']canonical["'][^>]*>/gi, "");
+  cleaned = cleaned.replace(/<link\b[^>]*href=["']\/?llms\.txt["'][^>]*>/gi, "");
   cleaned = cleaned.replace(
-    /<meta\b[^>]*(?:name|property)=["'](?:description|keywords|og:[^"']+|twitter:[^"']+|product:[^"']+)["'][^>]*>/gi,
+    /<meta\b[^>]*(?:name|property)=["'](?:description|keywords|robots|google-site-verification|facebook-domain-verification|google-adsense-account|og:[^"']+|twitter:[^"']+|product:[^"']+)["'][^>]*>/gi,
     ""
   );
 
-  const seoBlock = buildSeoHeadBlock(meta, includeBaseHref, origin);
+  const seoBlock = buildSeoHeadBlock(meta, includeBaseHref, origin, seoSettings);
   if (/<head[^>]*>/i.test(cleaned)) {
     return cleaned.replace(/<head([^>]*)>/i, `<head$1>\n${seoBlock}\n`);
   }
@@ -3273,6 +3391,70 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     return null;
   }
 
+  const STATIC_SEO_PAGES = {
+    "/aboutus": {
+      asset: "/aboutus.html",
+      titlePrefix: "About Us",
+      descFallback: "Learn about our brand, craftsmanship, quality standards, and customer-first commitment."
+    },
+    "/aboutus.html": {
+      asset: "/aboutus.html",
+      titlePrefix: "About Us",
+      descFallback: "Learn about our brand, craftsmanship, quality standards, and customer-first commitment."
+    },
+    "/contact-us": {
+      asset: "/contact-us.html",
+      titlePrefix: "Contact Us",
+      descFallback: "Get in touch with our support team for product questions, bulk orders, and assistance."
+    },
+    "/contact-us.html": {
+      asset: "/contact-us.html",
+      titlePrefix: "Contact Us",
+      descFallback: "Get in touch with our support team for product questions, bulk orders, and assistance."
+    },
+    "/shipping": {
+      asset: "/shipping.html",
+      titlePrefix: "Shipping Policy",
+      descFallback: "Delivery timelines, dispatch process, and nationwide shipping policies."
+    },
+    "/shipping.html": {
+      asset: "/shipping.html",
+      titlePrefix: "Shipping Policy",
+      descFallback: "Delivery timelines, dispatch process, and nationwide shipping policies."
+    },
+    "/refund": {
+      asset: "/refund.html",
+      titlePrefix: "Refund & Return Policy",
+      descFallback: "Transparent returns, replacements, and refund policy details for orders."
+    },
+    "/refund.html": {
+      asset: "/refund.html",
+      titlePrefix: "Refund & Return Policy",
+      descFallback: "Transparent returns, replacements, and refund policy details for orders."
+    },
+    "/privacy-policy": {
+      asset: "/privacy-policy.html",
+      titlePrefix: "Privacy Policy",
+      descFallback: "How customer information, privacy preferences, and order data are protected."
+    },
+    "/privacy-policy.html": {
+      asset: "/privacy-policy.html",
+      titlePrefix: "Privacy Policy",
+      descFallback: "How customer information, privacy preferences, and order data are protected."
+    },
+    "/t&c": {
+      asset: "/t&c.html",
+      titlePrefix: "Terms & Conditions",
+      descFallback: "Terms of service and conditions governing storefront purchases."
+    },
+    "/t&c.html": {
+      asset: "/t&c.html",
+      titlePrefix: "Terms & Conditions",
+      descFallback: "Terms of service and conditions governing storefront purchases."
+    }
+  };
+
+  const staticPageCfg = STATIC_SEO_PAGES[lowerPath] || null;
   const isHome = lowerPath === "/" || lowerPath === "/index" || lowerPath === "/index.html";
   const isShop = lowerPath === "/shop" || lowerPath === "/shop.html";
   const isBlogIndex = lowerPath === "/blog" || lowerPath === "/blog.html";
@@ -3290,7 +3472,8 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     !isProductQuery &&
     !productSlugMatch &&
     !catSubMatch &&
-    !catOnlyMatch
+    !catOnlyMatch &&
+    !staticPageCfg
   ) {
     return null;
   }
@@ -3352,7 +3535,7 @@ async function handleSeoAndSlugRoutes(request, env, url) {
         siteName,
         ogType: "website"
       };
-      const rendered = injectSeoIntoHtml(html, fallbackMeta, Boolean(productSlugMatch), origin);
+      const rendered = injectSeoIntoHtml(html, fallbackMeta, Boolean(productSlugMatch), origin, seoSettings);
       return buildSeoHtmlResponse(request, rendered);
     }
 
@@ -3430,33 +3613,80 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       : `${origin}/product.html?id=${encodeURIComponent(product.id)}`;
 
     const autoTagCatKeywords = seoSettings?.autoTagCategoryKeywords !== false;
+    const imageFileKeywords = productImages.slice(0, 3).map(extractFilenameKeywords).filter(Boolean);
     const keywords = mergeSeoKeywords(
       product.seoKeywords,
       product.metaKeywords,
       autoTagCatKeywords ? resolvedTags : [],
       autoTagCatKeywords ? [categoryName, subCategoryName] : [],
+      imageFileKeywords,
       [productName],
       globalKeywords
     );
 
-    const productJsonLd = {
-      "@context": "https://schema.org",
-      "@type": "Product",
+    const imageObjects = (productImages.length ? productImages : primaryImage ? [primaryImage] : []).map(
+      (imgUrl, idx) => ({
+        "@type": "ImageObject",
+        contentUrl: imgUrl,
+        url: imgUrl,
+        name: `${productName}${categoryName ? ` - ${categoryName}` : ""} Image ${idx + 1}`,
+        caption: `${productName}${resolvedTags.length ? ` (${resolvedTags.slice(0, 3).join(", ")})` : ""}`
+      })
+    );
+
+    const breadcrumbs = [
+      { "@type": "ListItem", position: 1, name: siteName, item: `${origin}/` },
+      { "@type": "ListItem", position: 2, name: "Shop", item: `${origin}/shop` }
+    ];
+    if (catObj) {
+      const cSlug = seoSlugify(catObj.slug || catObj.name);
+      breadcrumbs.push({
+        "@type": "ListItem",
+        position: 3,
+        name: catObj.name,
+        item: `${origin}/category/${encodeURIComponent(cSlug || catObj.id)}`
+      });
+    }
+    breadcrumbs.push({
+      "@type": "ListItem",
+      position: breadcrumbs.length + 1,
       name: productName,
-      description: metaDesc,
-      sku: product.id,
+      item: canonicalUrl
+    });
+
+    const ratingVal = Number(product.averageRating || product.rating || 0);
+    const reviewCountVal = Number(product.reviewCount || product.reviewsCount || 0);
+
+    const productEntity = {
+      "@type": "Product",
+      "@id": `${canonicalUrl}#product`,
+      name: productName,
+      description: truncateMeta(cleanDesc || metaDesc, 450),
+      sku: product.sku || product.id,
+      mpn: product.id,
       url: canonicalUrl,
-      ...(productImages.length ? { image: productImages } : primaryImage ? { image: [primaryImage] } : {}),
+      ...(imageObjects.length ? { image: imageObjects } : {}),
       ...(categoryName ? { category: subCategoryName ? `${categoryName} > ${subCategoryName}` : categoryName } : {}),
+      ...(keywords ? { keywords } : {}),
       brand: {
         "@type": "Brand",
-        name: siteName
+        name: String(seoSettings?.googleShoppingBrand || siteName)
       },
+      ...(ratingVal > 0 && reviewCountVal > 0
+        ? {
+            aggregateRating: {
+              "@type": "AggregateRating",
+              ratingValue: String(ratingVal),
+              reviewCount: String(reviewCountVal)
+            }
+          }
+        : {}),
       offers: {
         "@type": "Offer",
         url: canonicalUrl,
         priceCurrency: "INR",
         price: String(Math.round(displayPrice)),
+        itemCondition: "https://schema.org/NewCondition",
         availability:
           product.inStock === false
             ? "https://schema.org/OutOfStock"
@@ -3468,14 +3698,25 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       }
     };
 
+    const productJsonLd = {
+      "@context": "https://schema.org",
+      "@graph": [
+        productEntity,
+        {
+          "@type": "BreadcrumbList",
+          itemListElement: breadcrumbs
+        }
+      ]
+    };
+
     const meta = {
-      title: productName,
+      title: categoryName ? `${productName} — ${categoryName} | ${siteName}` : `${productName} | ${siteName}`,
       ogTitle: `${productName}${priceSnippet}`,
       description: metaDesc,
       ogDescription: ogDesc,
       keywords,
       image: primaryImage,
-      imageAlt: productName,
+      imageAlt: `${productName}${categoryName ? ` — ${categoryName}` : ""}`,
       canonicalUrl,
       siteName,
       ogType: "product",
@@ -3484,7 +3725,7 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       jsonLd: productJsonLd
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, Boolean(productSlugMatch), origin);
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(productSlugMatch), origin, seoSettings);
     return buildSeoHtmlResponse(request, rendered);
   }
 
@@ -3520,7 +3761,7 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     const shopDescription = truncateMeta(
       seoSettings?.shopDescription ||
         generalSettings?.metaDescription ||
-        `Browse all customized gifts and products at ${siteName}.`,
+        `Browse our complete collection of products at ${siteName}.`,
       160
     );
     const shopImage = toSafeAbsoluteUrl(
@@ -3535,8 +3776,20 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     let canonicalUrl = `${origin}/shop`;
     let extraKeywords = [];
 
+    const [categories, allProducts] = await Promise.all([
+      readCollectionDocs(env, "categories", 500),
+      readCollectionDocs(env, "products", 500)
+    ]);
+
+    const activeProducts = allProducts.filter((p) => p.active !== false && p.hidden !== true);
+    let listedProducts = activeProducts;
+
+    const breadcrumbs = [
+      { "@type": "ListItem", position: 1, name: siteName, item: `${origin}/` },
+      { "@type": "ListItem", position: 2, name: "Shop", item: `${origin}/shop` }
+    ];
+
     if (catParam && catParam !== "all") {
-      const categories = await readCollectionDocs(env, "categories", 500);
       const mainCat = findCategoryBySlugOrId(categories, catParam, "");
       const subCat = subParam
         ? findCategoryBySlugOrId(categories, subParam, mainCat?.id || null)
@@ -3557,13 +3810,27 @@ async function handleSeoAndSlugRoutes(request, env, url) {
           ? `${origin}/category/${encodeURIComponent(catSlug)}/${encodeURIComponent(subSlug)}`
           : `${origin}/category/${encodeURIComponent(catSlug)}`;
 
-        // Pick first product image in this category as rich share preview if available
-        const products = await readCollectionDocs(env, "products", 500);
-        const matchProd = products.find((p) =>
+        breadcrumbs.push({
+          "@type": "ListItem",
+          position: 3,
+          name: mainCat.name,
+          item: `${origin}/category/${encodeURIComponent(catSlug)}`
+        });
+        if (subCat && subSlug) {
+          breadcrumbs.push({
+            "@type": "ListItem",
+            position: 4,
+            name: subCat.name,
+            item: canonicalUrl
+          });
+        }
+
+        listedProducts = activeProducts.filter((p) =>
           subCat
             ? p.subCategoryId === subCat.id || p.categoryId === subCat.id
             : p.categoryId === mainCat.id
         );
+        const matchProd = listedProducts[0];
         if (matchProd && Array.isArray(matchProd.images) && matchProd.images[0]) {
           const catImg = toSafeAbsoluteUrl(matchProd.images[0], origin);
           if (catImg) pageImage = catImg;
@@ -3571,7 +3838,26 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       }
     }
 
-    const keywords = mergeSeoKeywords(extraKeywords, shopKeywords, globalKeywords);
+    const catKeywordsFromAll = categories.slice(0, 15).map((c) => c.name).filter(Boolean);
+    const prodKeywords = listedProducts
+      .slice(0, 12)
+      .flatMap((p) => [p.name, ...(Array.isArray(p.tags) ? p.tags.slice(0, 2) : [])])
+      .filter(Boolean);
+
+    const keywords = mergeSeoKeywords(extraKeywords, shopKeywords, catKeywordsFromAll, prodKeywords, globalKeywords);
+
+    const itemListElements = listedProducts.slice(0, 18).map((p, idx) => {
+      const pSlug = seoSlugify(p.slug || p.name);
+      const pUrl = pSlug
+        ? `${origin}/product/${encodeURIComponent(pSlug)}`
+        : `${origin}/product.html?id=${encodeURIComponent(p.id)}`;
+      return {
+        "@type": "ListItem",
+        position: idx + 1,
+        url: pUrl,
+        name: String(p.name || "Product").trim()
+      };
+    });
 
     const meta = {
       title: pageTitle,
@@ -3586,15 +3872,29 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       ogType: "website",
       jsonLd: {
         "@context": "https://schema.org",
-        "@type": "CollectionPage",
-        name: pageTitle,
-        description: pageDesc,
-        url: canonicalUrl,
-        ...(pageImage ? { image: pageImage } : {})
+        "@graph": [
+          {
+            "@type": "CollectionPage",
+            name: pageTitle,
+            description: pageDesc,
+            url: canonicalUrl,
+            ...(keywords ? { keywords } : {}),
+            ...(pageImage ? { image: pageImage } : {}),
+            mainEntity: {
+              "@type": "ItemList",
+              numberOfItems: itemListElements.length,
+              itemListElement: itemListElements
+            }
+          },
+          {
+            "@type": "BreadcrumbList",
+            itemListElement: breadcrumbs
+          }
+        ]
       }
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, Boolean(catSubMatch || catOnlyMatch), origin);
+    const rendered = injectSeoIntoHtml(html, meta, Boolean(catSubMatch || catOnlyMatch), origin, seoSettings);
     return buildSeoHtmlResponse(request, rendered);
   }
 
@@ -3603,15 +3903,21 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     const html = await fetchAssetHtml(env, url.origin, "/index.html");
     if (!html) return null;
 
+    const [categories, products] = await Promise.all([
+      readCollectionDocs(env, "categories", 200),
+      readCollectionDocs(env, "products", 100)
+    ]);
+
+    const activeProducts = products.filter((p) => p.active !== false && p.hidden !== true);
     const homeTitle = String(
       seoSettings?.homeTitle ||
         generalSettings?.siteTitle ||
-        `${siteName} — Customized Gifts`
+        `${siteName} — Online Store`
     ).trim();
     const homeDesc = truncateMeta(
       seoSettings?.homeDescription ||
         generalSettings?.metaDescription ||
-        `Shop personalized and customized gifts from ${siteName}.`,
+        `Shop featured products and collections online from ${siteName}.`,
       160
     );
     const homeImage = toSafeAbsoluteUrl(
@@ -3620,9 +3926,23 @@ async function handleSeoAndSlugRoutes(request, env, url) {
     );
     const homeKeywords = mergeSeoKeywords(
       seoSettings?.homeKeywords,
+      categories.slice(0, 12).map((c) => c.name),
+      activeProducts.slice(0, 12).map((p) => p.name),
       globalKeywords
     );
     const canonicalUrl = `${origin}/`;
+
+    const featuredList = activeProducts.slice(0, 12).map((p, idx) => {
+      const pSlug = seoSlugify(p.slug || p.name);
+      return {
+        "@type": "ListItem",
+        position: idx + 1,
+        url: pSlug
+          ? `${origin}/product/${encodeURIComponent(pSlug)}`
+          : `${origin}/product.html?id=${encodeURIComponent(p.id)}`,
+        name: String(p.name || "Product").trim()
+      };
+    });
 
     const meta = {
       title: homeTitle,
@@ -3637,14 +3957,45 @@ async function handleSeoAndSlugRoutes(request, env, url) {
       ogType: "website",
       jsonLd: {
         "@context": "https://schema.org",
-        "@type": "Organization",
-        name: siteName,
-        url: canonicalUrl,
-        ...(homeImage ? { logo: homeImage } : {})
+        "@graph": [
+          {
+            "@type": "Store",
+            "@id": `${canonicalUrl}#organization`,
+            name: siteName,
+            url: canonicalUrl,
+            description: homeDesc,
+            ...(homeImage ? { logo: homeImage, image: homeImage } : {}),
+            ...(generalSettings?.email ? { email: generalSettings.email } : {}),
+            ...(generalSettings?.whatsapp ? { telephone: `+${generalSettings.whatsapp}` } : {})
+          },
+          {
+            "@type": "WebSite",
+            "@id": `${canonicalUrl}#website`,
+            url: canonicalUrl,
+            name: siteName,
+            description: homeDesc,
+            publisher: { "@id": `${canonicalUrl}#organization` },
+            potentialAction: {
+              "@type": "SearchAction",
+              target: `${origin}/shop?search={search_term_string}`,
+              "query-input": "required name=search_term_string"
+            }
+          },
+          ...(featuredList.length
+            ? [
+                {
+                  "@type": "ItemList",
+                  name: `${siteName} Catalog`,
+                  numberOfItems: featuredList.length,
+                  itemListElement: featuredList
+                }
+              ]
+            : [])
+        ]
       }
     };
 
-    const rendered = injectSeoIntoHtml(html, meta, false, origin);
+    const rendered = injectSeoIntoHtml(html, meta, false, origin, seoSettings);
     return buildSeoHtmlResponse(request, rendered);
   }
 
@@ -3716,57 +4067,404 @@ async function handleSeoAndSlugRoutes(request, env, url) {
           ogType: "article",
           jsonLd: {
             "@context": "https://schema.org",
-            "@type": "BlogPosting",
-            headline: blogTitle,
-            description: blogDesc,
-            image: blogImg || undefined,
-            author: {
-              "@type": "Person",
-              name: String(blog.authorName || siteName)
-            },
-            publisher: {
-              "@type": "Organization",
-              name: siteName,
-              ...(defaultImage ? { logo: defaultImage } : {})
-            },
-            datePublished: blog.publishedAt || blog.createdAt || undefined,
-            mainEntityOfPage: canonicalUrl
+            "@graph": [
+              {
+                "@type": "BlogPosting",
+                headline: blogTitle,
+                description: blogDesc,
+                ...(blogKeywords ? { keywords: blogKeywords } : {}),
+                image: blogImg || undefined,
+                author: {
+                  "@type": "Person",
+                  name: String(blog.authorName || siteName)
+                },
+                publisher: {
+                  "@type": "Organization",
+                  name: siteName,
+                  ...(defaultImage ? { logo: defaultImage } : {})
+                },
+                datePublished: blog.publishedAt || blog.createdAt || undefined,
+                mainEntityOfPage: canonicalUrl
+              },
+              {
+                "@type": "BreadcrumbList",
+                itemListElement: [
+                  { "@type": "ListItem", position: 1, name: siteName, item: `${origin}/` },
+                  { "@type": "ListItem", position: 2, name: "Blog", item: `${origin}/blog` },
+                  { "@type": "ListItem", position: 3, name: blogTitle, item: canonicalUrl }
+                ]
+              }
+            ]
           }
         };
 
-        const rendered = injectSeoIntoHtml(html, meta, Boolean(blogSlugMatch), origin);
+        const rendered = injectSeoIntoHtml(html, meta, Boolean(blogSlugMatch), origin, seoSettings);
         return buildSeoHtmlResponse(request, rendered);
       }
     }
 
     const blogIndexMeta = {
-      title: `Blog & Gift Stories | ${siteName}`,
+      title: `Blog & Stories | ${siteName}`,
       description: truncateMeta(
-        `Explore gift guides, customer stories, videos, and inspiration from ${siteName}.`,
+        `Explore product guides, customer stories, videos, and inspiration from ${siteName}.`,
         160
       ),
-      keywords: mergeSeoKeywords("blog, gift guides, personalized gift ideas, customer stories", globalKeywords),
+      keywords: mergeSeoKeywords("blog, product guides, featured stories", globalKeywords),
       canonicalUrl: `${origin}/blog`,
       image: defaultImage,
       siteName,
       ogType: "website"
     };
 
-    const rendered = injectSeoIntoHtml(html, blogIndexMeta, Boolean(blogSlugMatch), origin);
+    const rendered = injectSeoIntoHtml(html, blogIndexMeta, Boolean(blogSlugMatch), origin, seoSettings);
+    return buildSeoHtmlResponse(request, rendered);
+  }
+
+  /* ---- 5. STATIC TRUST & POLICY PAGES ---- */
+  if (staticPageCfg) {
+    const html = await fetchAssetHtml(env, url.origin, staticPageCfg.asset);
+    if (!html) return null;
+
+    const cleanCanonicalPath = staticPageCfg.asset;
+    const staticMeta = {
+      title: `${staticPageCfg.titlePrefix} | ${siteName}`,
+      ogTitle: `${staticPageCfg.titlePrefix} | ${siteName}`,
+      description: truncateMeta(staticPageCfg.descFallback, 160),
+      keywords: mergeSeoKeywords(staticPageCfg.titlePrefix, siteName, globalKeywords),
+      canonicalUrl: `${origin}${cleanCanonicalPath}`,
+      image: defaultImage,
+      imageAlt: `${staticPageCfg.titlePrefix} - ${siteName}`,
+      siteName,
+      ogType: "website"
+    };
+    const rendered = injectSeoIntoHtml(html, staticMeta, false, origin, seoSettings);
     return buildSeoHtmlResponse(request, rendered);
   }
 
   return null;
 }
 
-function handleRobotsTxt(url) {
-  const origin = url.origin.replace(/\/+$/, "");
-  const body = `User-agent: *\nAllow: /\nDisallow: /admin/\n\nSitemap: ${origin}/sitemap.xml\n`;
+async function handleRobotsTxt(env, url) {
+  const seoSettings = await readSingleDoc(env, "settings", "seo");
+  const origin = getEffectiveOrigin(url, seoSettings).replace(/\/+$/, "");
+  const body = [
+    "User-agent: Googlebot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "Disallow: /api/",
+    "",
+    "User-agent: Bingbot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "Disallow: /api/",
+    "",
+    "# AI Search Engines (ChatGPT, Gemini, Claude, Perplexity, Apple)",
+    "User-agent: OAI-SearchBot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "",
+    "User-agent: GPTBot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "",
+    "User-agent: ChatGPT-User",
+    "Allow: /",
+    "",
+    "User-agent: Google-Extended",
+    "Allow: /",
+    "",
+    "User-agent: ClaudeBot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "",
+    "User-agent: anthropic-ai",
+    "Allow: /",
+    "",
+    "User-agent: PerplexityBot",
+    "Allow: /",
+    "Disallow: /admin/",
+    "",
+    "User-agent: Applebot-Extended",
+    "Allow: /",
+    "",
+    "User-agent: *",
+    "Allow: /",
+    "Disallow: /admin/",
+    "Disallow: /api/",
+    "Disallow: /checkout.html",
+    "Disallow: /cart.html",
+    "Disallow: /account.html",
+    "Disallow: /my-orders.html",
+    "",
+    `Sitemap: ${origin}/sitemap.xml`,
+    `Llms: ${origin}/llms.txt`,
+    ""
+  ].join("\n");
+
   return new Response(body, {
     status: 200,
     headers: {
       "content-type": "text/plain; charset=utf-8",
       "cache-control": "public, max-age=3600"
+    }
+  });
+}
+
+async function handleAdsTxt(env) {
+  const [seoSettings, adsenseCfg] = await Promise.all([
+    readSingleDoc(env, "settings", "seo"),
+    loadPrivateIntegrationDoc(env, "google_adsense")
+  ]);
+  const pubId = normalizeAdsensePublisherId(
+    adsenseCfg?.publisherId || seoSettings?.adsensePublisherId || ""
+  );
+  const numericPart = pubId.replace(/^ca-/i, "");
+  const body = numericPart
+    ? `google.com, ${numericPart}, DIRECT, f08c47fec0942fa0\n`
+    : `# Google AdSense ads.txt is not configured yet. Connect Google AdSense inside /admin/seo.html.\n`;
+
+  return new Response(body, {
+    status: 200,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=1800"
+    }
+  });
+}
+
+async function handleLlmsTxt(env, url, fullMode = false) {
+  const [general, seoSettings, categories, products, blogs] = await Promise.all([
+    readSingleDoc(env, "settings", "general"),
+    readSingleDoc(env, "settings", "seo"),
+    readCollectionDocs(env, "categories", 200),
+    readCollectionDocs(env, "products", 500),
+    readCollectionDocs(env, "blogs", 100)
+  ]);
+
+  const origin = getEffectiveOrigin(url, seoSettings).replace(/\/+$/, "");
+  const siteName = String(seoSettings?.siteName || general?.companyName || "ShopCom Store").trim();
+  const desc = stripHtmlText(
+    seoSettings?.homeDescription ||
+      general?.metaDescription ||
+      `Online storefront powered by ${siteName}.`
+  );
+  const catById = new Map(categories.map((c) => [c.id, c]));
+  const activeProducts = products.filter((p) => p.active !== false && p.hidden !== true);
+  const publishedBlogs = blogs.filter((b) => isVerifiedBlogDoc(b));
+
+  const lines = [
+    `# ${siteName}`,
+    ``,
+    `> ${desc}`,
+    ``,
+    `- Canonical Domain: ${origin}/`,
+    `- Shop Catalog: ${origin}/shop`,
+    `- Sitemap: ${origin}/sitemap.xml`,
+    `- Product Feed (XML): ${origin}/feeds/google-shopping.xml`,
+    ...(general?.email ? [`- Support Email: ${general.email}`] : []),
+    ...(seoSettings?.globalKeywords ? [`- Core Keywords: ${seoSettings.globalKeywords}`] : []),
+    ``,
+    `## Key Store Pages`,
+    `- [Homepage](${origin}/): Featured catalog & store highlights`,
+    `- [Shop All Products](${origin}/shop): Full browsable product catalog`,
+    `- [About Us](${origin}/aboutus.html): Company & brand background`,
+    `- [Shipping Policy](${origin}/shipping.html): Shipping timelines and delivery details`,
+    `- [Refund Policy](${origin}/refund.html): Returns, exchanges, and refunds`,
+    `- [Contact Us](${origin}/contact-us.html): Customer assistance`,
+    ``
+  ];
+
+  if (categories.length) {
+    lines.push(`## Product Categories`);
+    for (const cat of categories.slice(0, fullMode ? 200 : 40)) {
+      const cSlug = seoSlugify(cat.slug || cat.name);
+      if (!cSlug) continue;
+      if (cat.parentId && catById.has(cat.parentId)) {
+        const parent = catById.get(cat.parentId);
+        const pSlug = seoSlugify(parent.slug || parent.name);
+        if (pSlug) {
+          lines.push(`- [${parent.name} > ${cat.name}](${origin}/category/${encodeURIComponent(pSlug)}/${encodeURIComponent(cSlug)})`);
+        }
+      } else {
+        lines.push(`- [${cat.name}](${origin}/category/${encodeURIComponent(cSlug)})`);
+      }
+    }
+    lines.push(``);
+  }
+
+  if (activeProducts.length) {
+    const limit = fullMode ? activeProducts.length : Math.min(activeProducts.length, 60);
+    lines.push(`## Products (${activeProducts.length} available)`);
+    for (const p of activeProducts.slice(0, limit)) {
+      const pName = String(p.name || "Product").trim();
+      const pSlug = seoSlugify(p.slug || pName);
+      const pUrl = pSlug
+        ? `${origin}/product/${encodeURIComponent(pSlug)}`
+        : `${origin}/product.html?id=${encodeURIComponent(p.id)}`;
+      const baseP = Number(p.basePrice || p.price || 0) || 0;
+      const saleP = Number(p.salePrice || baseP || 0) || 0;
+      const price = saleP > 0 ? saleP : baseP;
+      const catName = catById.get(p.categoryId)?.name || "";
+      const subCatName = catById.get(p.subCategoryId)?.name || "";
+      const tags = Array.isArray(p.tags) ? p.tags.map((t) => String(t).replace(/-/g, " ").trim()).filter(Boolean) : [];
+      const summary = truncateMeta(
+        Array.isArray(p.description) ? p.description.join(" ") : p.description || "",
+        fullMode ? 320 : 140
+      );
+      const stockText = p.inStock === false ? "Out of stock" : "In stock";
+      const catText = [catName, subCatName].filter(Boolean).join(" > ");
+      lines.push(
+        `- [${pName}](${pUrl}) — INR ${Math.round(price)} (${stockText})${catText ? ` | Category: ${catText}` : ""}${tags.length ? ` | Tags: ${tags.join(", ")}` : ""}${summary ? `: ${summary}` : ""}`
+      );
+    }
+    lines.push(``);
+  }
+
+  if (publishedBlogs.length) {
+    lines.push(`## Guides & Articles`);
+    for (const b of publishedBlogs.slice(0, fullMode ? 50 : 15)) {
+      const bTitle = String(b.title || "Article").trim();
+      const bSlug = seoSlugify(b.slug || bTitle) || b.id;
+      lines.push(`- [${bTitle}](${origin}/blog/${encodeURIComponent(bSlug)})`);
+    }
+    lines.push(``);
+  }
+
+  return new Response(lines.join("\n"), {
+    status: 200,
+    headers: {
+      "content-type": "text/plain; charset=utf-8",
+      "cache-control": "public, max-age=1800"
+    }
+  });
+}
+
+async function handleShoppingFeedXml(env, url) {
+  const [general, seoSettings, categories, products] = await Promise.all([
+    readSingleDoc(env, "settings", "general"),
+    readSingleDoc(env, "settings", "seo"),
+    readCollectionDocs(env, "categories", 500),
+    readCollectionDocs(env, "products", 2000)
+  ]);
+
+  const origin = getEffectiveOrigin(url, seoSettings).replace(/\/+$/, "");
+  const siteName = String(
+    seoSettings?.googleShoppingBrand || seoSettings?.siteName || general?.companyName || "ShopCom Store"
+  ).trim();
+  const defaultGoogleCat = String(seoSettings?.googleShoppingCategory || "Home & Garden").trim();
+  const currency = String(seoSettings?.googleShoppingCurrency || "INR").trim().toUpperCase() || "INR";
+  const defaultShippingCost = String(seoSettings?.googleShoppingShipping || "").trim();
+  const catById = new Map(categories.map((c) => [c.id, c]));
+
+  const itemsXml = [];
+  for (const prod of products) {
+    if (prod.active === false || prod.hidden === true) continue;
+
+    const title = String(prod.name || "").trim();
+    if (!title) continue;
+
+    const pSlug = seoSlugify(prod.slug || title);
+    const link = pSlug
+      ? `${origin}/product/${encodeURIComponent(pSlug)}`
+      : `${origin}/product.html?id=${encodeURIComponent(prod.id)}`;
+
+    const imgs = (Array.isArray(prod.images) ? prod.images : [])
+      .map((im) => toSafeAbsoluteUrl(typeof im === "string" ? im : im?.url || "", origin))
+      .filter(Boolean);
+    const primaryImg = imgs[0] || toSafeAbsoluteUrl(seoSettings?.defaultOgImage || general?.logoUrl || "", origin);
+    if (!primaryImg) continue;
+
+    const basePrice = Number(prod.basePrice || prod.price || 0) || 0;
+    const salePrice = Number(prod.salePrice || 0) || 0;
+    const listPrice = basePrice > 0 ? basePrice : salePrice;
+    if (listPrice <= 0) continue;
+
+    const catObj = prod.categoryId ? catById.get(prod.categoryId) : null;
+    const subCatObj = prod.subCategoryId ? catById.get(prod.subCategoryId) : null;
+    const productType = [catObj?.name, subCatObj?.name].filter(Boolean).join(" > ") || "Store Catalog";
+    const tags = Array.isArray(prod.tags)
+      ? prod.tags.map((t) => String(t).replace(/-/g, " ").trim()).filter(Boolean)
+      : [];
+    const rawDesc = Array.isArray(prod.description)
+      ? prod.description.join(" ")
+      : String(prod.description || "");
+    const desc = truncateMeta(
+      rawDesc || `${title} from ${siteName}. ${productType}.`,
+      1500
+    );
+
+    const gtin = String(prod.gtin || prod.barcode || "").trim();
+    const mpn = String(prod.sku || prod.mpn || "").trim();
+    const hasIdentifier = Boolean(gtin || mpn);
+    const availability =
+      prod.inStock === false || prod.outOfStock === true ? "out_of_stock" : "in_stock";
+
+    const lines = [
+      `    <item>`,
+      `      <g:id>${escapeXml(prod.id)}</g:id>`,
+      `      <g:title>${escapeXml(title.slice(0, 150))}</g:title>`,
+      `      <g:description>${escapeXml(desc)}</g:description>`,
+      `      <g:link>${escapeXml(link)}</g:link>`,
+      `      <g:image_link>${escapeXml(primaryImg)}</g:image_link>`
+    ];
+
+    for (const extraImg of imgs.slice(1, 10)) {
+      lines.push(`      <g:additional_image_link>${escapeXml(extraImg)}</g:additional_image_link>`);
+    }
+
+    lines.push(`      <g:availability>${availability}</g:availability>`);
+    lines.push(`      <g:price>${listPrice.toFixed(2)} ${escapeXml(currency)}</g:price>`);
+    if (salePrice > 0 && salePrice < listPrice) {
+      lines.push(`      <g:sale_price>${salePrice.toFixed(2)} ${escapeXml(currency)}</g:sale_price>`);
+    }
+    lines.push(`      <g:condition>new</g:condition>`);
+    lines.push(`      <g:brand>${escapeXml(siteName)}</g:brand>`);
+    lines.push(`      <g:google_product_category>${escapeXml(prod.googleProductCategory || defaultGoogleCat)}</g:google_product_category>`);
+    lines.push(`      <g:product_type>${escapeXml(productType)}</g:product_type>`);
+    if (tags.length) {
+      lines.push(`      <g:custom_label_0>${escapeXml(tags.slice(0, 5).join(", ").slice(0, 100))}</g:custom_label_0>`);
+    }
+    if (prod.isBestseller || prod.featured) {
+      lines.push(`      <g:custom_label_1>${prod.isBestseller ? "bestseller" : "featured"}</g:custom_label_1>`);
+    }
+    if (gtin) {
+      lines.push(`      <g:gtin>${escapeXml(gtin)}</g:gtin>`);
+    }
+    if (mpn) {
+      lines.push(`      <g:mpn>${escapeXml(mpn)}</g:mpn>`);
+    }
+    lines.push(`      <g:identifier_exists>${hasIdentifier ? "yes" : "no"}</g:identifier_exists>`);
+
+    const deliveryFee =
+      prod.freeDelivery === true || prod.shipping?.freeDelivery === true
+        ? 0
+        : Number(prod.deliveryCharge ?? prod.shippingCost ?? defaultShippingCost);
+    if (Number.isFinite(deliveryFee) && deliveryFee >= 0 && (prod.freeDelivery || prod.deliveryCharge !== undefined || defaultShippingCost !== "")) {
+      const countryCode = String(seoSettings?.googleShoppingCountry || "IN").trim().toUpperCase() || "IN";
+      lines.push(
+        `      <g:shipping><g:country>${escapeXml(countryCode)}</g:country><g:price>${deliveryFee.toFixed(2)} ${escapeXml(currency)}</g:price></g:shipping>`
+      );
+    }
+
+    lines.push(`    </item>`);
+    itemsXml.push(lines.join("\n"));
+  }
+
+  const xml =
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<rss version="2.0" xmlns:g="http://base.google.com/ns/1.0">\n` +
+    `  <channel>\n` +
+    `    <title>${escapeXml(siteName)} — Product Catalog</title>\n` +
+    `    <link>${escapeXml(origin + "/")}</link>\n` +
+    `    <description>${escapeXml(stripHtmlText(seoSettings?.shopDescription || general?.metaDescription || siteName))}</description>\n` +
+    itemsXml.join("\n") +
+    `\n  </channel>\n</rss>\n`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "content-type": "application/xml; charset=utf-8",
+      "cache-control": "public, max-age=900"
     }
   });
 }
@@ -3779,39 +4477,57 @@ async function handleSitemapXml(env, url) {
     readCollectionDocs(env, "blogs", 500)
   ]);
 
-  const origin = getEffectiveOrigin(url, seoSettings);
+  const origin = getEffectiveOrigin(url, seoSettings).replace(/\/+$/, "");
   const urls = [
     { loc: `${origin}/`, priority: "1.0" },
     { loc: `${origin}/shop`, priority: "0.9" },
-    { loc: `${origin}/blog`, priority: "0.8" }
+    { loc: `${origin}/blog`, priority: "0.8" },
+    { loc: `${origin}/aboutus.html`, priority: "0.6" },
+    { loc: `${origin}/contact-us.html`, priority: "0.6" },
+    { loc: `${origin}/shipping.html`, priority: "0.5" },
+    { loc: `${origin}/refund.html`, priority: "0.5" },
+    { loc: `${origin}/privacy-policy.html`, priority: "0.4" },
+    { loc: `${origin}/t&c.html`, priority: "0.4" }
   ];
 
   const catById = new Map(categories.map((c) => [c.id, c]));
   for (const cat of categories) {
     const slug = seoSlugify(cat.slug || cat.name);
     if (!slug) continue;
+    const catImg = cat.image ? toSafeAbsoluteUrl(cat.image, origin) : "";
     if (cat.parentId && catById.has(cat.parentId)) {
       const parentSlug = seoSlugify(catById.get(cat.parentId).slug || catById.get(cat.parentId).name);
       if (parentSlug) {
         urls.push({
           loc: `${origin}/category/${encodeURIComponent(parentSlug)}/${encodeURIComponent(slug)}`,
-          priority: "0.7"
+          priority: "0.75",
+          images: catImg ? [{ loc: catImg, title: cat.name || "" }] : []
         });
       }
     } else {
       urls.push({
         loc: `${origin}/category/${encodeURIComponent(slug)}`,
-        priority: "0.8"
+        priority: "0.8",
+        images: catImg ? [{ loc: catImg, title: cat.name || "" }] : []
       });
     }
   }
 
   for (const prod of products) {
+    if (prod.active === false || prod.hidden === true) continue;
     const slug = seoSlugify(prod.slug || prod.name);
     const loc = slug
       ? `${origin}/product/${encodeURIComponent(slug)}`
       : `${origin}/product.html?id=${encodeURIComponent(prod.id)}`;
-    urls.push({ loc, priority: "0.8" });
+    const prodImgs = (Array.isArray(prod.images) ? prod.images : [])
+      .slice(0, 5)
+      .map((im) => toSafeAbsoluteUrl(typeof im === "string" ? im : im?.url || "", origin))
+      .filter(Boolean)
+      .map((imgLoc, i) => ({
+        loc: imgLoc,
+        title: `${prod.name || "Product"} ${i === 0 ? "" : i + 1}`.trim()
+      }));
+    urls.push({ loc, priority: "0.85", images: prodImgs });
   }
 
   for (const blog of blogs) {
@@ -3826,12 +4542,21 @@ async function handleSitemapXml(env, url) {
 
   const xml =
     `<?xml version="1.0" encoding="UTF-8"?>\n` +
-    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+    `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">\n` +
     urls
-      .map(
-        (u) =>
-          `  <url><loc>${escapeHtmlAttr(u.loc)}</loc><priority>${u.priority}</priority></url>`
-      )
+      .map((u) => {
+        const imgXml = Array.isArray(u.images) && u.images.length
+          ? u.images
+              .map(
+                (im) =>
+                  `<image:image><image:loc>${escapeXml(im.loc)}</image:loc>${
+                    im.title ? `<image:title>${escapeXml(im.title)}</image:title>` : ""
+                  }</image:image>`
+              )
+              .join("")
+          : "";
+        return `  <url><loc>${escapeXml(u.loc)}</loc><priority>${u.priority}</priority>${imgXml}</url>`;
+      })
       .join("\n") +
     `\n</urlset>\n`;
 
@@ -3842,6 +4567,665 @@ async function handleSitemapXml(env, url) {
       "cache-control": "public, max-age=1800"
     }
   });
+}
+
+/* ============================================================================
+   ADMIN SEO INTEGRATIONS: META ADS MANAGER, GOOGLE ADSENSE, GOOGLE SHOPPING & CAPI
+   ============================================================================ */
+
+async function syncSeoSettingsFields(env, patch) {
+  if (!env?.DB || !patch || typeof patch !== "object") return;
+  const existing = (await readSingleDoc(env, "settings", "seo")) || {};
+  const next = {
+    ...existing,
+    ...patch,
+    updatedAt: Date.now()
+  };
+  delete next.id;
+  const now = new Date().toISOString();
+  await env.DB.prepare(`
+    INSERT INTO documents (collection, id, data, created_at, updated_at)
+    VALUES ('settings', 'seo', ?, ?, ?)
+    ON CONFLICT(collection, id) DO UPDATE SET
+      data = excluded.data,
+      updated_at = excluded.updated_at
+  `)
+    .bind(JSON.stringify(next), now, now)
+    .run();
+}
+
+function sanitizeMetaAdsForClient(doc, seoDoc) {
+  const cfg = doc && typeof doc === "object" ? doc : {};
+  const pixelId = sanitizePixelId(cfg.pixelId || seoDoc?.metaPixelId);
+  const adAccountId = sanitizeAdAccountDigits(cfg.adAccountId);
+  const hasAccessToken = Boolean(String(cfg.accessToken || "").trim());
+  const domainVerification = sanitizeVerificationToken(
+    cfg.domainVerification || seoDoc?.metaDomainVerification
+  );
+  return {
+    enabled: cfg.enabled !== false && Boolean(pixelId || adAccountId || hasAccessToken),
+    pixelId,
+    adAccountId: adAccountId ? `act_${adAccountId}` : "",
+    domainVerification,
+    capiEnabled: Boolean(cfg.capiEnabled),
+    hasAccessToken,
+    accessTokenMask: maskSecretHint(cfg.accessToken),
+    connected: Boolean(pixelId && adAccountId && hasAccessToken),
+    accountName: String(cfg.accountName || ""),
+    currency: String(cfg.currency || "INR"),
+    updatedAt: String(cfg.updatedAt || "")
+  };
+}
+
+function sanitizeAdsenseForClient(doc, seoDoc) {
+  const cfg = doc && typeof doc === "object" ? doc : {};
+  const publisherId = normalizeAdsensePublisherId(cfg.publisherId || seoDoc?.adsensePublisherId);
+  const siteVerification = sanitizeVerificationToken(
+    cfg.siteVerification || seoDoc?.googleSiteVerification
+  );
+  const slots = cfg.slots && typeof cfg.slots === "object" ? cfg.slots : (seoDoc?.adsenseSlots || {});
+  const placements = cfg.placements && typeof cfg.placements === "object"
+    ? cfg.placements
+    : (seoDoc?.adsensePlacements || { home: true, shop: true, product: true, blog: true });
+  return {
+    enabled: cfg.enabled !== false && Boolean(publisherId),
+    publisherId,
+    autoAds: cfg.autoAds !== false,
+    siteVerification,
+    placements: {
+      home: placements.home !== false,
+      shop: placements.shop !== false,
+      product: placements.product !== false,
+      blog: placements.blog !== false
+    },
+    slots: {
+      home: String(slots.home || "").replace(/\D/g, "").slice(0, 20),
+      shop: String(slots.shop || "").replace(/\D/g, "").slice(0, 20),
+      product: String(slots.product || "").replace(/\D/g, "").slice(0, 20),
+      blog: String(slots.blog || "").replace(/\D/g, "").slice(0, 20)
+    },
+    configured: Boolean(publisherId),
+    updatedAt: String(cfg.updatedAt || "")
+  };
+}
+
+function sanitizeGoogleShoppingForClient(doc, seoDoc, generalDoc) {
+  const cfg = doc && typeof doc === "object" ? doc : {};
+  const merchantId = sanitizeMerchantId(cfg.merchantId || seoDoc?.googleMerchantId);
+  const siteVerification = sanitizeVerificationToken(
+    cfg.siteVerification || seoDoc?.googleSiteVerification
+  );
+  return {
+    enabled: cfg.enabled !== false && Boolean(merchantId),
+    merchantId,
+    siteVerification,
+    country: String(cfg.country || seoDoc?.googleShoppingCountry || "IN").toUpperCase(),
+    currency: String(cfg.currency || seoDoc?.googleShoppingCurrency || "INR").toUpperCase(),
+    brand: String(cfg.brand || seoDoc?.googleShoppingBrand || generalDoc?.companyName || "").trim(),
+    defaultCategory: String(cfg.defaultCategory || seoDoc?.googleShoppingCategory || "Home & Garden").trim(),
+    shippingCost: String(cfg.shippingCost ?? seoDoc?.googleShoppingShipping ?? "").trim(),
+    configured: Boolean(merchantId),
+    updatedAt: String(cfg.updatedAt || "")
+  };
+}
+
+async function handleSeoApi(request, env, url) {
+  if (!env?.DB) {
+    return json({ error: "Database is not configured." }, 503);
+  }
+
+  const pathname = url.pathname.replace(/\/+$/, "");
+
+  /* PUBLIC STOREFRONT CAPI EVENT BRIDGE (NO SECRETS EXPOSED) */
+  if (pathname === "/api/seo/meta/capi-event" && request.method === "POST") {
+    if (!hasValidCustomerOriginOrHeader(request)) {
+      return json({ error: "Forbidden origin." }, 403);
+    }
+    const metaCfg = await loadPrivateIntegrationDoc(env, "meta_ads");
+    const pixelId = sanitizePixelId(metaCfg?.pixelId);
+    const accessToken = String(metaCfg?.accessToken || "").trim();
+    if (!metaCfg || metaCfg.enabled === false || !metaCfg.capiEnabled || !pixelId || !accessToken) {
+      return json({ ok: true, forwarded: false });
+    }
+
+    const body = await readBody(request);
+    const allowedEvents = new Set(["PageView", "ViewContent", "AddToCart", "InitiateCheckout", "Purchase"]);
+    const eventName = String(body?.eventName || "").trim();
+    if (!allowedEvents.has(eventName)) {
+      return json({ error: "Invalid conversion event." }, 400);
+    }
+
+    const eventId = safeId(String(body?.eventId || ""), 80) || id();
+    const sourceUrl = isSafeHttpOrRelativeUrl(body?.sourceUrl)
+      ? toSafeAbsoluteUrl(body.sourceUrl, url.origin)
+      : url.origin;
+    const customData = {};
+    if (body?.value !== undefined && Number.isFinite(Number(body.value)) && Number(body.value) >= 0) {
+      customData.value = Number(Number(body.value).toFixed(2));
+      customData.currency = "INR";
+    }
+    if (Array.isArray(body?.contentIds)) {
+      customData.content_ids = body.contentIds.slice(0, 20).map((x) => String(x).slice(0, 80));
+      customData.content_type = "product";
+    }
+    if (body?.contentName) {
+      customData.content_name = safeText(body.contentName, 160);
+    }
+
+    const clientIp = String(request.headers.get("cf-connecting-ip") || "").trim();
+    const clientUa = String(request.headers.get("user-agent") || "").trim();
+    const userData = {};
+    if (clientIp) userData.client_ip_address = clientIp;
+    if (clientUa) userData.client_user_agent = clientUa;
+
+    try {
+      const resp = await fetch(
+        `https://graph.facebook.com/v21.0/${encodeURIComponent(pixelId)}/events?access_token=${encodeURIComponent(accessToken)}`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            data: [
+              {
+                event_name: eventName,
+                event_time: Math.floor(Date.now() / 1000),
+                event_id: eventId,
+                action_source: "website",
+                event_source_url: sourceUrl,
+                user_data: userData,
+                ...(Object.keys(customData).length ? { custom_data: customData } : {})
+              }
+            ]
+          })
+        }
+      );
+      return json({ ok: true, forwarded: resp.ok, status: resp.status });
+    } catch {
+      return json({ ok: true, forwarded: false });
+    }
+  }
+
+  /* ALL REMAINING /api/seo/* ROUTES REQUIRE ADMIN AUTH */
+  const admin = await requireAdmin(request, env);
+  if (!admin) {
+    return json({ error: "Admin authentication required." }, 401);
+  }
+  if (request.method !== "GET" && !shiprocketOriginAllowed(request, url)) {
+    return json({ error: "Cross-origin request blocked." }, 403);
+  }
+
+  /* GET /api/seo/integrations */
+  if (pathname === "/api/seo/integrations" && request.method === "GET") {
+    const [general, seoDoc, metaCfg, adsenseCfg, shoppingCfg, products, categories, campaigns] = await Promise.all([
+      readSingleDoc(env, "settings", "general"),
+      readSingleDoc(env, "settings", "seo"),
+      loadPrivateIntegrationDoc(env, "meta_ads"),
+      loadPrivateIntegrationDoc(env, "google_adsense"),
+      loadPrivateIntegrationDoc(env, "google_shopping"),
+      readCollectionDocs(env, "products", 2000),
+      readCollectionDocs(env, "categories", 500),
+      readCollectionDocs(env, "adCampaigns", 200)
+    ]);
+
+    const origin = getEffectiveOrigin(url, seoDoc).replace(/\/+$/, "");
+    const activeProducts = products.filter((p) => p.active !== false && p.hidden !== true);
+    const feedReadyProducts = activeProducts.filter((p) => {
+      const hasImg = Array.isArray(p.images) && p.images.some(Boolean);
+      const hasPrice = Number(p.salePrice || p.basePrice || p.price || 0) > 0;
+      return Boolean(p.name && hasImg && hasPrice);
+    });
+    const missingDescCount = activeProducts.filter((p) => {
+      const d = Array.isArray(p.description) ? p.description.join(" ") : String(p.description || "");
+      return stripHtmlText(d).length < 20;
+    }).length;
+    const missingImgCount = activeProducts.filter((p) => !(Array.isArray(p.images) && p.images[0])).length;
+    const missingTagsOrCatCount = activeProducts.filter((p) => {
+      const hasTags = Array.isArray(p.tags) && p.tags.length > 0;
+      const hasCat = Boolean(p.categoryId);
+      return !hasTags || !hasCat;
+    }).length;
+
+    campaigns.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+    return json({
+      ok: true,
+      origin,
+      feeds: {
+        googleShoppingUrl: `${origin}/feeds/google-shopping.xml`,
+        metaCatalogUrl: `${origin}/feeds/meta-catalog.xml`,
+        sitemapUrl: `${origin}/sitemap.xml`,
+        robotsUrl: `${origin}/robots.txt`,
+        llmsUrl: `${origin}/llms.txt`,
+        adsTxtUrl: `${origin}/ads.txt`
+      },
+      metaAds: sanitizeMetaAdsForClient(metaCfg, seoDoc),
+      googleAdsense: sanitizeAdsenseForClient(adsenseCfg, seoDoc),
+      googleShopping: sanitizeGoogleShoppingForClient(shoppingCfg, seoDoc, general),
+      campaigns,
+      audit: {
+        totalActiveProducts: activeProducts.length,
+        totalCategories: categories.length,
+        feedReadyCount: feedReadyProducts.length,
+        missingDescCount,
+        missingImgCount,
+        missingTagsOrCatCount,
+        hasShareImage: Boolean(seoDoc?.defaultOgImage || general?.logoUrl),
+        hasHomeSeo: Boolean((seoDoc?.homeTitle || general?.siteTitle) && (seoDoc?.homeDescription || general?.metaDescription)),
+        hasShopSeo: Boolean(seoDoc?.shopTitle && seoDoc?.shopDescription)
+      }
+    });
+  }
+
+  /* POST /api/seo/integrations/meta-ads/test */
+  if (pathname === "/api/seo/integrations/meta-ads/test" && request.method === "POST") {
+    const body = await readBody(request);
+    const existing = (await loadPrivateIntegrationDoc(env, "meta_ads")) || {};
+    const adAccountDigits = sanitizeAdAccountDigits(body?.adAccountId ?? existing.adAccountId);
+    const accessToken = String(body?.accessToken || "").trim() || String(existing.accessToken || "").trim();
+    const pixelId = sanitizePixelId(body?.pixelId ?? existing.pixelId);
+
+    if (!adAccountDigits || !accessToken) {
+      if (pixelId && !accessToken && !adAccountDigits) {
+        return json({
+          ok: true,
+          pixelOnly: true,
+          message: `Meta Pixel ID (${pixelId}) format verified! Add an Ad Account ID & Marketing Access Token to launch campaigns directly.`
+        });
+      }
+      return json({ error: "Ad Account ID (act_...) and Marketing Access Token are required to verify Meta Ads Manager." }, 400);
+    }
+
+    try {
+      const resp = await fetch(
+        `https://graph.facebook.com/v21.0/act_${encodeURIComponent(adAccountDigits)}?fields=id,name,account_status,currency`,
+        {
+          method: "GET",
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }
+        }
+      );
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok) {
+        return json(
+          { ok: false, error: data?.error?.message || `Meta Graph API rejected credentials (${resp.status}).` },
+          400
+        );
+      }
+      return json({
+        ok: true,
+        accountName: String(data?.name || `act_${adAccountDigits}`),
+        currency: String(data?.currency || "INR"),
+        accountStatus: Number(data?.account_status || 1),
+        message: `Connected to Meta Ad Account: ${data?.name || `act_${adAccountDigits}`} (${data?.currency || "INR"})!`
+      });
+    } catch {
+      return json({ ok: false, error: "Could not reach Meta Graph API." }, 502);
+    }
+  }
+
+  /* POST /api/seo/integrations/meta-ads */
+  if (pathname === "/api/seo/integrations/meta-ads" && request.method === "POST") {
+    const body = await readBody(request);
+    const existing = (await loadPrivateIntegrationDoc(env, "meta_ads")) || {};
+    const pixelId = sanitizePixelId(body?.pixelId);
+    const adAccountDigits = sanitizeAdAccountDigits(body?.adAccountId);
+    const incomingToken = typeof body?.accessToken === "string" ? body.accessToken.trim() : "";
+    const accessToken = body?.clearAccessToken ? "" : (incomingToken || String(existing.accessToken || "").trim());
+    const domainVerification = sanitizeVerificationToken(body?.domainVerification);
+    const capiEnabled = Boolean(body?.capiEnabled);
+    const enabled = body?.enabled !== false;
+
+    if (String(body?.pixelId || "").trim() && !pixelId) {
+      return json({ error: "Meta Pixel ID must be 8-24 digits." }, 400);
+    }
+    if (String(body?.adAccountId || "").trim() && !adAccountDigits) {
+      return json({ error: "Meta Ad Account ID must be numeric (e.g. act_1234567890)." }, 400);
+    }
+    if (String(body?.domainVerification || "").trim() && !domainVerification) {
+      return json({ error: "Meta Domain Verification code format is invalid." }, 400);
+    }
+
+    let accountName = String(existing.accountName || "");
+    let currency = String(existing.currency || "INR");
+    if (adAccountDigits && accessToken && body?.verifyOnSave) {
+      try {
+        const resp = await fetch(
+          `https://graph.facebook.com/v21.0/act_${encodeURIComponent(adAccountDigits)}?fields=id,name,currency`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data) {
+          accountName = String(data.name || accountName);
+          currency = String(data.currency || currency);
+        }
+      } catch {}
+    }
+
+    const now = new Date().toISOString();
+    const nextCfg = {
+      enabled,
+      pixelId,
+      adAccountId: adAccountDigits,
+      accessToken,
+      domainVerification,
+      capiEnabled,
+      accountName,
+      currency,
+      updatedAt: now,
+      updatedBy: admin.id
+    };
+
+    await savePrivateDoc(env, "meta_ads", nextCfg);
+    await syncSeoSettingsFields(env, {
+      metaPixelEnabled: enabled && Boolean(pixelId),
+      metaPixelId: pixelId,
+      metaDomainVerification: domainVerification,
+      metaCapiEnabled: Boolean(capiEnabled && pixelId && accessToken)
+    });
+
+    const seoDoc = (await readSingleDoc(env, "settings", "seo")) || {};
+    return json({ ok: true, metaAds: sanitizeMetaAdsForClient(nextCfg, seoDoc) });
+  }
+
+  /* GET /api/seo/meta-ads/campaigns */
+  if (pathname === "/api/seo/meta-ads/campaigns" && request.method === "GET") {
+    const [campaigns, metaCfg] = await Promise.all([
+      readCollectionDocs(env, "adCampaigns", 200),
+      loadPrivateIntegrationDoc(env, "meta_ads")
+    ]);
+    const adAccountDigits = sanitizeAdAccountDigits(metaCfg?.adAccountId);
+    const accessToken = String(metaCfg?.accessToken || "").trim();
+
+    let liveMetaCampaigns = [];
+    if (adAccountDigits && accessToken && url.searchParams.get("sync") === "1") {
+      try {
+        const resp = await fetch(
+          `https://graph.facebook.com/v21.0/act_${encodeURIComponent(adAccountDigits)}/campaigns?fields=id,name,objective,status,effective_status,daily_budget,created_time&limit=25`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && Array.isArray(data?.data)) {
+          liveMetaCampaigns = data.data;
+        }
+      } catch {}
+    }
+
+    campaigns.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+    return json({ ok: true, campaigns, liveMetaCampaigns });
+  }
+
+  /* POST /api/seo/meta-ads/campaigns — Create / Run Meta Ad Campaign */
+  if (pathname === "/api/seo/meta-ads/campaigns" && request.method === "POST") {
+    const body = await readBody(request);
+    const metaCfg = (await loadPrivateIntegrationDoc(env, "meta_ads")) || {};
+
+    const campaignName = safeText(body?.campaignName || body?.name, 140);
+    const validObjectives = new Set(["OUTCOME_SALES", "OUTCOME_TRAFFIC", "OUTCOME_AWARENESS", "OUTCOME_ENGAGEMENT"]);
+    const objective = validObjectives.has(String(body?.objective || "").trim())
+      ? String(body.objective).trim()
+      : "OUTCOME_SALES";
+    const dailyBudgetInr = Math.max(100, Math.min(1000000, Math.round(Number(body?.dailyBudgetInr || 300))));
+    const initialStatus = String(body?.status || "PAUSED").toUpperCase() === "ACTIVE" ? "ACTIVE" : "PAUSED";
+    const headline = safeText(body?.headline, 120);
+    const primaryText = safeText(body?.primaryText, 500);
+    const ctaType = safeText(body?.ctaType || "SHOP_NOW", 40) || "SHOP_NOW";
+    const productId = safeId(String(body?.productId || ""), 120);
+    const productName = safeText(body?.productName, 160);
+    const destinationUrl = isSafeHttpOrRelativeUrl(body?.destinationUrl)
+      ? toSafeAbsoluteUrl(body.destinationUrl, url.origin)
+      : url.origin + "/";
+    const imageUrl = isSafeHttpOrRelativeUrl(body?.imageUrl)
+      ? toSafeAbsoluteUrl(body.imageUrl, url.origin)
+      : "";
+
+    if (!campaignName || campaignName.length < 3) {
+      return json({ error: "Campaign name must be at least 3 characters." }, 400);
+    }
+
+    const adAccountDigits = sanitizeAdAccountDigits(metaCfg?.adAccountId);
+    const accessToken = String(metaCfg?.accessToken || "").trim();
+    const pushToMeta = body?.pushToMeta !== false && Boolean(adAccountDigits && accessToken);
+
+    let metaCampaignId = "";
+    let metaSyncStatus = "draft_local";
+    let metaApiMessage = "";
+
+    if (pushToMeta) {
+      try {
+        const formParams = new URLSearchParams();
+        formParams.set("name", campaignName);
+        formParams.set("objective", objective);
+        formParams.set("status", initialStatus);
+        formParams.set("daily_budget", String(dailyBudgetInr * 100));
+        formParams.set("bid_strategy", "LOWEST_COST_WITHOUT_CAP");
+        formParams.set("special_ad_categories", "[]");
+
+        const resp = await fetch(
+          `https://graph.facebook.com/v21.0/act_${encodeURIComponent(adAccountDigits)}/campaigns`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "content-type": "application/x-www-form-urlencoded"
+            },
+            body: formParams.toString()
+          }
+        );
+        const data = await resp.json().catch(() => null);
+        if (resp.ok && data?.id) {
+          metaCampaignId = String(data.id);
+          metaSyncStatus = "synced_meta";
+          metaApiMessage = `Campaign created in Meta Ads Manager (ID: ${metaCampaignId}).`;
+        } else {
+          metaSyncStatus = "meta_error_saved_draft";
+          metaApiMessage = data?.error?.message || `Meta API returned status ${resp.status}; saved as local ad brief.`;
+        }
+      } catch {
+        metaSyncStatus = "meta_error_saved_draft";
+        metaApiMessage = "Network error reaching Meta API; saved as local ad brief.";
+      }
+    } else {
+      metaApiMessage = "Saved campaign plan locally. Connect Ad Account ID + Marketing Access Token to push live to Meta Ads Manager.";
+    }
+
+    const campaignId = `cmp_${id()}`;
+    const record = {
+      campaignName,
+      objective,
+      dailyBudgetInr,
+      status: metaCampaignId ? initialStatus : "DRAFT",
+      metaCampaignId,
+      metaAdAccountId: adAccountDigits ? `act_${adAccountDigits}` : "",
+      metaSyncStatus,
+      metaApiMessage,
+      productId,
+      productName,
+      headline,
+      primaryText,
+      ctaType,
+      destinationUrl,
+      imageUrl,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+      createdBy: admin.id
+    };
+
+    const nowIso = new Date().toISOString();
+    await env.DB.prepare(`
+      INSERT INTO documents (collection, id, data, created_at, updated_at)
+      VALUES ('adCampaigns', ?, ?, ?, ?)
+    `)
+      .bind(campaignId, JSON.stringify(record), nowIso, nowIso)
+      .run();
+
+    return json({ ok: true, campaign: { id: campaignId, ...record }, message: metaApiMessage }, 201);
+  }
+
+  /* PATCH/DELETE /api/seo/meta-ads/campaigns/:id */
+  const cmpMatch = pathname.match(/^\/api\/seo\/meta-ads\/campaigns\/([^/]+)$/);
+  if (cmpMatch) {
+    const cmpId = safeId(decodeURIComponent(cmpMatch[1] || ""), 120);
+    if (!cmpId) return json({ error: "Invalid campaign ID." }, 400);
+
+    const existing = await readSingleDoc(env, "adCampaigns", cmpId);
+    if (!existing) return json({ error: "Campaign not found." }, 404);
+
+    if (request.method === "PATCH") {
+      const body = await readBody(request);
+      const nextStatus = String(body?.status || "").toUpperCase() === "ACTIVE" ? "ACTIVE" : "PAUSED";
+      const metaCfg = (await loadPrivateIntegrationDoc(env, "meta_ads")) || {};
+      const accessToken = String(metaCfg?.accessToken || "").trim();
+
+      let message = `Campaign status updated to ${nextStatus}.`;
+      if (existing.metaCampaignId && accessToken) {
+        try {
+          const formParams = new URLSearchParams();
+          formParams.set("status", nextStatus);
+          const resp = await fetch(
+            `https://graph.facebook.com/v21.0/${encodeURIComponent(existing.metaCampaignId)}`,
+            {
+              method: "POST",
+              headers: {
+                Authorization: `Bearer ${accessToken}`,
+                "content-type": "application/x-www-form-urlencoded"
+              },
+              body: formParams.toString()
+            }
+          );
+          const data = await resp.json().catch(() => null);
+          if (!resp.ok) {
+            return json({ error: data?.error?.message || "Meta API rejected status update." }, 400);
+          }
+          message = `Meta campaign is now ${nextStatus}.`;
+        } catch {
+          return json({ error: "Could not reach Meta Graph API." }, 502);
+        }
+      }
+
+      const nextDoc = { ...existing, status: nextStatus, updatedAt: Date.now() };
+      delete nextDoc.id;
+      await env.DB.prepare(
+        "UPDATE documents SET data = ?, updated_at = ? WHERE collection = 'adCampaigns' AND id = ?"
+      )
+        .bind(JSON.stringify(nextDoc), new Date().toISOString(), cmpId)
+        .run();
+
+      return json({ ok: true, campaign: { id: cmpId, ...nextDoc }, message });
+    }
+
+    if (request.method === "DELETE") {
+      await env.DB.prepare("DELETE FROM documents WHERE collection = 'adCampaigns' AND id = ?")
+        .bind(cmpId)
+        .run();
+      return json({ ok: true });
+    }
+  }
+
+  /* POST /api/seo/integrations/google-adsense */
+  if (pathname === "/api/seo/integrations/google-adsense" && request.method === "POST") {
+    const body = await readBody(request);
+    const publisherId = normalizeAdsensePublisherId(body?.publisherId);
+    const siteVerification = sanitizeVerificationToken(body?.siteVerification);
+    const enabled = body?.enabled !== false && Boolean(publisherId);
+    const autoAds = body?.autoAds !== false;
+
+    if (String(body?.publisherId || "").trim() && !publisherId) {
+      return json({ error: "Enter a valid AdSense Publisher ID (e.g. ca-pub-1234567890123456)." }, 400);
+    }
+    if (String(body?.siteVerification || "").trim() && !siteVerification) {
+      return json({ error: "Google Site Verification token format is invalid." }, 400);
+    }
+
+    const slots = {
+      home: String(body?.slots?.home || "").replace(/\D/g, "").slice(0, 20),
+      shop: String(body?.slots?.shop || "").replace(/\D/g, "").slice(0, 20),
+      product: String(body?.slots?.product || "").replace(/\D/g, "").slice(0, 20),
+      blog: String(body?.slots?.blog || "").replace(/\D/g, "").slice(0, 20)
+    };
+    const placements = {
+      home: body?.placements?.home !== false,
+      shop: body?.placements?.shop !== false,
+      product: body?.placements?.product !== false,
+      blog: body?.placements?.blog !== false
+    };
+
+    const nextCfg = {
+      enabled,
+      publisherId,
+      autoAds,
+      siteVerification,
+      placements,
+      slots,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.id
+    };
+
+    await savePrivateDoc(env, "google_adsense", nextCfg);
+    const existingSeo = (await readSingleDoc(env, "settings", "seo")) || {};
+    await syncSeoSettingsFields(env, {
+      adsenseEnabled: enabled,
+      adsensePublisherId: publisherId,
+      adsenseAutoAds: autoAds,
+      adsensePlacements: placements,
+      adsenseSlots: slots,
+      ...(siteVerification ? { googleSiteVerification: siteVerification } : existingSeo.googleSiteVerification ? {} : { googleSiteVerification: "" })
+    });
+
+    const seoDoc = (await readSingleDoc(env, "settings", "seo")) || {};
+    return json({ ok: true, googleAdsense: sanitizeAdsenseForClient(nextCfg, seoDoc) });
+  }
+
+  /* POST /api/seo/integrations/google-shopping */
+  if (pathname === "/api/seo/integrations/google-shopping" && request.method === "POST") {
+    const body = await readBody(request);
+    const merchantId = sanitizeMerchantId(body?.merchantId);
+    const siteVerification = sanitizeVerificationToken(body?.siteVerification);
+    const country = String(body?.country || "IN").trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 2) || "IN";
+    const currency = String(body?.currency || "INR").trim().toUpperCase().replace(/[^A-Z]/g, "").slice(0, 3) || "INR";
+    const brand = safeText(body?.brand, 100);
+    const defaultCategory = safeText(body?.defaultCategory || "Home & Garden", 160) || "Home & Garden";
+    const shippingCost = String(body?.shippingCost ?? "").trim().replace(/[^0-9.]/g, "").slice(0, 12);
+    const enabled = body?.enabled !== false && Boolean(merchantId);
+
+    if (String(body?.merchantId || "").trim() && !merchantId) {
+      return json({ error: "Google Merchant Center ID must be 5-24 numeric digits." }, 400);
+    }
+    if (String(body?.siteVerification || "").trim() && !siteVerification) {
+      return json({ error: "Google Site Verification token format is invalid." }, 400);
+    }
+
+    const nextCfg = {
+      enabled,
+      merchantId,
+      siteVerification,
+      country,
+      currency,
+      brand,
+      defaultCategory,
+      shippingCost,
+      updatedAt: new Date().toISOString(),
+      updatedBy: admin.id
+    };
+
+    await savePrivateDoc(env, "google_shopping", nextCfg);
+    const existingSeo = (await readSingleDoc(env, "settings", "seo")) || {};
+    await syncSeoSettingsFields(env, {
+      googleMerchantId: merchantId,
+      googleShoppingCountry: country,
+      googleShoppingCurrency: currency,
+      googleShoppingBrand: brand,
+      googleShoppingCategory: defaultCategory,
+      googleShoppingShipping: shippingCost,
+      ...(siteVerification ? { googleSiteVerification: siteVerification } : existingSeo.googleSiteVerification ? {} : { googleSiteVerification: "" })
+    });
+
+    const [seoDoc, general] = await Promise.all([
+      readSingleDoc(env, "settings", "seo"),
+      readSingleDoc(env, "settings", "general")
+    ]);
+    return json({ ok: true, googleShopping: sanitizeGoogleShoppingForClient(nextCfg, seoDoc, general) });
+  }
+
+  return json({ error: "SEO API endpoint not found." }, 404);
 }
 
 /* ============================================================================

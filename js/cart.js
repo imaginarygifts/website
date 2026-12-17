@@ -996,6 +996,17 @@ function addToCart(
 
     commitCart();
 
+    try {
+        const unitPrice = Number(getProductCartPrice(product, configuration) || 0) || 0;
+        const qty = Math.max(1, Number(quantity || 1) || 1);
+        window.__trackMetaEvent?.("AddToCart", {
+            content_ids: [product.id],
+            content_name: product.name || product.title || "Product",
+            content_type: "product",
+            currency: "INR",
+            value: unitPrice * qty
+        });
+    } catch {}
 
     return findCartItem(
         cartItemKey

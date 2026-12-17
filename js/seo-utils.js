@@ -197,3 +197,54 @@ export function parseSlugRoute(pathname = "") {
 
   return { type: "other" };
 }
+
+export function extractFilenameKeywords(urlStr = "") {
+  try {
+    const rawClean = String(urlStr || "").split("?")[0].split("#")[0];
+    let decoded = rawClean;
+    try {
+      decoded = decodeURIComponent(rawClean);
+    } catch {}
+    const base = decoded.split("/").pop() || "";
+    const noExt = base.replace(/\.[a-z0-9]{2,5}$/i, "");
+    return noExt
+      .replace(/^\d{10,16}-([a-z0-9]{4,8}-)?/i, "")
+      .replace(/[-_]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
+export function buildProductImageAlt(product, categoryNames = [], index = 0) {
+  const name = String(product?.name || product?.title || "Product").trim();
+  const cat = Array.isArray(categoryNames)
+    ? categoryNames.filter(Boolean).slice(0, 2).join(" - ")
+    : String(categoryNames || "").trim();
+  const tags = Array.isArray(product?.tags)
+    ? product.tags.slice(0, 2).map((t) => formatTagAsKeyword(t)).filter(Boolean)
+    : [];
+  const parts = [name];
+  if (cat && !name.toLowerCase().includes(cat.toLowerCase())) {
+    parts.push(cat);
+  }
+  if (index === 0 && tags.length) {
+    parts.push(tags.join(", "));
+  } else if (index > 0) {
+    parts.push(`View ${index + 1}`);
+  }
+  return parts.join(" — ").slice(0, 140);
+}
+
+export function buildProductSeoFileName(productName = "", originalFileName = "image.webp") {
+  const extMatch = String(originalFileName || "").toLowerCase().match(/\.([a-z0-9]{2,5})$/);
+  const ext = extMatch ? extMatch[1] : "webp";
+  const baseSlug =
+    slugify(productName) ||
+    slugify(String(originalFileName || "").replace(/\.[^.]+$/, "")) ||
+    "product";
+  const rand = Math.random().toString(36).substring(2, 7);
+  return `${baseSlug.slice(0, 64)}-${Date.now()}-${rand}.${ext}`;
+}
+

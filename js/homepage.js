@@ -17,7 +17,7 @@ import {
     getDownloadURL
 } from "./cloudflare-api.js";
 import { renderYoutubeCarousel } from "./youtube-carousel.js";
-import { buildProductUrl } from "./seo-utils.js";
+import { buildProductUrl, buildProductImageAlt } from "./seo-utils.js";
 import { addToCart } from "./cart.js";
 import { isWishlisted, toggleWishlist } from "./wishlist.js";
 
@@ -1507,7 +1507,13 @@ function renderBanner(
                                         )}"
                                         alt="${escapeAttribute(
                                             slide.title ||
-                                            "Banner"
+                                            slide.subtitle ||
+                                            "Featured Banner"
+                                        )}"
+                                        title="${escapeAttribute(
+                                            slide.title ||
+                                            slide.subtitle ||
+                                            "Featured Banner"
                                         )}"
                                     >
                                     `
@@ -2441,6 +2447,9 @@ function createProductCard(
                             image
                         )}"
                         alt="${escapeAttribute(
+                            buildProductImageAlt(product, product.categoryName || product.category || "", 0)
+                        )}"
+                        title="${escapeAttribute(
                             name
                         )}"
                         loading="lazy"
@@ -2894,7 +2903,13 @@ function renderImageCarousel(
                                             )}"
                                             alt="${escapeAttribute(
                                                 image.title ||
-                                                ""
+                                                section?.title ||
+                                                "Store Showcase"
+                                            )}"
+                                            title="${escapeAttribute(
+                                                image.title ||
+                                                section?.title ||
+                                                "Store Showcase"
                                             )}"
                                             loading="lazy"
                                         >

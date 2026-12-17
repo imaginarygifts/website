@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>SEO Settings — ShopCom Admin</title>
+  <title>SEO, Search &amp; Ads Manager — ShopCom Admin</title>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -135,6 +135,167 @@
       flex: 1;
       min-width: 0;
     }
+    .two-col-form {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+    }
+    @media (max-width: 720px) {
+      .two-col-form {
+        grid-template-columns: 1fr;
+      }
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-subtle);
+      color: var(--text-secondary);
+      white-space: nowrap;
+    }
+    .status-pill.ok {
+      border-color: rgba(16, 185, 129, 0.35);
+      background: rgba(16, 185, 129, 0.12);
+      color: #6ee7b7;
+    }
+    .status-pill.warn {
+      border-color: rgba(245, 158, 11, 0.35);
+      background: rgba(245, 158, 11, 0.12);
+      color: #fcd34d;
+    }
+    .status-pill.info {
+      border-color: rgba(56, 189, 248, 0.35);
+      background: rgba(56, 189, 248, 0.12);
+      color: #7dd3fc;
+    }
+    .endpoint-chip-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .endpoint-chip {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 10px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    .endpoint-chip-url {
+      font-family: var(--font-mono);
+      color: var(--accent-sky);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      min-width: 0;
+      flex: 1;
+    }
+    .adsense-slot-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    @media (max-width: 680px) {
+      .adsense-slot-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    .adsense-slot-card {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .adsense-slot-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 12.5px;
+      font-weight: 600;
+    }
+    .adsense-slot-head input {
+      accent-color: var(--accent-emerald);
+      width: 15px;
+      height: 15px;
+    }
+    .campaign-preview-card {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+    }
+    .campaign-preview-card img {
+      width: 56px;
+      height: 56px;
+      border-radius: 8px;
+      object-fit: cover;
+      background: #181f2c;
+      flex-shrink: 0;
+    }
+    .campaign-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .campaign-item {
+      background: var(--bg-subtle);
+      border: 1px solid var(--border-hairline);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .campaign-item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    .campaign-item-meta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      font-size: 12px;
+      color: var(--text-secondary);
+    }
+    .campaign-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .code-box {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      background: #090c11;
+      border: 1px solid var(--border-hairline);
+      border-radius: 8px;
+      padding: 10px 12px;
+      color: #cbd5e1;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .sub-divider {
+      border: 0;
+      border-top: 1px solid var(--border-hairline);
+      margin: 6px 0;
+    }
   </style>
 </head>
 <body>
@@ -149,13 +310,14 @@
       </svg>
     </button>
     <div class="suite-page-heading">
-      <h1 class="suite-page-title">SEO &amp; Social Share Settings</h1>
-      <span class="suite-page-subtitle">Control Google meta tags, WhatsApp link previews, keywords, and clean URL slugs</span>
+      <h1 class="suite-page-title">SEO, AI Search &amp; Ads Manager</h1>
+      <span class="suite-page-subtitle">Google &amp; AI Search ranking (ChatGPT, Gemini, Claude), Meta Ads Manager, Google AdSense, and Google Shopping</span>
     </div>
   </div>
 
   <div class="suite-topbar-actions">
-    <a href="../sitemap.xml" target="_blank" rel="noopener" class="btn hide-mobile">View Sitemap</a>
+    <a href="../llms.txt" target="_blank" rel="noopener" class="btn hide-mobile">AI Context (llms.txt)</a>
+    <a href="../sitemap.xml" target="_blank" rel="noopener" class="btn hide-mobile">Sitemap</a>
     <button type="button" id="saveSeoTopBtn" class="btn btn-primary">Save SEO Settings</button>
   </div>
 </header>
@@ -164,166 +326,492 @@
   <div id="seoNotice" class="suite-notice hidden"></div>
 
   <!-- KPI Strip -->
-  <section id="seoKpis" class="kpi-grid cols-4" aria-label="SEO coverage summary">
+  <section id="seoKpis" class="kpi-grid cols-6" aria-label="SEO and Ads status summary">
     <div class="kpi-card"><span class="kpi-label">Loading SEO status...</span><span class="kpi-value">--</span></div>
   </section>
 
   <section class="workspace-grid">
-    <!-- LEFT COLUMN: FORMS -->
-    <form id="seoForm" class="workspace-stack">
-      <!-- 1. Global & Social Share Defaults -->
-      <div class="panel">
+    <!-- LEFT COLUMN: SEO FORMS & AD INTEGRATIONS -->
+    <div class="workspace-stack">
+      <form id="seoForm" class="workspace-stack">
+        <!-- 1. Global & Social Share Defaults -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2 class="panel-title">Global Brand &amp; WhatsApp Share Defaults</h2>
+              <p class="panel-subtitle">Controls OpenGraph cards, structured store schema, and ranking keywords site-wide</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <label class="form-label" for="seoSiteName">Website / Brand Name</label>
+                <input type="text" id="seoSiteName" class="input-field full" placeholder="e.g. ShopCom Store">
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoCanonicalBase">Website Domain URL (optional)</label>
+                <input type="url" id="seoCanonicalBase" class="input-field full" placeholder="e.g. https://shopcom.in">
+                <span class="form-hint">Leave blank to automatically use your current live website domain.</span>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoDefaultOgImage">Default Share Image / Website Logo URL</label>
+                <div class="upload-inline-row">
+                  <input type="text" id="seoDefaultOgImage" class="input-field" placeholder="/media/... or https://... (auto-uses Store Logo if blank)">
+                  <label class="btn btn-sm" style="cursor:pointer;">
+                    Upload
+                    <input type="file" id="seoDefaultOgUpload" accept="image/*" style="display:none;">
+                  </label>
+                </div>
+                <span class="form-hint">Shown in WhatsApp link previews, Google Schema, and social cards when a page lacks its own image.</span>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoGlobalKeywords">Global Store Keywords (comma-separated)</label>
+                <textarea id="seoGlobalKeywords" class="textarea-field" style="min-height:70px;" placeholder="online store, shop online india, featured products, bestsellers, custom gifts"></textarea>
+              </div>
+
+              <label class="toggle-row">
+                <input type="checkbox" id="seoShowPriceInShare" checked>
+                <div>
+                  <div class="signal-title">Show Price &amp; Discount in WhatsApp Product Previews</div>
+                  <div class="signal-sub">Formats shared product cards cleanly: "Product Name — ₹499 (20% OFF)" with product photo &amp; description.</div>
+                </div>
+              </label>
+
+              <label class="toggle-row">
+                <input type="checkbox" id="seoAutoTagCategoryKeywords" checked>
+                <div>
+                  <div class="signal-title">Auto-include Product Title Words, Image Filenames, Tags &amp; Categories as Keywords</div>
+                  <div class="signal-sub">Automatically merges each product's title, description terms, image filename keywords, categories, and tags for Google &amp; AI discovery.</div>
+                </div>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- 2. Homepage SEO -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2 class="panel-title">Homepage SEO (<span class="mono">/</span>)</h2>
+              <p class="panel-subtitle">Title, description, keywords, and share card for your main landing page</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <div class="char-row">
+                  <label class="form-label" for="seoHomeTitle">Homepage Meta Title</label>
+                  <span class="char-count" id="homeTitleCount">0 / 60</span>
+                </div>
+                <input type="text" id="seoHomeTitle" class="input-field full" maxlength="120" placeholder="ShopCom Store — Modern Online Storefront">
+              </div>
+
+              <div class="form-group">
+                <div class="char-row">
+                  <label class="form-label" for="seoHomeDescription">Homepage Meta Description</label>
+                  <span class="char-count" id="homeDescCount">0 / 160</span>
+                </div>
+                <textarea id="seoHomeDescription" class="textarea-field" maxlength="320" placeholder="Shop quality products across categories with fast doorstep delivery across India."></textarea>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoHomeKeywords">Homepage Keywords (comma-separated)</label>
+                <input type="text" id="seoHomeKeywords" class="input-field full" placeholder="online shopping, bestsellers, store catalog, shopcom">
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoHomeOgImage">Homepage Share Image URL (optional)</label>
+                <div class="upload-inline-row">
+                  <input type="text" id="seoHomeOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
+                  <label class="btn btn-sm" style="cursor:pointer;">
+                    Upload
+                    <input type="file" id="seoHomeOgUpload" accept="image/*" style="display:none;">
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 3. Shop Page SEO -->
+        <div class="panel">
+          <div class="panel-header">
+            <div class="panel-title-wrap">
+              <h2 class="panel-title">Shop &amp; Category SEO (<span class="mono">/shop</span>)</h2>
+              <p class="panel-subtitle">Controls meta tags for /shop and enriches /category/slug pages with live product keywords</p>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <div class="form-group">
+                <div class="char-row">
+                  <label class="form-label" for="seoShopTitle">Shop Meta Title</label>
+                  <span class="char-count" id="shopTitleCount">0 / 60</span>
+                </div>
+                <input type="text" id="seoShopTitle" class="input-field full" maxlength="120" placeholder="Shop All Products | ShopCom Store">
+              </div>
+
+              <div class="form-group">
+                <div class="char-row">
+                  <label class="form-label" for="seoShopDescription">Shop Meta Description</label>
+                  <span class="char-count" id="shopDescCount">0 / 160</span>
+                </div>
+                <textarea id="seoShopDescription" class="textarea-field" maxlength="320" placeholder="Browse our complete collection of featured products, new arrivals, and bestsellers."></textarea>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoShopKeywords">Shop Page Keywords (comma-separated)</label>
+                <input type="text" id="seoShopKeywords" class="input-field full" placeholder="buy online, product catalog, trending items, shopcom">
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="seoShopOgImage">Shop Share Image URL (optional)</label>
+                <div class="upload-inline-row">
+                  <input type="text" id="seoShopOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
+                  <label class="btn btn-sm" style="cursor:pointer;">
+                    Upload
+                    <input type="file" id="seoShopOgUpload" accept="image/*" style="display:none;">
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:10px;">
+          <button type="submit" id="saveSeoBtn" class="btn btn-primary">Save SEO Settings</button>
+        </div>
+      </form>
+
+      <!-- 4. META ADS MANAGER & CAMPAIGN RUNNER -->
+      <div class="panel" id="metaAdsPanel">
         <div class="panel-header">
           <div class="panel-title-wrap">
-            <h2 class="panel-title">Global Brand &amp; WhatsApp Share Defaults</h2>
-            <p class="panel-subtitle">Used whenever your website link is shared on WhatsApp, Instagram, Facebook, or Google</p>
+            <h2 class="panel-title">Meta Ads Manager &amp; Campaign Runner</h2>
+            <p class="panel-subtitle">Connect Facebook/Instagram Pixel, Conversions API (CAPI), and launch product ad campaigns directly</p>
           </div>
+          <span class="status-pill" id="metaConnectionBadge">Not Connected</span>
         </div>
         <div class="panel-body">
           <div class="form-grid">
-            <div class="form-group">
-              <label class="form-label" for="seoSiteName">Website / Brand Name</label>
-              <input type="text" id="seoSiteName" class="input-field full" placeholder="e.g. ShopCom Store">
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="seoCanonicalBase">Website Domain URL (optional)</label>
-              <input type="url" id="seoCanonicalBase" class="input-field full" placeholder="e.g. https://shopcom.in">
-              <span class="form-hint">Leave blank to automatically use your current live website domain.</span>
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="seoDefaultOgImage">Default Share Image / Website Logo URL</label>
-              <div class="upload-inline-row">
-                <input type="text" id="seoDefaultOgImage" class="input-field" placeholder="/media/... or https://... (auto-uses Store Logo if blank)">
-                <label class="btn btn-sm" style="cursor:pointer;">
-                  Upload
-                  <input type="file" id="seoDefaultOgUpload" accept="image/*" style="display:none;">
-                </label>
+            <div class="two-col-form">
+              <div class="form-group">
+                <label class="form-label" for="metaPixelId">Meta Pixel ID</label>
+                <input type="text" id="metaPixelId" class="input-field full mono" placeholder="e.g. 123456789012345">
+                <span class="form-hint">Auto-fires PageView, ViewContent, AddToCart, InitiateCheckout &amp; Purchase.</span>
               </div>
-              <span class="form-hint">Shown in WhatsApp link previews for Homepage &amp; pages without a custom image.</span>
+              <div class="form-group">
+                <label class="form-label" for="metaAdAccountId">Meta Ad Account ID</label>
+                <input type="text" id="metaAdAccountId" class="input-field full mono" placeholder="e.g. act_123456789012345">
+                <span class="form-hint">Needed to create, pause, or resume campaigns from here.</span>
+              </div>
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="seoGlobalKeywords">Global Store Keywords (comma-separated)</label>
-              <textarea id="seoGlobalKeywords" class="textarea-field" style="min-height:70px;" placeholder="online store, shop online india, featured products, bestsellers, shopcom"></textarea>
+            <div class="two-col-form">
+              <div class="form-group">
+                <div class="char-row">
+                  <label class="form-label" for="metaAccessToken">Marketing / Conversions API Token</label>
+                  <span class="char-count" id="metaTokenStatusHint">Not saved</span>
+                </div>
+                <div class="upload-inline-row">
+                  <input type="password" id="metaAccessToken" class="input-field mono" autocomplete="off" placeholder="Paste Meta System User Token (stored securely server-side)">
+                  <button type="button" id="clearMetaTokenBtn" class="btn btn-sm btn-danger hidden">Clear</button>
+                </div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="metaDomainVerification">Meta Domain Verification Code (optional)</label>
+                <input type="text" id="metaDomainVerification" class="input-field full mono" placeholder="e.g. abc123xyzdomainverifycode">
+                <span class="form-hint">Renders &lt;meta name="facebook-domain-verification"&gt; site-wide.</span>
+              </div>
             </div>
 
             <label class="toggle-row">
-              <input type="checkbox" id="seoShowPriceInShare" checked>
+              <input type="checkbox" id="metaCapiEnabled">
               <div>
-                <div class="signal-title">Show Price &amp; Discount in WhatsApp Product Previews</div>
-                <div class="signal-sub">Formats shared product cards cleanly: "Product Name — ₹499 (20% OFF)" with product photo &amp; description.</div>
+                <div class="signal-title">Enable Server-Side Conversions API (CAPI)</div>
+                <div class="signal-sub">Forwards deduplicated purchase &amp; cart events directly to Meta servers alongside browser Pixel.</div>
               </div>
             </label>
 
-            <label class="toggle-row">
-              <input type="checkbox" id="seoAutoTagCategoryKeywords" checked>
-              <div>
-                <div class="signal-title">Auto-include Product Tags &amp; Categories as SEO Keywords</div>
-                <div class="signal-sub">Every product's tags, category, and subcategory are automatically merged into its meta keywords.</div>
+            <div class="endpoint-chip">
+              <span style="font-weight:600; white-space:nowrap;">Meta Catalog Feed:</span>
+              <span class="endpoint-chip-url" id="metaCatalogFeedUrl">/feeds/meta-catalog.xml</span>
+              <button type="button" class="btn btn-sm" data-copy-target="metaCatalogFeedUrl">Copy</button>
+            </div>
+
+            <div style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+              <button type="button" id="testMetaAdsBtn" class="btn">Test Meta Connection</button>
+              <button type="button" id="saveMetaAdsBtn" class="btn btn-primary">Save Meta Ads Connection</button>
+            </div>
+
+            <hr class="sub-divider">
+
+            <div>
+              <h3 style="margin:0 0 4px; font-size:14.5px; font-weight:700;">Create &amp; Launch Ad Campaign</h3>
+              <p class="form-hint" style="margin:0 0 12px;">Pick any product to auto-fill ad copy, URL, and image, then launch directly to Meta Ads Manager (or save a draft brief).</p>
+
+              <div class="form-grid">
+                <div class="form-group">
+                  <label class="form-label" for="campaignProductSearch">Quick-Fill From Store Product</label>
+                  <input type="search" id="campaignProductSearch" class="input-field full" placeholder="Filter products by name...">
+                  <select id="campaignProductSelect" class="select-field full" style="margin-top:6px;">
+                    <option value="">-- Optional: Select a product to auto-fill ad --</option>
+                  </select>
+                </div>
+
+                <div id="campaignProductPreview" class="campaign-preview-card hidden">
+                  <img id="campaignProductPreviewImg" src="" alt="Selected product">
+                  <div style="min-width:0; flex:1;">
+                    <div id="campaignProductPreviewTitle" style="font-weight:600; font-size:13px;"></div>
+                    <div id="campaignProductPreviewUrl" class="mono" style="font-size:11.5px; color:var(--accent-sky); word-break:break-all;"></div>
+                  </div>
+                </div>
+
+                <div class="two-col-form">
+                  <div class="form-group">
+                    <label class="form-label" for="campaignName">Campaign Name *</label>
+                    <input type="text" id="campaignName" class="input-field full" maxlength="140" placeholder="e.g. Festive Bestseller Sales Campaign">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="campaignObjective">Campaign Objective</label>
+                    <select id="campaignObjective" class="select-field full">
+                      <option value="OUTCOME_SALES">Sales / Conversions</option>
+                      <option value="OUTCOME_TRAFFIC">Website Traffic</option>
+                      <option value="OUTCOME_AWARENESS">Brand Awareness</option>
+                      <option value="OUTCOME_ENGAGEMENT">Engagement</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="two-col-form">
+                  <div class="form-group">
+                    <label class="form-label" for="campaignDailyBudget">Daily Budget (INR)</label>
+                    <input type="number" id="campaignDailyBudget" class="input-field full mono" min="100" step="50" value="300">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="campaignCtaType">Call-To-Action Button</label>
+                    <select id="campaignCtaType" class="select-field full">
+                      <option value="SHOP_NOW">Shop Now</option>
+                      <option value="ORDER_NOW">Order Now</option>
+                      <option value="LEARN_MORE">Learn More</option>
+                      <option value="WHATSAPP_MESSAGE">Send WhatsApp Message</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="two-col-form">
+                  <div class="form-group">
+                    <label class="form-label" for="campaignHeadline">Ad Headline</label>
+                    <input type="text" id="campaignHeadline" class="input-field full" maxlength="120" placeholder="Short, punchy headline">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="campaignInitialStatus">Launch Mode</label>
+                    <select id="campaignInitialStatus" class="select-field full">
+                      <option value="PAUSED">Create Paused (Recommended to review billing/targeting in Meta)</option>
+                      <option value="ACTIVE">Launch Active Immediately</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div class="form-group">
+                  <label class="form-label" for="campaignPrimaryText">Primary Ad Copy</label>
+                  <textarea id="campaignPrimaryText" class="textarea-field" style="min-height:68px;" maxlength="500" placeholder="Describe the product offer, quality, and fast delivery..."></textarea>
+                </div>
+
+                <div class="two-col-form">
+                  <div class="form-group">
+                    <label class="form-label" for="campaignDestinationUrl">Destination URL</label>
+                    <input type="text" id="campaignDestinationUrl" class="input-field full mono" placeholder="https://yourdomain.com/product/...">
+                  </div>
+                  <div class="form-group">
+                    <label class="form-label" for="campaignImageUrl">Ad Image URL (optional)</label>
+                    <input type="text" id="campaignImageUrl" class="input-field full mono" placeholder="Auto-filled from selected product">
+                  </div>
+                </div>
+
+                <div style="display:flex; justify-content:flex-end; gap:10px; flex-wrap:wrap;">
+                  <button type="button" id="syncMetaCampaignsBtn" class="btn">Refresh Campaigns</button>
+                  <button type="button" id="createCampaignBtn" class="btn btn-sky">Create &amp; Launch Campaign</button>
+                </div>
               </div>
-            </label>
+            </div>
+
+            <div id="campaignsList" class="campaign-list"></div>
           </div>
         </div>
       </div>
 
-      <!-- 2. Homepage SEO -->
-      <div class="panel">
+      <!-- 5. GOOGLE ADSENSE -->
+      <div class="panel" id="adsensePanel">
         <div class="panel-header">
           <div class="panel-title-wrap">
-            <h2 class="panel-title">Homepage SEO (<span class="mono">/</span>)</h2>
-            <p class="panel-subtitle">Title, description, keywords, and share card when someone shares your main website link</p>
+            <h2 class="panel-title">Google AdSense Connection</h2>
+            <p class="panel-subtitle">Monetize storefront traffic with Auto Ads, custom page ad slots, and dynamic <span class="mono">/ads.txt</span></p>
           </div>
+          <span class="status-pill" id="adsenseStatusBadge">Not Connected</span>
         </div>
         <div class="panel-body">
           <div class="form-grid">
-            <div class="form-group">
-              <div class="char-row">
-                <label class="form-label" for="seoHomeTitle">Homepage Meta Title</label>
-                <span class="char-count" id="homeTitleCount">0 / 60</span>
+            <div class="two-col-form">
+              <div class="form-group">
+                <label class="form-label" for="adsensePublisherId">AdSense Publisher ID</label>
+                <input type="text" id="adsensePublisherId" class="input-field full mono" placeholder="ca-pub-1234567890123456">
               </div>
-              <input type="text" id="seoHomeTitle" class="input-field full" maxlength="120" placeholder="ShopCom Store — Modern Online Storefront">
+              <div class="form-group">
+                <label class="form-label" for="adsenseSiteVerification">Google Site Verification Token (optional)</label>
+                <input type="text" id="adsenseSiteVerification" class="input-field full mono" placeholder="google-site-verification token">
+              </div>
+            </div>
+
+            <div class="two-col-form">
+              <label class="toggle-row">
+                <input type="checkbox" id="adsenseEnabled" checked>
+                <div>
+                  <div class="signal-title">Enable AdSense Script &amp; ads.txt</div>
+                  <div class="signal-sub">Injects AdSense script across storefront pages and publishes /ads.txt automatically.</div>
+                </div>
+              </label>
+
+              <label class="toggle-row">
+                <input type="checkbox" id="adsenseAutoAds" checked>
+                <div>
+                  <div class="signal-title">Allow Google Auto Ads</div>
+                  <div class="signal-sub">Lets Google AdSense automatically place optimized ad formats across pages.</div>
+                </div>
+              </label>
+            </div>
+
+            <div>
+              <div class="form-label" style="margin-bottom:8px;">Optional Page Slot IDs (Hidden on Storefront Unless Enabled + Slot Entered)</div>
+              <div class="adsense-slot-grid">
+                <div class="adsense-slot-card">
+                  <label class="adsense-slot-head">
+                    <span>Homepage Slot</span>
+                    <input type="checkbox" id="adsensePlaceHome" checked>
+                  </label>
+                  <input type="text" id="adsenseSlotHome" class="input-field full mono" placeholder="Numeric Slot ID (e.g. 1234567890)">
+                </div>
+                <div class="adsense-slot-card">
+                  <label class="adsense-slot-head">
+                    <span>Shop &amp; Category Slot</span>
+                    <input type="checkbox" id="adsensePlaceShop" checked>
+                  </label>
+                  <input type="text" id="adsenseSlotShop" class="input-field full mono" placeholder="Numeric Slot ID">
+                </div>
+                <div class="adsense-slot-card">
+                  <label class="adsense-slot-head">
+                    <span>Product Page Slot</span>
+                    <input type="checkbox" id="adsensePlaceProduct" checked>
+                  </label>
+                  <input type="text" id="adsenseSlotProduct" class="input-field full mono" placeholder="Numeric Slot ID">
+                </div>
+                <div class="adsense-slot-card">
+                  <label class="adsense-slot-head">
+                    <span>Blog Page Slot</span>
+                    <input type="checkbox" id="adsensePlaceBlog" checked>
+                  </label>
+                  <input type="text" id="adsenseSlotBlog" class="input-field full mono" placeholder="Numeric Slot ID">
+                </div>
+              </div>
             </div>
 
             <div class="form-group">
               <div class="char-row">
-                <label class="form-label" for="seoHomeDescription">Homepage Meta Description</label>
-                <span class="char-count" id="homeDescCount">0 / 160</span>
+                <label class="form-label">Live <span class="mono">/ads.txt</span> Preview</label>
+                <a href="../ads.txt" target="_blank" rel="noopener" class="char-count" style="color:var(--accent-sky);">Open /ads.txt ↗</a>
               </div>
-              <textarea id="seoHomeDescription" class="textarea-field" maxlength="320" placeholder="Shop quality products across categories with fast doorstep delivery across India."></textarea>
+              <div id="adsTxtPreview" class="code-box"># Enter your AdSense Publisher ID above to generate ads.txt</div>
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="seoHomeKeywords">Homepage Keywords (comma-separated)</label>
-              <input type="text" id="seoHomeKeywords" class="input-field full" placeholder="online shopping, bestsellers, store catalog, shopcom">
-            </div>
-
-            <div class="form-group">
-              <label class="form-label" for="seoHomeOgImage">Homepage Share Image URL (optional)</label>
-              <div class="upload-inline-row">
-                <input type="text" id="seoHomeOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
-                <label class="btn btn-sm" style="cursor:pointer;">
-                  Upload
-                  <input type="file" id="seoHomeOgUpload" accept="image/*" style="display:none;">
-                </label>
-              </div>
+            <div style="display:flex; justify-content:flex-end;">
+              <button type="button" id="saveAdsenseBtn" class="btn btn-primary">Save AdSense Settings</button>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- 3. Shop Page SEO -->
-      <div class="panel">
+      <!-- 6. GOOGLE SHOPPING (MERCHANT CENTER) -->
+      <div class="panel" id="shoppingPanel">
         <div class="panel-header">
           <div class="panel-title-wrap">
-            <h2 class="panel-title">Shop Page SEO (<span class="mono">/shop</span>)</h2>
-            <p class="panel-subtitle">Controls meta tags for your Shop catalog and base descriptions for /category/slug pages</p>
+            <h2 class="panel-title">Google Shopping (Merchant Center)</h2>
+            <p class="panel-subtitle">Sync your entire product catalog to Google Shopping free listings &amp; Performance Max campaigns</p>
           </div>
+          <span class="status-pill" id="shoppingStatusBadge">Feed Ready</span>
         </div>
         <div class="panel-body">
           <div class="form-grid">
-            <div class="form-group">
-              <div class="char-row">
-                <label class="form-label" for="seoShopTitle">Shop Meta Title</label>
-                <span class="char-count" id="shopTitleCount">0 / 60</span>
+            <div class="two-col-form">
+              <div class="form-group">
+                <label class="form-label" for="googleMerchantId">Google Merchant Center ID</label>
+                <input type="text" id="googleMerchantId" class="input-field full mono" placeholder="e.g. 5123456789">
               </div>
-              <input type="text" id="seoShopTitle" class="input-field full" maxlength="120" placeholder="Shop All Products | ShopCom Store">
+              <div class="form-group">
+                <label class="form-label" for="shoppingSiteVerification">Google Site Verification Code (optional)</label>
+                <input type="text" id="shoppingSiteVerification" class="input-field full mono" placeholder="Same or Merchant Center verification token">
+              </div>
+            </div>
+
+            <div class="two-col-form">
+              <div class="form-group">
+                <label class="form-label" for="googleShoppingCountry">Target Country</label>
+                <input type="text" id="googleShoppingCountry" class="input-field full mono" maxlength="2" value="IN" placeholder="IN">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="googleShoppingCurrency">Feed Currency</label>
+                <input type="text" id="googleShoppingCurrency" class="input-field full mono" maxlength="3" value="INR" placeholder="INR">
+              </div>
+            </div>
+
+            <div class="two-col-form">
+              <div class="form-group">
+                <label class="form-label" for="googleShoppingBrand">Default Store Brand</label>
+                <input type="text" id="googleShoppingBrand" class="input-field full" placeholder="Auto-uses Website / Brand Name">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="googleShoppingShipping">Default Shipping Cost (INR, optional)</label>
+                <input type="number" id="googleShoppingShipping" class="input-field full mono" min="0" step="1" placeholder="Leave blank to use product shipping">
+              </div>
             </div>
 
             <div class="form-group">
-              <div class="char-row">
-                <label class="form-label" for="seoShopDescription">Shop Meta Description</label>
-                <span class="char-count" id="shopDescCount">0 / 160</span>
-              </div>
-              <textarea id="seoShopDescription" class="textarea-field" maxlength="320" placeholder="Browse our complete collection of featured products, new arrivals, and bestsellers."></textarea>
+              <label class="form-label" for="googleShoppingCategory">Default Google Product Category</label>
+              <input type="text" id="googleShoppingCategory" list="googleCategorySuggestions" class="input-field full" placeholder="Home &amp; Garden">
+              <datalist id="googleCategorySuggestions">
+                <option value="Home &amp; Garden"></option>
+                <option value="Arts &amp; Entertainment"></option>
+                <option value="Apparel &amp; Accessories"></option>
+                <option value="Home &amp; Garden &gt; Decor"></option>
+                <option value="Business &amp; Industrial &gt; Signage"></option>
+                <option value="Electronics"></option>
+                <option value="Health &amp; Beauty"></option>
+              </datalist>
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="seoShopKeywords">Shop Page Keywords (comma-separated)</label>
-              <input type="text" id="seoShopKeywords" class="input-field full" placeholder="buy online, product catalog, trending items, shopcom">
+            <div class="endpoint-chip">
+              <span style="font-weight:600; white-space:nowrap;">Google Shopping XML Feed:</span>
+              <span class="endpoint-chip-url" id="googleShoppingFeedUrl">/feeds/google-shopping.xml</span>
+              <button type="button" class="btn btn-sm" data-copy-target="googleShoppingFeedUrl">Copy</button>
+              <a href="../feeds/google-shopping.xml" target="_blank" rel="noopener" class="btn btn-sm">Open</a>
             </div>
 
-            <div class="form-group">
-              <label class="form-label" for="seoShopOgImage">Shop Share Image URL (optional)</label>
-              <div class="upload-inline-row">
-                <input type="text" id="seoShopOgImage" class="input-field" placeholder="Leave blank to use Website Logo / Default Share Image">
-                <label class="btn btn-sm" style="cursor:pointer;">
-                  Upload
-                  <input type="file" id="seoShopOgUpload" accept="image/*" style="display:none;">
-                </label>
-              </div>
+            <div id="shoppingReadinessBox" class="form-hint" style="margin:0;">
+              Add this XML feed URL in Google Merchant Center → Products → Feeds → Scheduled fetch.
+            </div>
+
+            <div style="display:flex; justify-content:flex-end;">
+              <button type="button" id="saveShoppingBtn" class="btn btn-primary">Save Google Shopping Settings</button>
             </div>
           </div>
         </div>
       </div>
+    </div>
 
-      <div style="display:flex; justify-content:flex-end; gap:10px;">
-        <button type="submit" id="saveSeoBtn" class="btn btn-primary">Save SEO Settings</button>
-      </div>
-    </form>
-
-    <!-- RIGHT COLUMN: LIVE PREVIEWS & SLUG SYNC -->
+    <!-- RIGHT COLUMN: LIVE PREVIEWS, GOOGLE/AI AUDIT & SLUG SYNC -->
     <div class="workspace-stack">
       <div class="panel">
         <div class="panel-header">
@@ -360,6 +848,48 @@
             <div class="google-url" id="googlePreviewUrl">https://shopcom.in/</div>
             <p class="google-title" id="googlePreviewTitle">ShopCom Store</p>
             <p class="google-desc" id="googlePreviewDesc">Shop quality products online with fast delivery.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- GOOGLE & AI SEARCH AUDIT -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title-wrap">
+            <h2 class="panel-title">Google &amp; AI Search Readiness</h2>
+            <p class="panel-subtitle">Ranking coverage for Google, ChatGPT, Gemini, Claude &amp; Perplexity</p>
+          </div>
+        </div>
+        <div class="panel-body">
+          <div class="signal-list" id="seoAuditList" style="margin:-20px -20px 16px;">
+            <div class="signal-row">
+              <div class="signal-left">
+                <span class="signal-title">Running audit...</span>
+                <span class="signal-sub">Checking metadata, product tags, and AI crawl endpoints</span>
+              </div>
+              <span class="signal-right">--</span>
+            </div>
+          </div>
+
+          <div class="endpoint-chip-list">
+            <div class="endpoint-chip">
+              <span style="font-weight:600;">robots.txt</span>
+              <span class="endpoint-chip-url" id="robotsTxtUrl">/robots.txt</span>
+              <button type="button" class="btn btn-sm" data-copy-target="robotsTxtUrl">Copy</button>
+              <a href="../robots.txt" target="_blank" rel="noopener" class="btn btn-sm">Open</a>
+            </div>
+            <div class="endpoint-chip">
+              <span style="font-weight:600;">Sitemap XML</span>
+              <span class="endpoint-chip-url" id="sitemapXmlUrl">/sitemap.xml</span>
+              <button type="button" class="btn btn-sm" data-copy-target="sitemapXmlUrl">Copy</button>
+              <a href="../sitemap.xml" target="_blank" rel="noopener" class="btn btn-sm">Open</a>
+            </div>
+            <div class="endpoint-chip">
+              <span style="font-weight:600;">AI LLMs Guide</span>
+              <span class="endpoint-chip-url" id="llmsTxtUrl">/llms.txt</span>
+              <button type="button" class="btn btn-sm" data-copy-target="llmsTxtUrl">Copy</button>
+              <a href="../llms.txt" target="_blank" rel="noopener" class="btn btn-sm">Open</a>
+            </div>
           </div>
         </div>
       </div>

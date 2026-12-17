@@ -550,8 +550,28 @@ function applySiteSettings(settings) {
         upsertMeta("name", "keywords", resolvedKeywords.join(", "));
     }
 
+    upsertMeta("name", "robots", "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1");
     upsertMeta("property", "og:site_name", brandName);
     upsertMeta("name", "twitter:card", "summary_large_image");
+
+    if (seo.googleSiteVerification) {
+        upsertMeta("name", "google-site-verification", String(seo.googleSiteVerification).trim());
+    }
+    if (seo.metaDomainVerification) {
+        upsertMeta("name", "facebook-domain-verification", String(seo.metaDomainVerification).trim());
+    }
+    if (seo.adsensePublisherId) {
+        upsertMeta("name", "google-adsense-account", String(seo.adsensePublisherId).trim());
+    }
+
+    if (!document.querySelector('link[rel="alternate"][href$="/llms.txt"]')) {
+        const llmsLink = document.createElement("link");
+        llmsLink.rel = "alternate";
+        llmsLink.type = "text/plain";
+        llmsLink.title = "LLMs Context";
+        llmsLink.href = canonicalOrigin + "/llms.txt";
+        document.head.appendChild(llmsLink);
+    }
 
     if (!isProductPage) {
         upsertMeta("property", "og:type", "website");
@@ -568,9 +588,41 @@ function applySiteSettings(settings) {
                 canonical.rel = "canonical";
                 document.head.appendChild(canonical);
             }
-            canonical.href = window.location.origin + "/";
+            canonical.href = canonicalOrigin + "/";
+
+            if (!document.querySelector('script[type="application/ld+json"]')) {
+                const homeSchema = document.createElement("script");
+                homeSchema.type = "application/ld+json";
+                homeSchema.id = "storeWebsiteJsonLd";
+                homeSchema.textContent = JSON.stringify({
+                    "@context": "https://schema.org",
+                    "@graph": [
+                        {
+                            "@type": "Store",
+                            name: brandName,
+                            url: canonicalOrigin + "/",
+                            description: resolvedDesc,
+                            ...(resolvedImage ? { logo: resolvedImage, image: resolvedImage } : {})
+                        },
+                        {
+                            "@type": "WebSite",
+                            name: brandName,
+                            url: canonicalOrigin + "/",
+                            potentialAction: {
+                                "@type": "SearchAction",
+                                target: `${canonicalOrigin}/shop?search={search_term_string}`,
+                                "query-input": "required name=search_term_string"
+                            }
+                        }
+                    ]
+                });
+                document.head.appendChild(homeSchema);
+            }
         }
     }
+
+    /* META PIXEL & GOOGLE ADSENSE CLIENT INITIALIZATION */
+    initStorefrontAdTags(seo, { isHomePage, isShopOrCatPage, isProductPage, isBlogPage });
 
 
     /*==============================================
@@ -606,6 +658,122 @@ function applySiteSettings(settings) {
 
     renderStorefrontFooter(settings);
 
+}
+
+function initStorefrontAdTags(seo = {}, pageFlags = {}) {
+    const pathLower = String(window.location.pathname || "").toLowerCase();
+    if (pathLower.startsWith("/admin")) return;
+
+    /* 1. Meta Pixel + Conversions API Event Helper */
+    const rawPixelId = String(seo?.metaPixelId || "").replace(/\D/g, "");
+    const pixelEnabled = seo?.metaPixelEnabled !== false && /^\d{8,24}$/.test(rawPixelId);
+    const capiEnabled = Boolean(seo?.metaCapiEnabled && pixelEnabled);
+
+    if (pixelEnabled && typeof window.fbq !== "function") {
+        !(function (f, b, e, v, n, t, s) {
+            if (f.fbq) return;
+            n = f.fbq = function () {
+                n.callMethod ? n.callMethod.apply(n, arguments) : n.queue.push(arguments);
+            };
+            if (!f._fbq) f._fbq = n;
+            n.push = n;
+            n.loaded = !0;
+            n.version = "2.0";
+            n.queue = [];
+            t = b.createElement(e);
+            t.async = !0;
+            t.src = v;
+            s = b.getElementsByTagName(e)[0];
+            s.parentNode.insertBefore(t, s);
+        })(window, document, "script", "https://connect.facebook.net/en_US/fbevents.js");
+        window.fbq("init", rawPixelId);
+        window.fbq("track", "PageView");
+        window.__metaPixelId = rawPixelId;
+    }
+
+    if (typeof window.__trackMetaEvent !== "function") {
+        window.__trackMetaEvent = function (eventName, params = {}, customEventId = "") {
+            const eventId =
+                customEventId ||
+                `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+            try {
+                if (typeof window.fbq === "function") {
+                    window.fbq("track", eventName, params, { eventID: eventId });
+                }
+            } catch {}
+            if (capiEnabled) {
+                try {
+                    fetch("/api/seo/meta/capi-event", {
+                        method: "POST",
+                        keepalive: true,
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            eventName,
+                            eventId,
+                            sourceUrl: window.location.href,
+                            value: params?.value,
+                            contentIds: params?.content_ids,
+                            contentName: params?.content_name
+                        })
+                    }).catch(() => {});
+                } catch {}
+            }
+        };
+    }
+
+    /* 2. Google AdSense Script + Placement Slot Containers */
+    const rawPubId = String(seo?.adsensePublisherId || "").trim().toLowerCase();
+    const adsenseId = /^ca-pub-\d{10,20}$/.test(rawPubId)
+        ? rawPubId
+        : /^pub-\d{10,20}$/.test(rawPubId)
+            ? `ca-${rawPubId}`
+            : "";
+    if (!adsenseId || seo?.adsenseEnabled === false) return;
+
+    if (!document.querySelector('script[src*="pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) {
+        const script = document.createElement("script");
+        script.async = true;
+        script.crossOrigin = "anonymous";
+        script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(adsenseId)}`;
+        document.head.appendChild(script);
+    }
+
+    const placements = seo.adsensePlacements || {};
+    const slots = seo.adsenseSlots || {};
+    const pageKey = pageFlags.isHomePage
+        ? "home"
+        : pageFlags.isShopOrCatPage
+            ? "shop"
+            : pageFlags.isProductPage
+                ? "product"
+                : pageFlags.isBlogPage
+                    ? "blog"
+                    : "";
+
+    if (!pageKey || placements[pageKey] === false) return;
+    const slotId = String(slots[pageKey] || "").replace(/\D/g, "");
+    if (!slotId) return;
+
+    document.querySelectorAll(`[data-adsense-slot="${pageKey}"]`).forEach((container) => {
+        if (container.dataset.adsenseMounted === "true") return;
+        container.dataset.adsenseMounted = "true";
+        container.classList.remove("hidden");
+        container.style.display = "block";
+        container.innerHTML = "";
+
+        const ins = document.createElement("ins");
+        ins.className = "adsbygoogle";
+        ins.style.display = "block";
+        ins.setAttribute("data-ad-client", adsenseId);
+        ins.setAttribute("data-ad-slot", slotId);
+        ins.setAttribute("data-ad-format", "auto");
+        ins.setAttribute("data-full-width-responsive", "true");
+        container.appendChild(ins);
+
+        try {
+            (window.adsbygoogle = window.adsbygoogle || []).push({});
+        } catch {}
+    });
 }
 
 
