@@ -1359,11 +1359,32 @@ function findCategoryInCache(name, parentId = null) {
   );
 }
 
+function isBestsellerTagVariant(raw) {
+  const norm = String(raw || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return (
+    norm === "bestseller" ||
+    norm === "bestsellers" ||
+    norm === "besseller" ||
+    norm === "bessellers"
+  );
+}
+
+function findDefaultBestsellerTag() {
+  return (
+    allTags.find(t => isBestsellerTagVariant(t.slug) || isBestsellerTagVariant(t.name)) ||
+    null
+  );
+}
+
 function findTagInCache(rawName) {
   const cleaned = String(rawName || "").replace(/^#+/, "").trim();
   const slug = slugify(cleaned);
   const lower = cleaned.toLowerCase();
   if (!slug && !lower) return null;
+  if (isBestsellerTagVariant(cleaned) || isBestsellerTagVariant(slug)) {
+    const defaultBestseller = findDefaultBestsellerTag();
+    if (defaultBestseller) return defaultBestseller;
+  }
   if (slug && tagsBySlug.has(slug)) return tagsBySlug.get(slug);
   return (
     allTags.find(t => {
@@ -1728,8 +1749,8 @@ async function refreshTaxonomyCaches() {
 }
 
 async function ensureTag(rawTag, counters) {
-  const cleanName = String(rawTag || "").replace(/^#+/, "").trim();
-  const slug = slugify(cleanName);
+  let cleanName = String(rawTag || "").replace(/^#+/, "").trim();
+  let slug = slugify(cleanName);
   if (!slug) return null;
 
   const existing = findTagInCache(cleanName);
@@ -1737,9 +1758,20 @@ async function ensureTag(rawTag, counters) {
     return existing.slug || slugify(existing.name);
   }
 
+  if (isBestsellerTagVariant(cleanName) || isBestsellerTagVariant(slug)) {
+    cleanName = "Bestseller";
+    slug = "bestseller";
+  }
+
+  const maxOrder = allTags.reduce((max, t) => {
+    const n = Number(t.order);
+    return Number.isFinite(n) ? Math.max(max, n) : max;
+  }, -1);
+
   const createdRef = await addDoc(collection(db, "tags"), {
     name: cleanName,
     slug,
+    order: maxOrder + 1,
     createdAt: Date.now()
   });
 
@@ -1747,6 +1779,7 @@ async function ensureTag(rawTag, counters) {
     id: createdRef.id,
     name: cleanName,
     slug,
+    order: maxOrder + 1,
     createdAt: Date.now()
   };
   allTags.push(newTag);
@@ -1909,7 +1942,11 @@ async function executeImport(onlySelected) {
 
       // 2. Tags (auto-create missing tags in `tags` collection, link by slug)
       const tagSlugs = [];
+      let hasBestsellerTag = false;
       for (const rawTag of d.tagsList) {
+        if (isBestsellerTagVariant(rawTag)) {
+          hasBestsellerTag = true;
+        }
         const slug = await ensureTag(rawTag, counters);
         if (slug && !tagSlugs.includes(slug)) {
           tagSlugs.push(slug);
@@ -1923,7 +1960,7 @@ async function executeImport(onlySelected) {
         basePrice: d.basePrice,
         salePrice: d.salePrice,
         inStock: d.inStock,
-        isBestseller: d.isBestseller,
+        isBestseller: Boolean(d.isBestseller || hasBestsellerTag),
         categoryId,
         subCategoryId,
         images: d.images,

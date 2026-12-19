@@ -153,11 +153,20 @@
      SHIPPING
 ================================================== -->
 
-<div class="accordion" onclick="toggleSection('shippingSection')">
-
-  ▶ Shipping
-
-</div>
+<div class="section-toggle-card" data-toggle-card="shipping">
+  <div class="section-toggle-bar" onclick="handleToggleHeaderClick('shipping', 'shippingSection')">
+    <div class="section-toggle-title">
+      <span class="section-toggle-chevron" data-chevron="shippingSection">▶</span>
+      <span>Shipping</span>
+    </div>
+    <div class="section-toggle-controls" onclick="event.stopPropagation()">
+      <span class="section-toggle-state" id="shippingToggleState">Disabled</span>
+      <label class="section-switch" title="Enable or disable shipping details">
+        <input type="checkbox" id="enableShippingToggle" onchange="setProductSectionEnabled('shipping', this.checked)">
+        <span class="section-switch-slider"></span>
+      </label>
+    </div>
+  </div>
 
 <div id="shippingSection" class="hidden">
 
@@ -247,14 +256,26 @@
   </div>
 
 </div>
+</div>
 
 
 
 
   <!-- VARIANTS -->
-  <div class="accordion" onclick="toggleSection('variantsSection')">
-    ▶ Variants
-  </div>
+  <div class="section-toggle-card" data-toggle-card="variants">
+    <div class="section-toggle-bar" onclick="handleToggleHeaderClick('variants', 'variantsSection')">
+      <div class="section-toggle-title">
+        <span class="section-toggle-chevron" data-chevron="variantsSection">▶</span>
+        <span>Variants</span>
+      </div>
+      <div class="section-toggle-controls" onclick="event.stopPropagation()">
+        <span class="section-toggle-state" id="variantsToggleState">Disabled</span>
+        <label class="section-switch" title="Enable or disable product variants">
+          <input type="checkbox" id="enableVariantsToggle" onchange="setProductSectionEnabled('variants', this.checked)">
+          <span class="section-switch-slider"></span>
+        </label>
+      </div>
+    </div>
 
   <div id="variantsSection" class="hidden">
 
@@ -372,12 +393,24 @@
 
 <div id="sizeList"></div>
 </div>
+</div>
 
 
   <!-- CUSTOM OPTIONS -->
-  <div class="accordion" onclick="toggleSection('customSection')">
-    ▶ Custom Options
-  </div>
+  <div class="section-toggle-card" data-toggle-card="custom">
+    <div class="section-toggle-bar" onclick="handleToggleHeaderClick('custom', 'customSection')">
+      <div class="section-toggle-title">
+        <span class="section-toggle-chevron" data-chevron="customSection">▶</span>
+        <span>Custom Options</span>
+      </div>
+      <div class="section-toggle-controls" onclick="event.stopPropagation()">
+        <span class="section-toggle-state" id="customToggleState">Disabled</span>
+        <label class="section-switch" title="Enable or disable custom options">
+          <input type="checkbox" id="enableCustomOptionsToggle" onchange="setProductSectionEnabled('custom', this.checked)">
+          <span class="section-switch-slider"></span>
+        </label>
+      </div>
+    </div>
 
   <div id="customSection" class="hidden">
 
@@ -401,11 +434,22 @@
     <div id="customList"></div>
 
   </div>
+  </div>
   
   <!-- PAYMENT & DISCOUNTS -->
-<div class="accordion">
-  <div class="accordion-header" onclick="toggleSection('paymentSection')">
-    💳 Payment & Discounts
+<div class="section-toggle-card" data-toggle-card="payments">
+  <div class="section-toggle-bar" onclick="handleToggleHeaderClick('payments', 'paymentSection')">
+    <div class="section-toggle-title">
+      <span class="section-toggle-chevron" data-chevron="paymentSection">▶</span>
+      <span>Payment &amp; Discounts</span>
+    </div>
+    <div class="section-toggle-controls" onclick="event.stopPropagation()">
+      <span class="section-toggle-state" id="paymentsToggleState">Disabled</span>
+      <label class="section-switch" title="Enable or disable payment settings and discounts">
+        <input type="checkbox" id="enablePaymentsToggle" onchange="setProductSectionEnabled('payments', this.checked)">
+        <span class="section-switch-slider"></span>
+      </label>
+    </div>
   </div>
 
   <div id="paymentSection" class="accordion-body hidden">

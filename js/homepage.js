@@ -20,6 +20,7 @@ import { renderYoutubeCarousel } from "./youtube-carousel.js";
 import { buildProductUrl, buildProductImageAlt } from "./seo-utils.js";
 import { addToCart } from "./cart.js";
 import { isWishlisted, toggleWishlist } from "./wishlist.js";
+import { requireCustomerLogin } from "./customer-auth.js";
 
 const homepageProductLookup = new Map();
 
@@ -639,10 +640,17 @@ function openHomepageVariantModal(product, sourceButton) {
     }
 
     if (submitBtn) {
-        submitBtn.onclick = () => {
+        submitBtn.onclick = async () => {
             const errors = validateModalSelections(product, state);
             if (errors.length > 0) {
                 renderErrors(errors);
+                return;
+            }
+
+            const auth = await requireCustomerLogin({
+                subtitle: "Please sign in to add items to your cart."
+            });
+            if (!auth.allowed) {
                 return;
             }
 
@@ -672,7 +680,7 @@ function setupHomepageAddToCart() {
     if (!homepage || homepage.dataset.cartHandlerBound === "true") return;
     homepage.dataset.cartHandlerBound = "true";
 
-    homepage.addEventListener("click", (event) => {
+    homepage.addEventListener("click", async (event) => {
         const btn = event.target.closest(".product-add-cart-btn");
         if (!btn) return;
 
@@ -687,6 +695,13 @@ function setupHomepageAddToCart() {
 
         if (productRequiresSelectionModal(product)) {
             openHomepageVariantModal(product, btn);
+            return;
+        }
+
+        const auth = await requireCustomerLogin({
+            subtitle: "Please sign in to add items to your cart."
+        });
+        if (!auth.allowed) {
             return;
         }
 

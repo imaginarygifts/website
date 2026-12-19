@@ -702,9 +702,21 @@ async function loadSidebarTags() {
             })
         );
 
-        /* SORT TAGS */
+        /* SORT TAGS BY ORDER THEN NAME */
 
         tags.sort((a, b) => {
+
+            const orderA = Number.isFinite(Number(a.order))
+                ? Number(a.order)
+                : Number.MAX_SAFE_INTEGER;
+
+            const orderB = Number.isFinite(Number(b.order))
+                ? Number(b.order)
+                : Number.MAX_SAFE_INTEGER;
+
+            if (orderA !== orderB) {
+                return orderA - orderB;
+            }
 
             const nameA = String(
                 a.name || a.slug || ""

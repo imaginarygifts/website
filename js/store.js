@@ -716,6 +716,13 @@ async function loadTags(){
                 })
             );
 
+        tags.sort((a, b) => {
+            const ao = Number.isFinite(Number(a.order)) ? Number(a.order) : Number.MAX_SAFE_INTEGER;
+            const bo = Number.isFinite(Number(b.order)) ? Number(b.order) : Number.MAX_SAFE_INTEGER;
+            if (ao !== bo) return ao - bo;
+            return String(a.name || a.slug || "").localeCompare(String(b.name || b.slug || ""));
+        });
+
 
         renderTags(tags);
 

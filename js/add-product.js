@@ -283,6 +283,43 @@ let selectedTags = [];
     ACCORDION
 ==================================================*/
 
+const SECTION_TOGGLE_CONFIG = {
+  shipping: { sectionId: "shippingSection", checkboxId: "enableShippingToggle", stateId: "shippingToggleState" },
+  variants: { sectionId: "variantsSection", checkboxId: "enableVariantsToggle", stateId: "variantsToggleState" },
+  custom: { sectionId: "customSection", checkboxId: "enableCustomOptionsToggle", stateId: "customToggleState" },
+  payments: { sectionId: "paymentSection", checkboxId: "enablePaymentsToggle", stateId: "paymentsToggleState" }
+};
+
+function isProductSectionEnabled(key){
+  const cfg = SECTION_TOGGLE_CONFIG[key];
+  const cb = cfg ? document.getElementById(cfg.checkboxId) : null;
+  return Boolean(cb?.checked);
+}
+
+window.setProductSectionEnabled = (key, enabled, options = {}) => {
+  const cfg = SECTION_TOGGLE_CONFIG[key];
+  if(!cfg) return;
+  const isOn = Boolean(enabled);
+  const cb = document.getElementById(cfg.checkboxId);
+  if(cb && cb.checked !== isOn) cb.checked = isOn;
+  const card = document.querySelector(`[data-toggle-card="${key}"]`);
+  card?.classList.toggle("is-enabled", isOn);
+  const stateEl = document.getElementById(cfg.stateId);
+  if(stateEl) stateEl.textContent = isOn ? "Enabled" : "Disabled";
+  const section = document.getElementById(cfg.sectionId);
+  const chevron = document.querySelector(`[data-chevron="${cfg.sectionId}"]`);
+  if(section){
+    const shouldExpand = isOn && (options.expand !== false);
+    section.classList.toggle("hidden", !shouldExpand);
+    if(chevron) chevron.textContent = shouldExpand ? "▼" : "▶";
+  }
+};
+
+window.handleToggleHeaderClick = (key, sectionId) => {
+  if(!isProductSectionEnabled(key)) return;
+  window.toggleSection(sectionId);
+};
+
 window.toggleSection = (id) => {
 
   const section =
@@ -291,6 +328,11 @@ window.toggleSection = (id) => {
   if(section){
 
     const isNowHidden = section.classList.toggle("hidden");
+
+    const chevron = document.querySelector(`[data-chevron="${id}"]`);
+    if(chevron){
+      chevron.textContent = isNowHidden ? "▶" : "▼";
+    }
 
     const triggers = document.querySelectorAll(
       `[onclick*="toggleSection('${id}')"], [onclick*='toggleSection("${id}")']`
@@ -306,6 +348,10 @@ window.toggleSection = (id) => {
   }
 
 };
+
+Object.keys(SECTION_TOGGLE_CONFIG).forEach((key) => {
+  window.setProductSectionEnabled(key, false, { expand: false });
+});
 
 
 /*==================================================
@@ -3787,11 +3833,19 @@ async function loadTags(){
     tagBox.innerHTML = "";
 
 
-    snap.forEach(
-      docSnap => {
+    const tagRows = [];
+    snap.forEach(docSnap => {
+      tagRows.push({ id: docSnap.id, ...(docSnap.data() || {}) });
+    });
+    tagRows.sort((a, b) => {
+      const ao = Number.isFinite(Number(a.order)) ? Number(a.order) : Number.MAX_SAFE_INTEGER;
+      const bo = Number.isFinite(Number(b.order)) ? Number(b.order) : Number.MAX_SAFE_INTEGER;
+      if(ao !== bo) return ao - bo;
+      return String(a.name || "").localeCompare(String(b.name || ""));
+    });
 
-        const tag =
-          docSnap.data();
+    tagRows.forEach(
+      tag => {
 
         const row =
           document.createElement(
@@ -4518,105 +4572,71 @@ async () => {
 
 
     /*============================================
+        SECTION TOGGLE STATES
+    ============================================*/
+
+    const shippingEnabled = isProductSectionEnabled("shipping");
+    const variantsEnabled = isProductSectionEnabled("variants");
+    const customOptionsEnabled = isProductSectionEnabled("custom");
+    const paymentsEnabled = isProductSectionEnabled("payments");
+
+    /*============================================
         PAYMENT SETTINGS
     ============================================*/
 
-    const paymentSettings = {
-
-      online: {
-
-        enabled:
-          allowOnline?.checked ||
-          false,
-
-        discountType:
-          onlineDiscountType?.value ||
-          "none",
-
-        discountValue:
-          Number(
-            onlineDiscountValue?.value ||
-            0
-          )
-
-      },
-
-
-      cod: {
-
-        enabled:
-          allowCOD?.checked ||
-          false,
-
-        discountType:
-          codDiscountType?.value ||
-          "none",
-
-        discountValue:
-          Number(
-            codDiscountValue?.value ||
-            0
-          )
-
-      },
-
-
-      advance: {
-
-        enabled:
-          allowAdvance?.checked ||
-          false,
-
-        discountType:
-          advanceDiscountType?.value ||
-          "none",
-
-        discountValue:
-          Number(
-            advanceDiscountValue?.value ||
-            0
-          ),
-
-        type:
-          advanceType?.value ||
-          "percent",
-
-        value:
-          Number(
-            advanceValue?.value ||
-            0
-          )
-
-      }
-
-    };
+    const paymentSettings = paymentsEnabled
+      ? {
+          online: {
+            enabled: allowOnline?.checked || false,
+            discountType: onlineDiscountType?.value || "none",
+            discountValue: Number(onlineDiscountValue?.value || 0)
+          },
+          cod: {
+            enabled: allowCOD?.checked || false,
+            discountType: codDiscountType?.value || "none",
+            discountValue: Number(codDiscountValue?.value || 0)
+          },
+          advance: {
+            enabled: allowAdvance?.checked || false,
+            discountType: advanceDiscountType?.value || "none",
+            discountValue: Number(advanceDiscountValue?.value || 0),
+            type: advanceType?.value || "percent",
+            value: Number(advanceValue?.value || 0)
+          }
+        }
+      : {
+          online: { enabled: true, discountType: "none", discountValue: 0 },
+          cod: { enabled: false, discountType: "none", discountValue: 0 },
+          advance: { enabled: false, discountType: "none", discountValue: 0, type: "percent", value: 0 }
+        };
 
 
     /*============================================
         SHIPPING & PACKAGE DIMENSIONS
     ============================================*/
 
-    const customDeliveryCharge = isFreeDelivery
+    const effectiveFreeDelivery = shippingEnabled ? isFreeDelivery : false;
+    const customDeliveryCharge = !shippingEnabled || effectiveFreeDelivery
       ? 0
       : (parseOptionalDeliveryCharge(deliveryChargeInput?.value) ?? 0);
 
     const productShipping = {
 
       type:
-        isFreeDelivery ? "free" : (isShiprocketIntegrated ? "shiprocket" : "custom"),
+        effectiveFreeDelivery ? "free" : (isShiprocketIntegrated ? "shiprocket" : "custom"),
 
       amount:
         customDeliveryCharge,
 
       freeDelivery:
-        isFreeDelivery
+        effectiveFreeDelivery
 
     };
 
-    const rawPkgWeight = Number(packageWeightInput?.value || 0);
-    const rawPkgLength = Number(packageLengthInput?.value || 0);
-    const rawPkgBreadth = Number(packageBreadthInput?.value || 0);
-    const rawPkgHeight = Number(packageHeightInput?.value || 0);
+    const rawPkgWeight = shippingEnabled ? Number(packageWeightInput?.value || 0) : 0;
+    const rawPkgLength = shippingEnabled ? Number(packageLengthInput?.value || 0) : 0;
+    const rawPkgBreadth = shippingEnabled ? Number(packageBreadthInput?.value || 0) : 0;
+    const rawPkgHeight = shippingEnabled ? Number(packageHeightInput?.value || 0) : 0;
 
     const packageDimensions = {
       weight: rawPkgWeight > 0 ? Math.round(rawPkgWeight * 100) / 100 : null,
@@ -4681,18 +4701,24 @@ async () => {
               VARIANTS
           ======================================*/
 
-          variants: {
+          variantsEnabled,
 
-            colors,
-
-            sizes
-
-          },
+          variants: variantsEnabled
+            ? {
+                colors,
+                sizes
+              }
+            : {
+                colors: [],
+                sizes: []
+              },
 
 
           /* SHIPPING */
 
-          freeDelivery: isFreeDelivery,
+          shippingEnabled,
+
+          freeDelivery: effectiveFreeDelivery,
 
           deliveryCharge: customDeliveryCharge,
 
@@ -4735,10 +4761,14 @@ async () => {
               }
           ======================================*/
 
-          customOptions,
+          customOptionsEnabled,
+
+          customOptions: customOptionsEnabled ? customOptions : [],
 
 
           /* PAYMENT */
+
+          paymentsEnabled,
 
           paymentSettings,
 

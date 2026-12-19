@@ -11,7 +11,8 @@ import {
   getCachedCustomer,
   isCustomerAccountsEnabled,
   onCustomerAuthChange,
-  openCustomerLoginModal
+  openCustomerLoginModal,
+  requireCustomerLogin
 } from "./customer-auth.js";
 import { getWishlistIds, toggleWishlist } from "./wishlist.js";
 
@@ -201,10 +202,14 @@ async function renderWishlist() {
   });
 
   containerEl.querySelectorAll("[data-add-cart]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       const pid = btn.getAttribute("data-add-cart");
       const product = allProductsMap.get(pid);
       if (!product) return;
+      const auth = await requireCustomerLogin({
+        subtitle: "Please sign in to add items to your cart."
+      });
+      if (!auth.allowed) return;
       const { sale, mrp } = getPricing(product);
       addToCart({
         id: product.id,

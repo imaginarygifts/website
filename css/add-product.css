@@ -899,6 +899,146 @@ input[type="number"]::-webkit-outer-spin-button {
 
 
 /* =========================================================
+   SECTION ENABLE / DISABLE TOGGLE CARDS
+   ========================================================= */
+
+.section-toggle-card {
+  width: 100%;
+  margin-top: 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(180deg, #11141c, #0e1118);
+  overflow: hidden;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.section-toggle-card.is-enabled {
+  border-color: rgba(124, 92, 255, 0.42);
+}
+
+.section-toggle-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.2s ease;
+}
+
+.section-toggle-bar:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.section-toggle-card:not(.is-enabled) .section-toggle-bar {
+  cursor: default;
+}
+
+.section-toggle-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #fff;
+  min-width: 0;
+}
+
+.section-toggle-chevron {
+  display: inline-block;
+  width: 14px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.6);
+  transition: transform 0.2s ease;
+}
+
+.section-toggle-card:not(.is-enabled) .section-toggle-chevron {
+  opacity: 0.35;
+}
+
+.section-toggle-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.section-toggle-state {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.07);
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.section-toggle-card.is-enabled .section-toggle-state {
+  background: rgba(34, 197, 94, 0.16);
+  color: #4ade80;
+}
+
+.section-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  margin: 0 !important;
+  cursor: pointer;
+}
+
+.section-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+  position: absolute;
+}
+
+.section-switch-slider {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  transition: background 0.2s ease, border-color 0.2s ease;
+}
+
+.section-switch-slider::before {
+  content: "";
+  position: absolute;
+  height: 18px;
+  width: 18px;
+  left: 2px;
+  top: 2px;
+  border-radius: 50%;
+  background: #e5e7eb;
+  transition: transform 0.2s ease, background 0.2s ease;
+}
+
+.section-switch input:checked + .section-switch-slider {
+  background: linear-gradient(135deg, #7c5cff, #22c55e);
+  border-color: transparent;
+}
+
+.section-switch input:checked + .section-switch-slider::before {
+  transform: translateX(20px);
+  background: #fff;
+}
+
+.section-toggle-card > #shippingSection,
+.section-toggle-card > #variantsSection,
+.section-toggle-card > #customSection,
+.section-toggle-card > #paymentSection {
+  margin-bottom: 0;
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 0 0 14px 14px;
+}
+
+
+/* =========================================================
    HIDDEN
    ========================================================= */
 

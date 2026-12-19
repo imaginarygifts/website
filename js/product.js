@@ -36,7 +36,8 @@ import {
     addToCart,
     getConfigurationQuantity,
     setCartItemQuantity,
-    getCartItemByConfiguration
+    getCartItemByConfiguration,
+    openCart
 } from "./cart.js";
 
 import {
@@ -2254,13 +2255,13 @@ function updateProductCartButton() {
    ADD CURRENT PRODUCT TO CART
 ================================================== */
 
-function addCurrentProductToCart() {
+async function addCurrentProductToCart() {
 
     if (
         !product?.id
     ) {
 
-        return;
+        return false;
 
     }
 
@@ -2269,7 +2270,7 @@ function addCurrentProductToCart() {
         product?.inStock === false
     ) {
 
-        return;
+        return false;
 
     }
 
@@ -2290,7 +2291,22 @@ function addCurrentProductToCart() {
             errors
         );
 
-        return;
+        return false;
+
+    }
+
+
+    /* ==================================================
+       REQUIRE LOGIN BEFORE PUSHING TO CART
+    ================================================== */
+
+    const auth = await requireCustomerLogin({
+        subtitle: "Please sign in to add items to your cart."
+    });
+
+    if (!auth.allowed) {
+
+        return false;
 
     }
 
@@ -2299,7 +2315,7 @@ function addCurrentProductToCart() {
         getCurrentCartConfiguration();
 
 
-    addToCart(
+    const added = addToCart(
         product,
         configuration,
         1
@@ -2307,6 +2323,16 @@ function addCurrentProductToCart() {
 
 
     updateProductCartButton();
+
+    if (added !== false) {
+
+        openCart();
+
+        return true;
+
+    }
+
+    return false;
 
 }
 
@@ -4053,7 +4079,7 @@ function() {
 ================================================== */
 
 window.nextToAddress =
-function() {
+async function() {
 
     /* ==================================================
        VALIDATE EVERYTHING
@@ -4083,9 +4109,11 @@ function() {
         orderMode === "addToCart"
     ) {
 
-        addCurrentProductToCart();
+        const added = await addCurrentProductToCart();
 
-        closeCustomizePopup();
+        if (added) {
+            closeCustomizePopup();
+        }
 
         return;
 

@@ -24,12 +24,20 @@
 
   <div class="card">
     <h3>Add Tag</h3>
-    <input id="tagName" placeholder="Tag name (e.g. Bestseller)"></div><div>
-    <button class="gradient-btn" onclick="saveTag()">Save Tag</button>
+    <input id="tagName" placeholder="Tag name (e.g. New Arrival)">
+    <div style="margin-top:10px;">
+      <button class="gradient-btn" onclick="saveTag()">Save Tag</button>
+    </div>
   </div>
 
-  <h3 style="margin-top:20px">All Tags</h3>
-  <div id="tagList"></div>
+  <div class="tag-list-header">
+    <div>
+      <h3>All Tags</h3>
+      <p class="tag-order-hint">Drag and drop tags (or use arrow buttons) to change their order in the Shop page filter.</p>
+    </div>
+    <span id="tagOrderStatus" class="tag-order-status"></span>
+  </div>
+  <div id="tagList" class="tag-order-list"></div>
 
 </div>
 
